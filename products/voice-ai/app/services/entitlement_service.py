@@ -92,13 +92,15 @@ def check_call_quota(db, tenant_id: int) -> Optional[str]:
     """
     cursor = db.cursor()
     cursor.execute(
-        "SELECT plan_code, subscription_status, monthly_call_limit, monthly_minute_limit, current_period_start, current_period_end "
+        "SELECT status, plan_code, subscription_status, monthly_call_limit, monthly_minute_limit, current_period_start, current_period_end "
         "FROM tenants WHERE id=%s",
         (tenant_id,),
     )
     org = cursor.fetchone()
     if not org:
         return "subscription_inactive"
+    if (org.get("status") or "active") != "active":
+        return "subscription_inactive"  # deleted/suspended workspace: no plan dials, legacy included
     status = org.get("subscription_status")
     if org.get("plan_code") == "legacy":
         return None  # workspaces from before billing keep unlimited calling

@@ -132,8 +132,10 @@ def list_tenants(admin: dict = Depends(current_platform_admin), db=Depends(get_d
             "last_login_at": last_login.get(tid),
             "created_at": t["created_at"],
         }))
+    live = [r for r in out if r["status"] != DELETED_STATUS]
     summary = {
-        "tenants": len(out),
+        "tenants": len(live),
+        "deleted": len(out) - len(live),
         "active_paid": sum(1 for r in out if r["subscription_status"] == "active"),
         "trials_running": sum(1 for r in out if r["subscription_status"] == "trialing" and not r["period_over"]),
         "pending_approval": sum(1 for r in out if r["subscription_status"] == "pending_approval"),
@@ -720,6 +722,59 @@ def _log(db, tenant_id: int, admin: dict, action: str, resource: str) -> None:
         "VALUES (%s,%s,%s,'platform_admin',%s,'success')",
         (tenant_id, admin["id"], action, resource[:120]),
     )
+
+
+class DeleteIn(BaseModel):
+    confirm_slug: str = Field(min_length=1, max_length=100)
+
+
+DELETED_STATUS = "deleted"
+
+
+def delete_blockers(db, tenant: dict) -> list[str]:
+    """Reasons a workspace must not be deleted yet (empty list = safe)."""
+    from app.services import number_slot_service
+
+    tid = int(tenant["id"])
+    reasons = []
+    if tid in platform_tenant_ids():
+        reasons.append("This is DigiDARA's own workspace.")
+    if tenant.get("subscription_status") == "active":
+        reasons.append("It is on a paid plan: cancel the Razorpay subscription and let it end first.")
+    if number_slot_service.numbers_held(db, tid):
+        reasons.append("It still holds phone numbers: release them first (inbound calls would keep ringing).")
+    if number_slot_service.live_slot_count(db, tid):
+        reasons.append("It has active number slots: end them first.")
+    return reasons
+
+
+@router.post("/tenants/{tenant_id}/delete")
+def delete_workspace(tenant_id: int, body: DeleteIn, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    """Close a workspace: nobody can sign in to it and it can place no calls.
+
+    A soft delete on purpose: calls, payments and usage stay for accounting
+    and audit (two usage tables also refuse a hard delete by foreign key).
+    """
+    cur = db.cursor()
+    cur.execute("SELECT id, slug, status, subscription_status FROM tenants WHERE id=%s", (tenant_id,))
+    tenant = cur.fetchone()
+    if not tenant:
+        raise HTTPException(404, "Workspace not found")
+    if tenant["status"] == DELETED_STATUS:
+        raise HTTPException(409, "This workspace is already deleted.")
+    if body.confirm_slug.strip() != tenant["slug"]:
+        raise HTTPException(422, "Type the workspace slug exactly to confirm.")
+    reasons = delete_blockers(db, tenant)
+    if reasons:
+        raise HTTPException(409, "Cannot delete yet. " + " ".join(reasons))
+    cur.execute(
+        "UPDATE tenants SET status=%s, subscription_status='canceled' WHERE id=%s",
+        (DELETED_STATUS, tenant_id),
+    )
+    cur.execute("UPDATE app_users SET is_active=0 WHERE tenant_id=%s", (tenant_id,))
+    _log(db, tenant_id, admin, "workspace_deleted", f"slug={tenant['slug']} was {tenant['subscription_status']}")
+    db.commit()
+    return {"message": f"Workspace {tenant['slug']} deleted. Its users are signed out and it can no longer place calls."}
 
 
 @router.post("/tenants/{tenant_id}/approve")

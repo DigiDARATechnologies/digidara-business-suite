@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { getErrorMessage } from "../api/client";
 import { Download } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -57,6 +57,7 @@ function ExportButton({ onClick, disabled }: { onClick: () => void; disabled?: b
 }
 
 function statusLabel(t: PlatformTenant): { text: string; tone: string } {
+  if (t.status === "deleted") return { text: "Deleted", tone: "bad" };
   if (t.effective_limits === "unlimited") return { text: "Unlimited (ours)", tone: "ok" };
   if (t.subscription_status === "active") return { text: `Paid · ${t.plan_code}`, tone: "ok" };
   if (t.subscription_status === "pending_approval") return { text: "Pending approval", tone: "warn" };
@@ -88,6 +89,8 @@ export function PlatformTenants() {
     const term = search.trim().toLowerCase();
     return list.filter((t) => {
       const label = statusLabel(t).text.toLowerCase();
+      if (filter === "deleted") return label === "deleted";
+      if (label === "deleted" && filter === "all") return false;
       if (filter === "trial" && label !== "trial") return false;
       if (filter === "ended" && label !== "trial ended") return false;
       if (filter === "pending" && label !== "pending approval") return false;
@@ -135,6 +138,7 @@ export function PlatformTenants() {
                   <option value="trial">Trial running</option>
                   <option value="ended">Trial ended</option>
                   <option value="pending">Pending approval</option>
+                  <option value="deleted">Deleted</option>
                 </select>
                 <ExportButton
                   disabled={!rows.length}
@@ -453,7 +457,7 @@ export function PlatformDashboardPage() {
                 {d.pending_workspaces.length === 0 ? (
                   <p className="text-sm text-slate-500">No sign-ups are waiting.</p>
                 ) : (
-                  <table className="table platform-table">
+                  <table className="table platform-table platform-list-table">
                     <tbody>
                       {d.pending_workspaces.map((w) => (
                         <tr key={w.id}>
@@ -472,7 +476,7 @@ export function PlatformDashboardPage() {
                 {d.recent_payments.length === 0 ? (
                   <p className="text-sm text-slate-500">No Razorpay payments recorded yet.</p>
                 ) : (
-                  <table className="table platform-table">
+                  <table className="table platform-table platform-list-table">
                     <tbody>
                       {d.recent_payments.map((p) => (
                         <tr key={p.key}>
@@ -898,6 +902,38 @@ function DailyUsage({ name, days }: { name: string; days: PlatformDayUsage[] }) 
   );
 }
 
+/** Close a workspace. The slug must be typed to confirm; the server refuses
+ *  our own workspace, paid plans, and workspaces still holding numbers. */
+function DeleteWorkspace({ tenantId, slug, name }: { tenantId: number; slug: string; name: string }) {
+  const action = usePlatformAction();
+  const navigate = useNavigate();
+  const [typed, setTyped] = useState("");
+  async function remove() {
+    if (!window.confirm(`Delete "${name}"? Its users are signed out and it can no longer place calls.`)) return;
+    try {
+      toast.success((await action.mutateAsync({ kind: "delete", tenantId, confirmSlug: typed.trim() })).message);
+      navigate("/platform/workspaces");
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  }
+  return (
+    <section className="panel platform-danger-zone">
+      <h2>Delete workspace</h2>
+      <div className="platform-action-row">
+        <div>
+          <b>Delete this workspace</b>
+          <p>Users are signed out and blocked, and no calls can be placed. Calls, payments and usage are kept for records. Not possible for our own workspace, a paid plan, or while it holds phone numbers.</p>
+        </div>
+        <div className="platform-inline">
+          <input className="field" placeholder={`Type ${slug} to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <Button className="platform-danger-btn" disabled={action.isPending || typed.trim() !== slug} onClick={() => void remove()}>Delete workspace</Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function PlatformTenantDetailPage() {
   const id = Number(useParams().id);
   const q = usePlatformTenant(id);
@@ -932,7 +968,11 @@ export function PlatformTenantDetailPage() {
                 <div className="platform-stat" key={label}><span>{label}</span><b>{value}</b></div>
               ))}
             </section>
-            <Actions tenantId={id} pending={t.subscription_status === "pending_approval"} slots={q.data.number_slots} />
+            {t.status === "deleted" ? (
+              <div className="platform-deleted-banner">This workspace is deleted: nobody can sign in to it and it cannot place calls. Its history is kept below.</div>
+            ) : (
+              <Actions tenantId={id} pending={t.subscription_status === "pending_approval"} slots={q.data.number_slots} />
+            )}
             <MinuteBalance m={q.data.minutes} />
             <DailyUsage name={String(t.slug)} days={q.data.usage_by_day} />
             <Section title="Usage by month" headers={[["month", "Month"], ["calls", "Calls"], ["minutes", "Minutes"], ["english_calls", "English"], ["tamil_calls", "Tamil"], ["openai_usd", "OpenAI (USD)"]]} rows={q.data.usage_by_month} />
@@ -942,6 +982,7 @@ export function PlatformTenantDetailPage() {
             <Section title="Number slots" headers={[["id", "Slot"], ["source", "Source"], ["status", "Status"], ["paid_until", "Paid until"], ["ended_at", "Ended"], ["created_at", "Created"]]} rows={q.data.number_slots} />
             <Section title="Minute top-ups" headers={[["minutes", "Minutes"], ["amount_paise", "Amount (paise)"], ["status", "Status"], ["source", "Source"], ["paid_at", "Paid"]]} rows={q.data.minute_topups} />
             <Section title="Subscriptions" headers={[["plan_code", "Plan"], ["status", "Status"], ["current_period_end", "Period end"], ["created_at", "Created"]]} rows={q.data.subscriptions} />
+            {t.status !== "deleted" && <DeleteWorkspace tenantId={id} slug={String(t.slug)} name={String(t.name)} />}
           </>
         )}
       </div>

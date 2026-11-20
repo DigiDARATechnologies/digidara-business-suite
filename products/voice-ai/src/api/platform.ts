@@ -224,7 +224,8 @@ type ActionArgs =
   | { kind: "minutes"; tenantId: number; minutes: number; note?: string }
   | { kind: "grantSlot"; tenantId: number; months: number }
   | { kind: "renewSlot"; tenantId: number; slotId: number; months: number }
-  | { kind: "endSlot"; tenantId: number; slotId: number };
+  | { kind: "endSlot"; tenantId: number; slotId: number }
+  | { kind: "delete"; tenantId: number; confirmSlug: string };
 
 export function usePlatformAction() {
   const queryClient = useQueryClient();
@@ -238,6 +239,7 @@ export function usePlatformAction() {
         case "grantSlot": return (await call("/number-slots", { months: a.months })).data;
         case "renewSlot": return (await call(`/number-slots/${a.slotId}/renew`, { months: a.months })).data;
         case "endSlot": return (await call(`/number-slots/${a.slotId}/end`)).data;
+        case "delete": return (await call("/delete", { confirm_slug: a.confirmSlug })).data;
       }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["platform"] }),

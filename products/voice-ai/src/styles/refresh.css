@@ -553,3 +553,15 @@ body { background: var(--page); -webkit-font-smoothing: antialiased; }
 .platform-chart-head h2 { margin: 0; }
 .platform-chart-head span { font-size: 12px; color: var(--muted); }
 .platform-chart-body { width: 100%; min-height: 200px; }
+
+/* Dashboard side-by-side lists (Waiting for approval / Latest payments): the
+   global .table min-width (720px) pushed the Approve button and amount past
+   the panel edge. These two-column lists fit their panel instead. */
+.platform-list-table { min-width: 0 !important; width: 100%; table-layout: auto; }
+.platform-list-table td:first-child { word-break: break-word; }
+.platform-list-table td.text-right { width: 1%; white-space: nowrap; text-align: right; padding-left: 12px; }
+.platform-list-table td.text-right .platform-mini { margin-left: 0; }
+.platform-danger-zone { border: 1px solid #fecaca; }
+.platform-danger-zone h2 { color: #b91c1c; }
+.platform-deleted-banner { padding: 12px 16px; border-radius: 12px; background: #fee2e2; color: #991b1b; font-size: 13px; font-weight: 600; }
+.platform-danger-btn { background: #dc2626 !important; border-color: #dc2626 !important; color: #fff !important; }
