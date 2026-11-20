@@ -657,7 +657,7 @@ def delete_lead_records(rows):
     tenant_id = current_tenant_id()
     from models.lead_call import LeadCall
     human_calls = LeadCall.query.filter(LeadCall.tenant_id == tenant_id, LeadCall.lead_id.in_(lead_ids))
-    if human_calls.filter(LeadCall.ended_at.is_(None)).first():
+    if human_calls.filter(LeadCall.ended_at.is_(None), LeadCall.caller_id != "tely").first():
         abort(409, description="End the active call before deleting this lead.")
     # Retain the call's snapshots; deleting a lead must never delete private recordings silently.
     human_calls.update({LeadCall.lead_id: None}, synchronize_session=False)
@@ -998,7 +998,7 @@ def timeline(id):
     items += [{"kind": "activity", "title": a.action.replace("_", " ").title(), "body": a.entity_name, "timestamp": a.created_at.isoformat() if a.created_at else None} for a in activity]
     from models.lead_call import LeadCall
     calls = LeadCall.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).order_by(LeadCall.created_at.desc()).limit(50).all()
-    items += [{"kind": "call", "title": "Human call", "timestamp": c.created_at.isoformat(), "call": c.public()} for c in calls]
+    items += [{"kind": "call", "title": "Tely call" if c.caller_id == "tely" else "Human call", "timestamp": c.created_at.isoformat(), "call": c.public()} for c in calls]
     return jsonify(sorted(items, key=lambda item: item["timestamp"] or "", reverse=True))
 
 

@@ -8,6 +8,7 @@ from routes.utils import current_user, current_tenant_id, permission_required
 from services import lead_call_service as service
 from services.lead_call_provider import signed
 from services.lead_call_analysis import audio_path
+from services import tely_call_service as tely_calls
 
 bp = Blueprint("lead_calls", __name__, url_prefix="/api")
 
@@ -44,7 +45,8 @@ def create(lead_id):
 @permission_required("leads", "view")
 def active(lead_id):
     lead = accessible_lead(lead_id)
-    call = LeadCall.query.filter_by(lead_id=lead.id, tenant_id=lead.tenant_id, ended_at=None).first()
+    call = LeadCall.query.filter_by(lead_id=lead.id, tenant_id=lead.tenant_id, ended_at=None).filter(
+        LeadCall.caller_id != tely_calls.TELY_MARKER).first()
     return jsonify(call=call.public() if call else None)
 
 
@@ -58,6 +60,8 @@ def status(lead_id, identifier):
 @permission_required("communication", "send")
 def action(lead_id, identifier, action):
     call = accessible_call(lead_id, identifier)
+    if tely_calls.is_tely(call):
+        return jsonify(message="Tely calls are managed in Tely."), 409
     if action == "end":
         service.end(call)
     elif action == "reconcile":
@@ -78,10 +82,17 @@ def action(lead_id, identifier, action):
 @permission_required("leads", "view")
 def recording(lead_id, identifier):
     call = accessible_call(lead_id, identifier)
-    path = audio_path(call)
-    if call.recording_status != "ready" or not path.is_file():
-        abort(404)
-    response = send_file(path, mimetype="audio/wav", conditional=True)
+    if tely_calls.is_tely(call):
+        path = tely_calls.stored_recording(call)
+        if path is None:
+            abort(404)
+        mimetype = tely_calls.recording_mimetype(path)
+    else:
+        path = audio_path(call)
+        if call.recording_status != "ready" or not path.is_file():
+            abort(404)
+        mimetype = "audio/wav"
+    response = send_file(path, mimetype=mimetype, conditional=True)
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response

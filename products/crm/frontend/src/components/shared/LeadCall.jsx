@@ -110,12 +110,12 @@ export function LeadCallCard({ call, canCall, onRefresh }) {
   };
   const analysis = call.analysis;
   return <article className="call-timeline-card">
-    <strong>{call.connected_at ? `Called by ${call.staff_name}` : `Call attempted by ${call.staff_name}`} — {labels[call.status] || call.status}</strong>
+    <strong>{call.connected_at ? `Called by ${call.staff_name}` : `Call attempted by ${call.staff_name}`}{call.provider === "tely" ? " via Tely" : ""} — {labels[call.status] || call.status}</strong>
     <p>{new Date(call.created_at).toLocaleString()} · {call.duration_seconds || 0}s</p>
     {call.initiator_id !== call.staff_id && <p>Initiated by {call.initiator_name}</p>}
     <p>Recording: {call.recording_status}. AI analysis: {call.processing_status.replaceAll("_", " ")}.</p>
     {analysis && <><p>{analysis.summary}</p>{Object.entries(analysis).filter(([key]) => key !== "summary").map(([key, value]) => <p key={key}><strong>{key.replaceAll("_", " ")}: </strong>{Array.isArray(value) ? value.join("; ") || "Not established" : value || "Not established"}</p>)}</>}
-    {call.transcript && <details><summary>Original-language transcript (speaker mapping unverified)</summary><p style={{ whiteSpace: "pre-wrap" }}>{call.transcript}</p></details>}
+    {call.transcript && <details><summary>{call.provider === "tely" ? "Call transcript (from Tely)" : "Original-language transcript (speaker mapping unverified)"}</summary><p style={{ whiteSpace: "pre-wrap" }}>{call.transcript}</p></details>}
     {call.recording_status === "ready" && !audio && <Button onClick={listen} disabled={loading}>{loading ? "Loading recording…" : "Listen to Recording"}</Button>}
     {audio && <audio controls preload="metadata" src={audio} aria-label="Call recording" />}
     {canCall && call.processing_status === "failed" && <Button onClick={retry}>Retry AI analysis</Button>}

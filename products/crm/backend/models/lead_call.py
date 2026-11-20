@@ -62,6 +62,7 @@ class LeadCall(db.Model):
             return value.isoformat() + "Z" if value else None
         return {
             "id": self.id, "lead_id": self.lead_id, "staff_name": self.staff_name,
+            "provider": "tely" if self.caller_id == "tely" else "crm",
             "staff_id": self.staff_id, "initiator_name": self.initiator_name,
             "initiator_id": self.initiator_id, "lead_name": self.lead_name,
             "status": self.status, "outcome": self.outcome, "active": self.ended_at is None,
