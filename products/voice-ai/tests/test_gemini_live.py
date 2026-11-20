@@ -198,3 +198,45 @@ class StoredKeyTests(unittest.TestCase):
         from app.services import tenant_credentials_service as creds
         self.assertIn("gemini", creds.PROVIDERS)
         self.assertEqual(creds.REQUIRED_FIELDS["gemini"], ("api_key",))
+
+
+class PlatformSwitchTests(unittest.TestCase):
+    """Platform admin turns Gemini Live on/off for DigiDARA's own workspace only."""
+
+    def call(self, fn, tenant_id, *args):
+        from fastapi import HTTPException
+        from app.api import platform_admin as pa
+        from app.services import tenant_credentials_service as creds
+        saved, removed = [], []
+        db = Db({"id": tenant_id, "subscription_status": "active"})
+        with patch.dict(os.environ, {"PLATFORM_ADMIN_TENANT_IDS": "42"}), \
+             patch.object(creds, "set_credential", side_effect=lambda d, t, p, f: saved.append((t, p, f))), \
+             patch.object(creds, "delete_credential", side_effect=lambda d, t, p: removed.append((t, p))):
+            try:
+                result = getattr(pa, fn)(tenant_id, *args, admin={"id": 1}, db=db)
+            except HTTPException as exc:
+                result = exc
+        return result, saved, removed
+
+    def test_turn_on_for_our_workspace(self):
+        from app.api import platform_admin as pa
+        result, saved, _ = self.call("enable_gemini_live", 42, pa.GeminiKeyIn(api_key="AIza" + "x" * 30))
+        self.assertIn("Gemini Live is on", result["message"])
+        self.assertEqual(saved, [(42, "gemini", {"api_key": "AIza" + "x" * 30})])
+
+    def test_refused_for_customer_workspace(self):
+        from app.api import platform_admin as pa
+        result, saved, _ = self.call("enable_gemini_live", 54, pa.GeminiKeyIn(api_key="AIza" + "x" * 30))
+        self.assertEqual(result.status_code, 409)
+        self.assertEqual(saved, [])
+
+    def test_turn_off(self):
+        result, _, removed = self.call("disable_gemini_live", 42)
+        self.assertIn("off", result["message"])
+        self.assertEqual(removed, [(42, "gemini")])
+
+    def test_routes_are_platform_admin_only(self):
+        from app.api import platform_admin as pa
+        for path in ("/platform/tenants/{tenant_id}/gemini-live",):
+            for route in [r for r in pa.router.routes if r.path == path]:
+                self.assertIn(pa.current_platform_admin, [d.call for d in route.dependant.dependencies])

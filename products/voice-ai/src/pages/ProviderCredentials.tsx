@@ -3,7 +3,6 @@ import { FormEvent, useState } from "react";
 import toast from "react-hot-toast";
 import { useCredentialStatus, useRemoveCredential, useSaveCredential } from "../api/integrations";
 import { getErrorMessage } from "../api/client";
-import { usePlatformAccess } from "../api/platform";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -45,20 +44,7 @@ const PROVIDERS: {
   },
 ];
 
-/** Experimental: shown only to DigiDARA's own workspace (platform admins). */
-const GEMINI_PROVIDER = {
-  id: "gemini",
-  name: "Gemini Live (test)",
-  icon: KeyRound,
-  blurb: "Experimental. Saving a Gemini API key switches this workspace's calls to Google Gemini Live speech-to-speech (one model hears, thinks and speaks). Remove the key to go back to the normal voice. Only DigiDARA's own workspace can use this.",
-  fields: [
-    { key: "api_key", label: "Gemini API Key", placeholder: "AIza••••••••••••••••", secret: true },
-  ],
-};
-
 export function ProviderCredentials() {
-  const platformAccess = usePlatformAccess();
-  const providers = platformAccess.data?.allowed ? [...PROVIDERS, GEMINI_PROVIDER] : PROVIDERS;
   const status = useCredentialStatus();
   const save = useSaveCredential();
   const remove = useRemoveCredential();
@@ -113,7 +99,7 @@ export function ProviderCredentials() {
         </div>
       </div>
       <section className="credentials-grid">
-        {providers.map((provider) => {
+        {PROVIDERS.map((provider) => {
           const entry = statusByProvider.get(provider.id);
           const Icon = provider.icon;
           return (

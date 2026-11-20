@@ -881,6 +881,41 @@ function Actions({ tenantId, pending, slots }: { tenantId: number; pending: bool
   );
 }
 
+/** Test switch: this workspace's calls use Gemini Live speech-to-speech while a key is saved. */
+function GeminiLiveSwitch({ tenantId, g }: { tenantId: number; g: { enabled: boolean; last_four: string | null } }) {
+  const action = usePlatformAction();
+  const [key, setKey] = useState("");
+  async function run(args: Parameters<typeof action.mutateAsync>[0]) {
+    try {
+      toast.success((await action.mutateAsync(args)).message);
+      setKey("");
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  }
+  return (
+    <section className="panel">
+      <h2>Gemini Live test {g.enabled
+        ? <span className="platform-pill platform-pill-ok">On{g.last_four ? ` · key …${g.last_four}` : ""}</span>
+        : <span className="platform-pill platform-pill-info">Off</span>}</h2>
+      <div className="platform-action-row">
+        <div>
+          <b>{g.enabled ? "New calls from this workspace use Gemini speech-to-speech" : "Calls use the normal voice (OpenAI + Google voice)"}</b>
+          <p>Experimental, for DigiDARA's own workspace only. With a Gemini API key saved, one Gemini model hears, thinks and speaks on this workspace's calls. Turn it off to go back to the normal voice. Other workspaces are never affected.</p>
+        </div>
+        {g.enabled ? (
+          <Button variant="secondary" disabled={action.isPending} onClick={() => void run({ kind: "geminiOff", tenantId })}>Turn off</Button>
+        ) : (
+          <div className="platform-inline">
+            <input className="field" type="password" autoComplete="off" placeholder="Gemini API key (AIza…)" value={key} onChange={(e) => setKey(e.target.value)} />
+            <Button disabled={action.isPending || key.trim().length < 20} onClick={() => void run({ kind: "geminiOn", tenantId, apiKey: key.trim() })}>Turn on</Button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /** This period's minute allowance, counted the same way the call quota check counts it. */
 function MinuteBalance({ m }: { m: PlatformMinuteBalance }) {
   const pct = m.allowance ? Math.min(100, Math.round((m.used * 100) / m.allowance)) : 0;
@@ -1061,6 +1096,7 @@ export function PlatformTenantDetailPage() {
             ) : (
               <Actions tenantId={id} pending={t.subscription_status === "pending_approval"} slots={q.data.number_slots} />
             )}
+            {q.data.gemini_live.available && t.status !== "deleted" && <GeminiLiveSwitch tenantId={id} g={q.data.gemini_live} />}
             <MinuteBalance m={q.data.minutes} />
             <DailyUsage name={String(t.slug)} days={q.data.usage_by_day} />
             <CallTokens calls={q.data.call_tokens} />

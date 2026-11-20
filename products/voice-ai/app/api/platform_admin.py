@@ -199,7 +199,22 @@ def tenant_detail(tenant_id: int, admin: dict = Depends(current_platform_admin),
         "minutes": minute_balance(db, tenant),
         "usage_by_day": usage_by_day(db, tenant_id),
         "call_tokens": call_token_breakdown(db, tenant_id),
+        "gemini_live": gemini_live_status(db, tenant_id),
     }
+
+
+def gemini_live_status(db, tenant_id: int) -> dict:
+    """Whether this workspace's calls use the Gemini Live test path."""
+    from app.services import tenant_credentials_service as creds
+
+    available = tenant_id in platform_tenant_ids()
+    row = {}
+    if available:
+        try:
+            row = next((r for r in creds.list_credential_status(db, tenant_id) if r["provider"] == "gemini"), {})
+        except Exception as exc:
+            print(f"[Platform] gemini status unavailable: {type(exc).__name__}")
+    return {"available": available, "enabled": bool(row.get("configured")), "last_four": row.get("last_four")}
 
 
 def _json_num(path: str) -> str:
@@ -861,6 +876,40 @@ def bulk_delete_workspaces(body: BulkDeleteIn, admin: dict = Depends(current_pla
         results.append({"id": tenant_id, "name": tenant["name"], "deleted": True, "reason": ""})
     done = sum(1 for r in results if r["deleted"])
     return {"deleted": done, "refused": len(results) - done, "results": results}
+
+
+class GeminiKeyIn(BaseModel):
+    api_key: str = Field(min_length=20, max_length=200)
+
+
+@router.post("/tenants/{tenant_id}/gemini-live")
+def enable_gemini_live(tenant_id: int, body: GeminiKeyIn, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    """Save a Gemini key for one of DigiDARA's own workspaces: its calls then use
+    the Gemini Live test path (app/api/gemini_live.py). Customer workspaces are
+    refused so they never land on the preview model."""
+    from app.services import tenant_credentials_service as creds
+
+    _target(db, tenant_id)
+    if tenant_id not in platform_tenant_ids():
+        raise HTTPException(409, "Gemini Live testing is only for DigiDARA's own workspace.")
+    try:
+        creds.set_credential(db, tenant_id, "gemini", {"api_key": body.api_key.strip()})
+    except creds.CredentialEncryptionError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    _log(db, tenant_id, admin, "gemini_live_enabled", "gemini key saved")
+    db.commit()
+    return {"message": "Gemini Live is on: new calls from this workspace use Gemini speech-to-speech."}
+
+
+@router.delete("/tenants/{tenant_id}/gemini-live")
+def disable_gemini_live(tenant_id: int, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    from app.services import tenant_credentials_service as creds
+
+    _target(db, tenant_id)
+    creds.delete_credential(db, tenant_id, "gemini")
+    _log(db, tenant_id, admin, "gemini_live_disabled", "gemini key removed")
+    db.commit()
+    return {"message": "Gemini Live is off: calls use the normal voice again."}
 
 
 @router.post("/tenants/{tenant_id}/approve")

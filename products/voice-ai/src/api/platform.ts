@@ -53,6 +53,7 @@ export interface PlatformTenantDetail {
   minutes: PlatformMinuteBalance;
   usage_by_day: PlatformDayUsage[];
   call_tokens: PlatformCallTokens[];
+  gemini_live: { available: boolean; enabled: boolean; last_four: string | null };
 }
 
 export interface PlatformCallTokens {
@@ -256,7 +257,9 @@ type ActionArgs =
   | { kind: "grantSlot"; tenantId: number; months: number }
   | { kind: "renewSlot"; tenantId: number; slotId: number; months: number }
   | { kind: "endSlot"; tenantId: number; slotId: number }
-  | { kind: "delete"; tenantId: number; confirmSlug: string };
+  | { kind: "delete"; tenantId: number; confirmSlug: string }
+  | { kind: "geminiOn"; tenantId: number; apiKey: string }
+  | { kind: "geminiOff"; tenantId: number };
 
 export function usePlatformAction() {
   const queryClient = useQueryClient();
@@ -271,6 +274,8 @@ export function usePlatformAction() {
         case "renewSlot": return (await call(`/number-slots/${a.slotId}/renew`, { months: a.months })).data;
         case "endSlot": return (await call(`/number-slots/${a.slotId}/end`)).data;
         case "delete": return (await call("/delete", { confirm_slug: a.confirmSlug })).data;
+        case "geminiOn": return (await call("/gemini-live", { api_key: a.apiKey })).data;
+        case "geminiOff": return (await api.delete<{ message: string }>(`${base}/gemini-live`)).data;
       }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["platform"] }),
