@@ -52,6 +52,37 @@ export interface PlatformTenantDetail {
   numbers: string[];
   minutes: PlatformMinuteBalance;
   usage_by_day: PlatformDayUsage[];
+  call_tokens: PlatformCallTokens[];
+}
+
+export interface PlatformCallTokens {
+  id: number;
+  created_at: string;
+  language: string | null;
+  minutes: number;
+  caller_turns: number;
+  instruction_tokens: number;
+  text_in_tokens: number;
+  cached_pct: number;
+  tokens_per_turn: number | null;
+  total_tokens: number;
+  openai_inr: number;
+}
+
+export interface BulkDeleteResult {
+  deleted: number;
+  refused: number;
+  results: { id: number; name?: string; deleted: boolean; reason: string }[];
+}
+
+/** Delete several workspaces; each gets the same safety checks as a single delete. */
+export function useBulkDeleteWorkspaces() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { tenantIds: number[]; confirm: string }) =>
+      (await api.post<BulkDeleteResult>("/platform/tenants/bulk-delete", { tenant_ids: input.tenantIds, confirm: input.confirm })).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["platform"] }),
+  });
 }
 
 export interface PlatformMinuteBalance {

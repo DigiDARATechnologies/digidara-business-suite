@@ -6,6 +6,8 @@ import { Download } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   PaymentType,
+  PlatformCallTokens,
+  useBulkDeleteWorkspaces,
   PlatformDayUsage,
   PlatformMinuteBalance,
   PlatformMonth,
@@ -84,6 +86,28 @@ export function PlatformTenants() {
   };
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const bulkDelete = useBulkDeleteWorkspaces();
+  const toggle = (tenantId: number) => setSelected((cur) => {
+    const next = new Set(cur);
+    if (next.has(tenantId)) next.delete(tenantId); else next.add(tenantId);
+    return next;
+  });
+  async function deleteSelected() {
+    const ids = Array.from(selected);
+    const typed = window.prompt(
+      `Delete ${ids.length} workspace(s)? Their users are signed out and they can no longer place calls. History is kept.\n\nType DELETE to confirm.`
+    );
+    if (typed === null) return;
+    try {
+      const r = await bulkDelete.mutateAsync({ tenantIds: ids, confirm: typed.trim() });
+      if (r.deleted) toast.success(`${r.deleted} workspace(s) deleted.`);
+      r.results.filter((x) => !x.deleted).forEach((x) => toast.error(`${x.name || "#" + x.id}: ${x.reason}`, { duration: 8000 }));
+      setSelected(new Set());
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  }
   const rows = useMemo(() => {
     const list = q.data?.tenants ?? [];
     const term = search.trim().toLowerCase();
@@ -148,11 +172,27 @@ export function PlatformTenants() {
                     rows.map((t) => [t.id, t.name, t.slug, statusLabel(t).text, t.plan_code, t.trial_or_period_end, t.minutes_this_month, t.minute_limit, t.calls_this_month, t.est_cost_inr_this_month, t.users, t.campaigns, t.customers, t.numbers_held, t.number_slots, t.owner_emails, t.last_call_at, t.last_login_at, t.created_at])
                   )}
                 />
+                {selected.size > 0 && (
+                  <Button className="platform-danger-btn" disabled={bulkDelete.isPending} onClick={() => void deleteSelected()}>
+                    Delete selected ({selected.size})
+                  </Button>
+                )}
+                {selected.size > 0 && (
+                  <Button variant="ghost" onClick={() => setSelected(new Set())}>Clear selection</Button>
+                )}
               </div>
               <div className="table-scroll">
                 <table className="table platform-table">
                   <thead>
                     <tr>
+                      <th>
+                        <input
+                          type="checkbox"
+                          aria-label="Select all shown workspaces"
+                          checked={rows.some((t) => t.status !== "deleted") && rows.filter((t) => t.status !== "deleted").every((t) => selected.has(t.id))}
+                          onChange={(e) => setSelected(e.target.checked ? new Set(rows.filter((t) => t.status !== "deleted").map((t) => t.id)) : new Set())}
+                        />
+                      </th>
                       <th>ID</th><th>Workspace</th><th>Status</th><th>Trial / period ends</th><th>Minutes (month)</th>
                       <th>Calls (month)</th><th>Our cost</th><th>Users</th><th>Campaigns</th><th>Numbers</th><th>Last call</th><th>Owner</th>
                     </tr>
@@ -163,6 +203,10 @@ export function PlatformTenants() {
                       const allowance = t.minute_limit ? t.minute_limit + t.topup_minutes : null;
                       return (
                         <tr key={t.id}>
+                          <td>
+                            <input type="checkbox" aria-label={`Select ${t.name}`} disabled={t.status === "deleted"}
+                              checked={selected.has(t.id)} onChange={() => toggle(t.id)} />
+                          </td>
                           <td>{t.id}</td>
                           <td><Link to={`/platform/${t.id}`} className="platform-link">{t.name}</Link><small>{t.slug}</small></td>
                           <td>
@@ -861,6 +905,50 @@ function MinuteBalance({ m }: { m: PlatformMinuteBalance }) {
   );
 }
 
+/** Why each recent call used the tokens it did. */
+function CallTokens({ calls }: { calls: PlatformCallTokens[] }) {
+  const avgInstr = calls.length ? Math.round(calls.reduce((s, c) => s + c.instruction_tokens, 0) / calls.length) : 0;
+  return (
+    <section className="panel">
+      <h2>Why tokens are used <small className="text-xs text-slate-500">last {calls.length} calls</small></h2>
+      <p className="text-sm text-slate-500 mb-2">
+        OpenAI bills the whole instructions (policy + campaign + knowledge base) and the conversation so far
+        <b> again for every reply</b>. So text-in tokens are roughly replies x (instructions + conversation).
+        {avgInstr > 0 && <> This workspace's instructions are about <b>{num(avgInstr)}</b> tokens per reply before any conversation.</>}
+        {" "}Cached tokens cost about 10x less.
+      </p>
+      {calls.length === 0 ? (
+        <p className="text-sm text-slate-500">No calls with usage recorded yet.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="table platform-table">
+            <thead>
+              <tr><th>Call</th><th>When</th><th>Lang</th><th>Minutes</th><th>Caller turns</th><th>Instructions size</th><th>Text-in tokens</th><th>Per turn</th><th>Cached</th><th>All tokens</th><th>OpenAI cost</th></tr>
+            </thead>
+            <tbody>
+              {calls.map((c) => (
+                <tr key={c.id}>
+                  <td>#{c.id}</td>
+                  <td>{fmtDateTime(c.created_at)}</td>
+                  <td>{c.language || "—"}</td>
+                  <td>{c.minutes}</td>
+                  <td>{num(c.caller_turns)}</td>
+                  <td>{c.instruction_tokens ? num(c.instruction_tokens) : "—"}</td>
+                  <td>{num(c.text_in_tokens)}</td>
+                  <td>{c.tokens_per_turn === null ? "—" : num(c.tokens_per_turn)}</td>
+                  <td>{c.cached_pct}%</td>
+                  <td><b>{num(c.total_tokens)}</b></td>
+                  <td>{inr2(c.openai_inr)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** Calls, minutes, tokens and cost per day (India time), last 31 days. */
 function DailyUsage({ name, days }: { name: string; days: PlatformDayUsage[] }) {
   return (
@@ -975,6 +1063,7 @@ export function PlatformTenantDetailPage() {
             )}
             <MinuteBalance m={q.data.minutes} />
             <DailyUsage name={String(t.slug)} days={q.data.usage_by_day} />
+            <CallTokens calls={q.data.call_tokens} />
             <Section title="Usage by month" headers={[["month", "Month"], ["calls", "Calls"], ["minutes", "Minutes"], ["english_calls", "English"], ["tamil_calls", "Tamil"], ["openai_usd", "OpenAI (USD)"]]} rows={q.data.usage_by_month} />
             <Section title="Team" headers={[["full_name", "Name"], ["email", "Email"], ["role_code", "Role"], ["is_active", "Active"], ["last_login_at", "Last login"], ["created_at", "Added"]]} rows={q.data.users} />
             <Section title="Campaigns" headers={[["campaign_name", "Name"], ["status", "Status"], ["call_direction", "Direction"], ["created_at", "Created"]]} rows={q.data.campaigns} />

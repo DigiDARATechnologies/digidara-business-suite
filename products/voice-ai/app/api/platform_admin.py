@@ -198,7 +198,50 @@ def tenant_detail(tenant_id: int, admin: dict = Depends(current_platform_admin),
         "minute_topups": topups, "number_slots": slots, "numbers": numbers,
         "minutes": minute_balance(db, tenant),
         "usage_by_day": usage_by_day(db, tenant_id),
+        "call_tokens": call_token_breakdown(db, tenant_id),
     }
+
+
+def _json_num(path: str) -> str:
+    return f"CAST(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.usage_data, '$.{path}')), '0') AS UNSIGNED)"
+
+
+def call_token_breakdown(db, tenant_id: int, limit: int = 25) -> list[dict]:
+    """Why a call used the tokens it did. OpenAI bills the instructions (policy,
+    campaign, knowledge) plus the conversation so far again for every reply,
+    so text-in tokens ~= replies x (instructions + history)."""
+    cur = db.cursor()
+    cur.execute(
+        "SELECT l.id, l.created_at, l.language, COALESCE(l.duration,0) seconds, "
+        "l.input_text_tokens, l.input_audio_tokens, l.output_text_tokens, l.output_audio_tokens, "
+        "COALESCE(r.cached_input_text_tokens,0) cached_text_tokens, "
+        f"{_json_num('prompt_estimate.total_estimated_tokens')} instruction_tokens, "
+        f"{_json_num('latest_customer_turn_id')} caller_turns, "
+        f"{_json_num('transcription_input_audio')} + {_json_num('transcription_output_text')} transcription_tokens, "
+        "l.estimated_openai_cost_usd openai_usd "
+        "FROM call_logs l JOIN realtime_usage r ON r.call_log_id = l.id "
+        "WHERE l.tenant_id=%s ORDER BY l.id DESC LIMIT %s",
+        (tenant_id, limit),
+    )
+    out = []
+    for row in cur.fetchall() or []:
+        text_in = int(row["input_text_tokens"] or 0)
+        turns = int(row["caller_turns"] or 0)
+        total = sum(int(row[k] or 0) for k in (
+            "input_text_tokens", "input_audio_tokens", "output_text_tokens", "output_audio_tokens",
+            "transcription_tokens"))
+        out.append(_row({
+            "id": int(row["id"]), "created_at": row["created_at"], "language": row["language"],
+            "minutes": round(int(row["seconds"] or 0) / 60, 1),
+            "caller_turns": turns,
+            "instruction_tokens": int(row["instruction_tokens"] or 0),
+            "text_in_tokens": text_in,
+            "cached_pct": round(100 * int(row["cached_text_tokens"] or 0) / text_in) if text_in else 0,
+            "tokens_per_turn": round(text_in / turns) if turns else None,
+            "total_tokens": total,
+            "openai_inr": round(float(row["openai_usd"] or 0) * USD_TO_INR, 2),
+        }))
+    return out
 
 
 def minute_balance(db, tenant: dict) -> dict:
@@ -767,14 +810,57 @@ def delete_workspace(tenant_id: int, body: DeleteIn, admin: dict = Depends(curre
     reasons = delete_blockers(db, tenant)
     if reasons:
         raise HTTPException(409, "Cannot delete yet. " + " ".join(reasons))
-    cur.execute(
-        "UPDATE tenants SET status=%s, subscription_status='canceled' WHERE id=%s",
-        (DELETED_STATUS, tenant_id),
-    )
-    cur.execute("UPDATE app_users SET is_active=0 WHERE tenant_id=%s", (tenant_id,))
-    _log(db, tenant_id, admin, "workspace_deleted", f"slug={tenant['slug']} was {tenant['subscription_status']}")
+    _close_workspace(db, tenant, admin)
     db.commit()
     return {"message": f"Workspace {tenant['slug']} deleted. Its users are signed out and it can no longer place calls."}
+
+
+def _close_workspace(db, tenant: dict, admin: dict) -> None:
+    cur = db.cursor()
+    cur.execute(
+        "UPDATE tenants SET status=%s, subscription_status='canceled' WHERE id=%s",
+        (DELETED_STATUS, int(tenant["id"])),
+    )
+    cur.execute("UPDATE app_users SET is_active=0 WHERE tenant_id=%s", (int(tenant["id"]),))
+    _log(db, int(tenant["id"]), admin, "workspace_deleted",
+         f"slug={tenant['slug']} was {tenant['subscription_status']}")
+
+
+BULK_DELETE_CONFIRM = "DELETE"
+BULK_DELETE_MAX = 100
+
+
+class BulkDeleteIn(BaseModel):
+    tenant_ids: list[int] = Field(min_length=1, max_length=BULK_DELETE_MAX)
+    confirm: str = Field(max_length=20)
+
+
+@router.post("/tenants/bulk-delete")
+def bulk_delete_workspaces(body: BulkDeleteIn, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    """Delete several workspaces at once. Each one goes through the same safety
+    checks as a single delete; refused ones are reported, the rest are closed."""
+    if body.confirm.strip() != BULK_DELETE_CONFIRM:
+        raise HTTPException(422, f"Type {BULK_DELETE_CONFIRM} to confirm.")
+    cur = db.cursor()
+    results = []
+    for tenant_id in dict.fromkeys(body.tenant_ids):  # de-duplicate, keep order
+        cur.execute("SELECT id, name, slug, status, subscription_status FROM tenants WHERE id=%s", (tenant_id,))
+        tenant = cur.fetchone()
+        if not tenant:
+            results.append({"id": tenant_id, "deleted": False, "reason": "Workspace not found."})
+            continue
+        if tenant["status"] == DELETED_STATUS:
+            results.append({"id": tenant_id, "name": tenant["name"], "deleted": False, "reason": "Already deleted."})
+            continue
+        reasons = delete_blockers(db, tenant)
+        if reasons:
+            results.append({"id": tenant_id, "name": tenant["name"], "deleted": False, "reason": " ".join(reasons)})
+            continue
+        _close_workspace(db, tenant, admin)
+        db.commit()  # per workspace: one refusal never undoes the others
+        results.append({"id": tenant_id, "name": tenant["name"], "deleted": True, "reason": ""})
+    done = sum(1 for r in results if r["deleted"])
+    return {"deleted": done, "refused": len(results) - done, "results": results}
 
 
 @router.post("/tenants/{tenant_id}/approve")
