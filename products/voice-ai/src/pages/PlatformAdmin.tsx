@@ -905,14 +905,26 @@ function GeminiLiveSwitch({ tenantId, g }: { tenantId: number; g: { enabled: boo
           <b>{g.enabled || g.shared ? "Calls and AI features in this workspace run on Gemini" : "No Gemini key yet: calls fall back to the old OpenAI voice"}</b>
           <p>Every workspace runs on Gemini (Tamil and English). A key saved here is used only by this workspace; a key saved on DigiDARA's own workspace is the shared key for every workspace without its own.</p>
         </div>
-        {g.enabled ? (
-          <Button variant="secondary" disabled={action.isPending} onClick={() => void run({ kind: "geminiOff", tenantId })}>Remove key</Button>
-        ) : (
-          <div className="platform-inline">
-            <input className="field" type="password" autoComplete="off" placeholder="Gemini API key (AIza…)" value={key} onChange={(e) => setKey(e.target.value)} />
-            <Button disabled={action.isPending || key.trim().length < 20} onClick={() => void run({ kind: "geminiOn", tenantId, apiKey: key.trim() })}>Save key</Button>
-          </div>
-        )}
+        {/* 21 Nov 2026: changing a key used to mean "Remove" first, and a key
+            removed but never re-saved silently sent every call back to OpenAI.
+            Saving a new key now simply replaces the old one. */}
+        <div className="platform-inline">
+          <input className="field" type="password" autoComplete="off" placeholder={g.enabled ? "New Gemini API key (AIza…)" : "Gemini API key (AIza…)"} value={key} onChange={(e) => setKey(e.target.value)} />
+          <Button disabled={action.isPending || key.trim().length < 20} onClick={() => void run({ kind: "geminiOn", tenantId, apiKey: key.trim() })}>{g.enabled ? "Replace key" : "Save key"}</Button>
+          {g.enabled && (
+            <Button
+              variant="secondary"
+              disabled={action.isPending}
+              onClick={() => {
+                if (window.confirm("Remove this Gemini key? Calls using it go back to the old OpenAI voice until a new key is saved.")) {
+                  void run({ kind: "geminiOff", tenantId });
+                }
+              }}
+            >
+              Remove key
+            </Button>
+          )}
+        </div>
       </div>
     </section>
   );
