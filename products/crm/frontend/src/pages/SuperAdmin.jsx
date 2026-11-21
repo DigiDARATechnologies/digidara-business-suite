@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { IconBuilding, IconCalendarPlus, IconRecycle, IconRestore, IconSearch, IconShieldCheck, IconTrash, IconUsers } from "@tabler/icons-react";
-import api from "../api/client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { IconBuilding, IconCalendarPlus, IconChartBar, IconLock, IconRecycle, IconRestore, IconSearch, IconSettings, IconShieldCheck, IconTable, IconTrash, IconUsers } from "@tabler/icons-react";
+import SuperAdminLock from "../components/superAdmin/SuperAdminLock.jsx";
+import SuperAdminDashboard from "../components/superAdmin/SuperAdminDashboard.jsx";
+import TenantDetailsTab from "../components/superAdmin/TenantDetailsTab.jsx";
+import { adminApi, clearUnlock, isLockedError, unlockExpiresAt } from "../utils/superAdminSession.js";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
@@ -32,7 +35,94 @@ function draftFor(tenant) {
   };
 }
 
+const TABS = [
+  ["dashboard", "Dashboard", IconChartBar],
+  ["tenants", "Tenant Details", IconTable],
+  ["manage", "Manage tenants", IconSettings],
+];
+
 export default function SuperAdmin() {
+  const [session, setSession] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [tab, setTab] = useState("dashboard");
+  const [openTenantId, setOpenTenantId] = useState(null);
+  const [expiresAt, setExpiresAt] = useState(unlockExpiresAt());
+  const [now, setNow] = useState(Date.now());
+
+  const checkSession = useCallback(async () => {
+    try {
+      const { data } = await adminApi.get("/super-admin/session");
+      if (!data.unlocked) clearUnlock();
+      setExpiresAt(data.unlocked ? unlockExpiresAt() : 0);
+      setSession(data);
+    } catch {
+      setSession({ configured: false, unlocked: false, unlock_minutes: 30, error: true });
+    }
+  }, []);
+
+  useEffect(() => { checkSession(); }, [checkSession]);
+
+  const lockNow = useCallback((message = "") => {
+    clearUnlock();
+    setExpiresAt(0);
+    setNotice(message);
+    setSession((current) => (current ? { ...current, unlocked: false } : current));
+  }, []);
+
+  // True when the server says the console is locked (expired or revoked).
+  const handleLocked = useCallback((error) => {
+    if (!isLockedError(error)) return false;
+    lockNow("Your Super Admin session ended. Log in again to continue.");
+    return true;
+  }, [lockNow]);
+
+  useEffect(() => {
+    if (!expiresAt) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= expiresAt) lockNow("Locked automatically after the time limit. Log in again to continue.");
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [expiresAt, lockNow]);
+
+  const lockClicked = async () => {
+    try { await adminApi.post("/super-admin/lock"); } catch { /* lock locally regardless */ }
+    lockNow("Super Admin locked.");
+  };
+
+  const openTenant = useCallback((id) => { setOpenTenantId(id); setTab("tenants"); }, []);
+  const clearOpenTenant = useCallback(() => setOpenTenantId(null), []);
+
+  if (!session) return <div className="page super-admin-page"><div className="boot">Checking Super Admin access...</div></div>;
+  if (session.error) return <div className="page super-admin-page"><div className="empty">Super Admin access could not be checked. Refresh the page.</div></div>;
+  if (!session.unlocked) {
+    return <div className="page super-admin-page">
+      <SuperAdminLock configured={session.configured} minutes={session.unlock_minutes} notice={notice}
+        onUnlocked={() => { setNotice(""); setNow(Date.now()); setExpiresAt(unlockExpiresAt()); setSession({ ...session, unlocked: true }); }} />
+    </div>;
+  }
+
+  const remaining = Math.max(1, Math.min(session.unlock_minutes || 30, Math.ceil((expiresAt - now) / 60000)));
+  return <div className="page super-admin-page">
+    <section className="super-admin-hero">
+      <div><span>DIGIDARA INTERNAL</span><div className="title-with-explanation"><h2>Super Admin</h2><HoverExplanation label="About Super Admin">Every workspace, owner, plan and payment. Visible only after the separate Super Admin login.</HoverExplanation></div></div>
+      <div className="super-admin-hero-actions">
+        <Badge tone="teal"><IconShieldCheck size={16} /> Unlocked: {remaining} min left</Badge>
+        <button type="button" className="super-admin-lock-btn" onClick={lockClicked}><IconLock size={16} /> Lock</button>
+      </div>
+    </section>
+    <div className="super-admin-tabs" role="tablist" aria-label="Super Admin sections">
+      {TABS.map(([key, label, Icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}><Icon size={17} /> {label}</button>)}
+    </div>
+    {tab === "dashboard" && <SuperAdminDashboard onLocked={handleLocked} onOpenTenant={openTenant} />}
+    {tab === "tenants" && <TenantDetailsTab onLocked={handleLocked} openTenantId={openTenantId} onOpened={clearOpenTenant} />}
+    {tab === "manage" && <TenantManager onLocked={handleLocked} />}
+  </div>;
+}
+
+/** The original tenant access console: plan, expiry, exemption, suspend, recycle, delete. */
+function TenantManager({ onLocked }) {
   const [tenants, setTenants] = useState([]);
   const [deletedTenants, setDeletedTenants] = useState([]);
   const [plans, setPlans] = useState([]);
@@ -45,7 +135,7 @@ export default function SuperAdmin() {
 
   const load = async (mode = view, keepId = selectedId) => {
     try {
-      const { data } = await api.get("/super-admin/tenants");
+      const { data } = await adminApi.get("/super-admin/tenants");
       const activeRows = data.tenants || [];
       const deletedRows = data.deleted_tenants || [];
       setTenants(activeRows);
@@ -56,6 +146,7 @@ export default function SuperAdmin() {
       setSelectedId(selected?.id || null);
       setDraft(selected ? draftFor(selected) : null);
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Could not load tenants." });
     }
   };
@@ -89,11 +180,12 @@ export default function SuperAdmin() {
     if (!selected) return;
     setBusy(operation);
     try {
-      const { data } = await api.patch(`/super-admin/tenants/${selected.id}`, payload);
+      const { data } = await adminApi.patch(`/super-admin/tenants/${selected.id}`, payload);
       setTenants((rows) => rows.map((tenant) => tenant.id === data.tenant.id ? data.tenant : tenant));
       setDraft(draftFor(data.tenant));
       setToast({ type: "success", message: data.message });
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Tenant access could not be updated." });
     } finally {
       setBusy("");
@@ -125,10 +217,11 @@ export default function SuperAdmin() {
     if (!selected || !window.confirm(`Move ${selected.name} to the Recycle Bin? Every user in this workspace will immediately lose CRM access.`)) return;
     setBusy("recycle");
     try {
-      const { data } = await api.delete(`/super-admin/tenants/${selected.id}`);
+      const { data } = await adminApi.delete(`/super-admin/tenants/${selected.id}`);
       setToast({ type: "success", message: data.message });
       await load("active", null);
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Tenant could not be moved to the Recycle Bin." });
     } finally {
       setBusy("");
@@ -139,10 +232,11 @@ export default function SuperAdmin() {
     if (!selected) return;
     setBusy("restore");
     try {
-      const { data } = await api.post(`/super-admin/tenants/${selected.id}/restore`);
+      const { data } = await adminApi.post(`/super-admin/tenants/${selected.id}/restore`);
       setToast({ type: "success", message: data.message });
       await load("recycle", null);
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Tenant could not be restored." });
     } finally {
       setBusy("");
@@ -155,10 +249,11 @@ export default function SuperAdmin() {
     if (confirmation === null) return;
     setBusy("permanent-delete");
     try {
-      const { data } = await api.delete(`/super-admin/tenants/${selected.id}/permanent`, { data: { confirm_slug: confirmation.trim() } });
+      const { data } = await adminApi.delete(`/super-admin/tenants/${selected.id}/permanent`, { data: { confirm_slug: confirmation.trim() } });
       setToast({ type: "success", message: data.message });
       await load("recycle", null);
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Tenant could not be permanently deleted." });
     } finally {
       setBusy("");
@@ -169,12 +264,7 @@ export default function SuperAdmin() {
   const activeTenants = tenants.filter((tenant) => tenant.tenant_status === "active").length;
   const trials = tenants.filter((tenant) => tenant.subscription_status === "trialing").length;
 
-  return <div className="page super-admin-page">
-    <section className="super-admin-hero">
-      <div><span>DIGIDARA INTERNAL</span><div className="title-with-explanation"><h2>Tenant access control</h2><HoverExplanation label="About tenant access control">Manage every CRM workspace, registered account, plan and expiration from one protected console.</HoverExplanation></div></div>
-      <Badge tone="teal"><IconShieldCheck size={16} /> Super Admin</Badge>
-    </section>
-
+  return <div className="super-admin-manage">
     <div className="super-admin-summary">
       <Card><IconBuilding /><span>Current tenants</span><strong>{tenants.length}</strong></Card>
       <Card><IconShieldCheck /><span>Active tenants</span><strong>{activeTenants}</strong></Card>

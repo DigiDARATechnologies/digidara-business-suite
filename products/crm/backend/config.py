@@ -162,6 +162,11 @@ class Config:
     TELY_CALLS_URL = os.getenv("TELY_CALLS_URL", "https://tely.bizdara.com/api/v1/calls")
     TELY_API_KEY = os.getenv("TELY_API_KEY", "")
     TELY_WEBHOOK_SECRET = os.getenv("TELY_WEBHOOK_SECRET", "")
+    # Second credential that unlocks the Super Admin console (generate with
+    # scripts/set_super_admin_password.py). Unset = the console stays locked.
+    SUPER_ADMIN_USERNAME = os.getenv("SUPER_ADMIN_USERNAME", "")
+    SUPER_ADMIN_PASSWORD_HASH_B64 = os.getenv("SUPER_ADMIN_PASSWORD_HASH_B64", "")
+    SUPER_ADMIN_UNLOCK_MINUTES = os.getenv("SUPER_ADMIN_UNLOCK_MINUTES", "30")
     CHATBOT_SYNC_URL = os.getenv("CHATBOT_SYNC_URL", "")
     CHATBOT_SYNC_API_KEY = os.getenv("CHATBOT_SYNC_API_KEY", "")
     CHATBOT_SYNC_TENANT_ID = os.getenv("CHATBOT_SYNC_TENANT_ID", "")
