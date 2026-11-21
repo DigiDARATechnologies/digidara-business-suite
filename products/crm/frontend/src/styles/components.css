@@ -6415,3 +6415,27 @@ input[type="radio"]:focus {
   .title-with-explanation { align-items: flex-start; }
   .hover-explanation-tooltip { right: auto; left: 0; }
 }
+
+/* Live password checklist (Employees: add + reset password) */
+.password-guidance { grid-column:1/-1; display:grid; gap:8px; padding:12px 14px; border:1px solid var(--border); border-radius:10px; background:var(--surface2, var(--bg)); font-size:12.5px; color:var(--text2); }
+.password-guidance.compact { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.password-guidance-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.password-guidance-head strong { color:var(--ink); font-size:13px; }
+.password-guidance-head span { color:var(--text2); }
+.password-suggest { margin-left:auto; border:0; background:none; padding:0; color:var(--primary, #2563eb); font:inherit; font-weight:600; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+.password-guidance.compact .password-suggest { margin-left:0; }
+.password-meter { height:5px; border-radius:99px; background:var(--border); overflow:hidden; }
+.password-meter span { display:block; height:100%; border-radius:inherit; background:#d97706; transition:width .2s ease; }
+.password-meter span.done { background:#16a34a; }
+.password-guidance ul { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 16px; }
+.password-guidance li { display:flex; align-items:flex-start; gap:6px; line-height:1.35; }
+.password-guidance li svg { flex:none; margin-top:1px; color:var(--text2); }
+.password-guidance li.ok { color:#15803d; }
+.password-guidance li.ok svg { color:#16a34a; }
+.password-guidance li.missing { color:#b91c1c; }
+.password-guidance li.missing svg { color:#dc2626; }
+.password-guidance small { font-size:11px; line-height:1.4; color:var(--text2); }
+@media (max-width:640px) { .password-guidance ul { grid-template-columns:1fr; } }
+:root[data-theme="dark"] .password-guidance li.ok { color:#4ade80; }
+:root[data-theme="dark"] .password-guidance li.missing { color:#f87171; }
+:root[data-theme="dark"] .password-suggest { color:#a5b4fc; }
