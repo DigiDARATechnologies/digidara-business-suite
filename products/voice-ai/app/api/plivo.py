@@ -365,9 +365,8 @@ async def _start_inbound_receptionist(
 
 
 def _media_path(db, campaign_id: int, correlation_id: str) -> str:
-    """Production media path, or the opt-in Gemini Live test path for workspaces/
-    campaigns listed in GEMINI_LIVE_TENANT_IDS / GEMINI_LIVE_CAMPAIGN_IDS
-    (both empty by default, so every call keeps the production path)."""
+    """Gemini Live for every workspace that has a Gemini key (gemini_engine.py);
+    the old OpenAI path only with VOICE_CALL_ENGINE=openai or no Gemini key."""
     if db is None:
         return "/ws/plivo/media"
     try:
@@ -381,8 +380,8 @@ def _media_path(db, campaign_id: int, correlation_id: str) -> str:
         row = cur.fetchone() or {}
         if gemini_live_enabled_for(row.get("tenant_id"), campaign_id, db):
             return "/ws/plivo/gemini"
-    except Exception as exc:  # never let the experiment break a call
-        print(f"[Plivo] gemini routing check failed, using production path: {exc}")
+    except Exception as exc:  # a routing error must never drop the call
+        print(f"[Plivo] gemini routing check failed, using OpenAI path: {exc}")
     return "/ws/plivo/media"
 
 

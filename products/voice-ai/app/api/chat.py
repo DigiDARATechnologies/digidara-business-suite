@@ -5,7 +5,7 @@ import re
 import httpx
 from pydantic import BaseModel
 
-from app.services import groq_service
+from app.services import gemini_engine, groq_service
 from app.services.groq_service import generate_response
 from app.services.campaign_service import get_campaign_prompt
 from app.services.conversation_service import save_conversation
@@ -111,6 +111,16 @@ def _hot_lead_count(cursor, tenant_id: int) -> int:
     return int((cursor.fetchone() or {}).get("total") or 0)
 
 def _dashboard_reply(prompt: str, question: str) -> str:
+    gemini_key = gemini_engine.gemini_text_key()
+    if gemini_key:
+        try:
+            return gemini_engine.chat_text(
+                gemini_key, [{"role": "system", "content": prompt}, {"role": "user", "content": question}],
+                timeout=25, max_tokens=300,
+            ).strip() or "No answer was returned."
+        except Exception as exc:
+            print(f"[Dashboard assistant] Gemini request failed: {exc}")
+            return "I could not reach the configured AI provider. Please check the API key and model settings."
     if groq_service.client is not None:
         return generate_response(prompt, question)
     api_key=os.getenv("OPENAI_API_KEY","")
@@ -128,7 +138,9 @@ def _dashboard_reply(prompt: str, question: str) -> str:
 
 def _record_chat_usage(db, tenant_id: int, operation: str, resource_id: str | None = None) -> None:
     openai_key = (os.getenv("OPENAI_API_KEY") or "").strip()
-    if groq_service.client is not None:
+    if gemini_engine.gemini_text_key(db, tenant_id):
+        provider = "google"
+    elif groq_service.client is not None:
         provider = "groq"
     elif openai_key:
         provider = "openai"
@@ -199,7 +211,14 @@ def _assistant_prompt(user: dict, allow_personal: bool, page: str | None) -> str
 
 
 def _assistant_completion(messages: list[dict]) -> dict:
-    """One chat-completions round with tools (OpenAI first, Groq's compatible API as fallback)."""
+    """One chat-completions round with tools (Gemini first; OpenAI, then Groq,
+    only when Gemini is switched off or has no key)."""
+    gemini_key = gemini_engine.gemini_text_key()
+    if gemini_key:
+        return gemini_engine.chat_completion(gemini_key, {
+            "messages": messages, "tools": assistant_tools.TOOLS, "tool_choice": "auto",
+            "temperature": 0.2, "max_tokens": 700,
+        }, timeout=30)["choices"][0]["message"]
     openai_key = (os.getenv("OPENAI_API_KEY") or "").strip()
     groq_key = (os.getenv("GROQ_API_KEY") or "").strip() if groq_service.USE_GROQ else ""
     if openai_key:

@@ -53,7 +53,7 @@ export interface PlatformTenantDetail {
   minutes: PlatformMinuteBalance;
   usage_by_day: PlatformDayUsage[];
   call_tokens: PlatformCallTokens[];
-  gemini_live: { available: boolean; enabled: boolean; last_four: string | null };
+  gemini_live: { available: boolean; enabled: boolean; shared: boolean; last_four: string | null };
 }
 
 export interface PlatformCallTokens {

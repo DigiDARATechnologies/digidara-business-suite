@@ -204,17 +204,23 @@ def tenant_detail(tenant_id: int, admin: dict = Depends(current_platform_admin),
 
 
 def gemini_live_status(db, tenant_id: int) -> dict:
-    """Whether this workspace's calls use the Gemini Live test path."""
+    """Whether this workspace's calls run on Gemini, and on whose key.
+    enabled = the workspace has its own key; shared = it runs on the shared one."""
+    from app.api.gemini_live import gemini_live_enabled_for
     from app.services import tenant_credentials_service as creds
 
-    available = tenant_id in platform_tenant_ids()
     row = {}
-    if available:
-        try:
-            row = next((r for r in creds.list_credential_status(db, tenant_id) if r["provider"] == "gemini"), {})
-        except Exception as exc:
-            print(f"[Platform] gemini status unavailable: {type(exc).__name__}")
-    return {"available": available, "enabled": bool(row.get("configured")), "last_four": row.get("last_four")}
+    try:
+        row = next((r for r in creds.list_credential_status(db, tenant_id) if r["provider"] == "gemini"), {})
+    except Exception as exc:
+        print(f"[Platform] gemini status unavailable: {type(exc).__name__}")
+    own = bool(row.get("configured"))
+    try:
+        on = gemini_live_enabled_for(tenant_id, None, db)
+    except Exception as exc:
+        print(f"[Platform] gemini routing check failed: {type(exc).__name__}")
+        on = False
+    return {"available": True, "enabled": own, "shared": on and not own, "last_four": row.get("last_four")}
 
 
 def _json_num(path: str) -> str:
@@ -884,21 +890,20 @@ class GeminiKeyIn(BaseModel):
 
 @router.post("/tenants/{tenant_id}/gemini-live")
 def enable_gemini_live(tenant_id: int, body: GeminiKeyIn, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
-    """Save a Gemini key for one of DigiDARA's own workspaces: its calls then use
-    the Gemini Live test path (app/api/gemini_live.py). Customer workspaces are
-    refused so they never land on the preview model."""
+    """Save a Gemini key for one workspace: its calls and AI features then use
+    this key instead of the shared one (see app/services/gemini_engine.py).
+    A key saved on DigiDARA's own workspace is the shared key for every
+    workspace that has none."""
     from app.services import tenant_credentials_service as creds
 
     _target(db, tenant_id)
-    if tenant_id not in platform_tenant_ids():
-        raise HTTPException(409, "Gemini Live testing is only for DigiDARA's own workspace.")
     try:
         creds.set_credential(db, tenant_id, "gemini", {"api_key": body.api_key.strip()})
     except creds.CredentialEncryptionError as exc:
         raise HTTPException(503, str(exc)) from exc
     _log(db, tenant_id, admin, "gemini_live_enabled", "gemini key saved")
     db.commit()
-    return {"message": "Gemini Live is on: new calls from this workspace use Gemini speech-to-speech."}
+    return {"message": "Gemini key saved: new calls from this workspace use it."}
 
 
 @router.delete("/tenants/{tenant_id}/gemini-live")
@@ -909,7 +914,7 @@ def disable_gemini_live(tenant_id: int, admin: dict = Depends(current_platform_a
     creds.delete_credential(db, tenant_id, "gemini")
     _log(db, tenant_id, admin, "gemini_live_disabled", "gemini key removed")
     db.commit()
-    return {"message": "Gemini Live is off: calls use the normal voice again."}
+    return {"message": "Gemini key removed: this workspace uses the shared Gemini key if there is one."}
 
 
 @router.post("/tenants/{tenant_id}/approve")

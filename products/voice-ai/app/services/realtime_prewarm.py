@@ -325,6 +325,14 @@ def prewarm(
     if _main_loop is None:
         return
     try:
+        # Calls that will run on Gemini Live never touch OpenAI.
+        from app.api.gemini_live import gemini_live_enabled_for
+
+        if gemini_live_enabled_for(tenant_id, campaign_id, db):
+            return
+    except Exception as exc:
+        print(f"[RealtimePrewarm] gemini check failed for {correlation_id}: {exc}")
+    try:
         api_key = (resolve_openai_api_key(db, tenant_id) or "").strip()
         model = resolve_realtime_model("tamil")
     except Exception as exc:

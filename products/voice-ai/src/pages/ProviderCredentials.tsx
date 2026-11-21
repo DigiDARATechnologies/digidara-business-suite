@@ -34,12 +34,12 @@ const PROVIDERS: {
     ],
   },
   {
-    id: "openai",
-    name: "OpenAI",
+    id: "gemini",
+    name: "Google Gemini",
     icon: KeyRound,
-    blurb: "Your own OpenAI API key is used for the Realtime conversation engine on your calls, instead of the shared default.",
+    blurb: "Your own Gemini API key runs your calls (Tamil and English) and AI features, instead of the shared default.",
     fields: [
-      { key: "api_key", label: "API Key", placeholder: "sk-••••••••••••••••", secret: true },
+      { key: "api_key", label: "API Key", placeholder: "AIza••••••••••••••••", secret: true },
     ],
   },
 ];
@@ -70,7 +70,7 @@ export function ProviderCredentials() {
     }
     try {
       await save.mutateAsync({ provider: providerId, fields });
-      toast.success(`${providerId === "plivo" ? "Plivo" : "OpenAI"} credentials saved.`);
+      toast.success(`${providerId === "plivo" ? "Plivo" : "Gemini"} credentials saved.`);
       setForms((current) => ({ ...current, [providerId]: {} }));
     } catch (error) {
       toast.error(getErrorMessage(error));

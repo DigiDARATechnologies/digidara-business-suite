@@ -26,6 +26,13 @@ def _mock_db(fetchall_return=None):
 
 
 class GenerateQaBankTests(unittest.TestCase):
+    """The OpenAI path (VOICE_CALL_ENGINE=openai / no Gemini key)."""
+
+    def setUp(self):
+        patcher = patch("app.services.gemini_engine.gemini_text_key", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     @patch("app.services.campaign_qa_service.resolve_openai_api_key", return_value="")
     def test_no_api_key_returns_false_without_touching_the_db(self, _key):
         db, cursor = _mock_db()
@@ -525,6 +532,25 @@ class MeaningfulOverlapTests(unittest.TestCase):
         )
         self.assertEqual(1, count)
         self.assertLess(count, campaign_qa_service.MINIMUM_MEANINGFUL_OVERLAP)
+
+
+class GenerateQaBankGeminiTests(unittest.TestCase):
+    @patch("app.services.campaign_qa_service.get_fast_context", return_value="fees vary by batch")
+    @patch("app.services.campaign_qa_service._openai_chat_json")
+    @patch("app.services.gemini_engine.chat_text")
+    @patch("app.services.gemini_engine.gemini_text_key", return_value="AIzaKEY")
+    def test_uses_gemini_and_never_openai(self, _key, chat_text, openai_json, _ctx):
+        chat_text.return_value = (
+            '{"pairs": [{"question_ta": "q", "question_en": "q", "answer_ta": "a", "answer_en": "a"}]}'
+        )
+        db, cursor = _mock_db()
+        with patch("app.services.shared_usage_service.record_shared_service_usage") as usage:
+            self.assertTrue(campaign_qa_service.generate_qa_bank(db, 1, 5, {"objective": "o", "ai_prompt": "p"}))
+        openai_json.assert_not_called()
+        self.assertEqual(chat_text.call_args.args[0], "AIzaKEY")
+        self.assertEqual(chat_text.call_args.kwargs["response_format"], {"type": "json_object"})
+        self.assertEqual(usage.call_args.kwargs["provider"], "google")
+
 
 
 if __name__ == "__main__":

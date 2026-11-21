@@ -1,11 +1,10 @@
-"""Experimental call path: Plivo phone audio <-> Google Gemini Live (speech-to-speech).
+"""Call path: Plivo phone audio <-> Google Gemini Live (speech-to-speech).
 
-20 Nov 2026: a second, opt-in path for trying Gemini's native-audio model on
-real calls. One model listens, thinks and speaks, so there is no separate
-transcription step or text-to-speech voice. The production path
-(openai_realtime.py: OpenAI Realtime + Google/ElevenLabs voice) is untouched;
-a call only comes here when its workspace or campaign is listed in
-GEMINI_LIVE_TENANT_IDS / GEMINI_LIVE_CAMPAIGN_IDS (both empty by default).
+One model listens, thinks and speaks, so there is no separate transcription
+step or text-to-speech voice. 21 Nov 2026: this is the call path for every
+workspace whenever a Gemini key is available (gemini_engine.py). The old
+path (openai_realtime.py) is kept and used only with VOICE_CALL_ENGINE=openai
+or when no Gemini key exists at all.
 
 What this path keeps from production:
 - the same signed stream token + active call-log check before accepting audio;
@@ -36,7 +35,7 @@ import websockets
 from fastapi import APIRouter, WebSocket
 
 from app.database.db import get_db_connection
-from app.services import call_log_service, campaign_service, suppression_service
+from app.services import call_log_service, campaign_service, gemini_engine, suppression_service
 from app.services.audio_utils import pcm2ulaw, ulaw2pcm
 from app.services.conversation_service import save_conversation
 from app.services.plivo_stream import (
@@ -45,7 +44,7 @@ from app.services.plivo_stream import (
 )
 from app.services.telephony.factory import get_telephony_provider
 
-router = APIRouter(tags=["Gemini Live (experimental)"])
+router = APIRouter(tags=["Gemini Live"])
 
 GEMINI_LIVE_URL = (
     "wss://generativelanguage.googleapis.com/ws/"
@@ -73,48 +72,28 @@ def _id_set(name: str) -> set[int]:
     return {int(x) for x in _env(name).replace(" ", "").split(",") if x.isdigit()}
 
 
-def _stored_key(db, tenant_id: Optional[int]) -> str:
-    """A Gemini key saved in Provider Credentials, honoured only for DigiDARA's
-    own workspace(s) (PLATFORM_ADMIN_TENANT_IDS): customer workspaces cannot
-    move their calls onto this preview path by themselves."""
-    if db is None or tenant_id is None:
-        return ""
-    from app.api.platform_admin import platform_tenant_ids
-    from app.services.tenant_credentials_service import resolve_gemini_api_key
-
-    if int(tenant_id) not in platform_tenant_ids():
-        return ""
-    try:
-        return resolve_gemini_api_key(db, int(tenant_id)) or ""
-    except Exception as exc:  # undecryptable/missing table: production path
-        print(f"[GeminiLive] stored key unavailable: {type(exc).__name__}")
-        return ""
-
-
 def gemini_live_enabled_for(tenant_id: Optional[int], campaign_id: Optional[int], db=None) -> bool:
-    """Off by default. On when DigiDARA's own workspace saved a Gemini key in
-    Provider Credentials, or when the workspace/campaign is listed in
-    GEMINI_LIVE_TENANT_IDS / GEMINI_LIVE_CAMPAIGN_IDS and a server key is set."""
-    if _stored_key(db, tenant_id):
-        return True
-    if not gemini_api_key():
+    """On for every workspace whenever a Gemini key is available (see
+    app/services/gemini_engine.py for which key). VOICE_CALL_ENGINE=openai
+    turns it off except for workspaces/campaigns listed in
+    GEMINI_LIVE_TENANT_IDS / GEMINI_LIVE_CAMPAIGN_IDS."""
+    if tenant_id is None:
         return False
-    return (tenant_id is not None and int(tenant_id) in _id_set("GEMINI_LIVE_TENANT_IDS")) or (
+    if gemini_engine.gemini_engine_on():
+        return bool(gemini_key_for_call(db, tenant_id))
+    if not gemini_key_for_call(db, tenant_id):
+        return False
+    return int(tenant_id) in _id_set("GEMINI_LIVE_TENANT_IDS") or (
         campaign_id is not None and int(campaign_id) in _id_set("GEMINI_LIVE_CAMPAIGN_IDS")
     )
 
 
-def gemini_key_for_call(db, tenant_id: int) -> str:
-    return _stored_key(db, tenant_id) or gemini_api_key()
+def gemini_key_for_call(db, tenant_id: Optional[int]) -> str:
+    return gemini_engine.resolve_gemini_key(db, tenant_id)
 
 
 def gemini_api_key() -> str:
-    for name in ("GEMINI_LIVE_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
-        value = _env(name)
-        if value:
-            return value
-    keys = [k.strip() for k in _env("GEMINI_API_KEYS").replace(";", ",").split(",") if k.strip()]
-    return keys[0] if keys else ""
+    return gemini_engine.server_gemini_key()
 
 
 def gemini_live_model() -> str:

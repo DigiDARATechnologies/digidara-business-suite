@@ -6,6 +6,7 @@ empty arrays so the frontend can show an honest empty state.
 import os
 
 from fastapi import APIRouter, Depends
+from app.services import gemini_engine
 from app.database.db import get_db
 from app.api.auth import current_admin, current_user, require_permission
 from app.services.usage_cost_service import provider_cost_summary
@@ -158,7 +159,7 @@ def analytics_report(admin=Depends(require_permission(("analytics", "view"))), d
 def integrations(admin=Depends(current_admin)):
     # Reports configuration presence only; never returns secret values.
     from app.services import google_sheets_service
-    checks = [("Plivo", bool(os.getenv("PLIVO_AUTH_ID"))), ("OpenAI Realtime", bool(os.getenv("OPENAI_API_KEY"))),
+    checks = [("Plivo", bool(os.getenv("PLIVO_AUTH_ID"))), ("Gemini", bool(gemini_engine.gemini_text_key())),
               ("Google Sheets", google_sheets_service.is_configured()), ("ElevenLabs (legacy)", bool(os.getenv("ELEVENLABS_API_KEY")))]
     return [{"name": name, "status": "configured" if configured else "not_configured"} for name, configured in checks]
 

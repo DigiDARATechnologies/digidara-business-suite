@@ -882,7 +882,7 @@ function Actions({ tenantId, pending, slots }: { tenantId: number; pending: bool
 }
 
 /** Test switch: this workspace's calls use Gemini Live speech-to-speech while a key is saved. */
-function GeminiLiveSwitch({ tenantId, g }: { tenantId: number; g: { enabled: boolean; last_four: string | null } }) {
+function GeminiLiveSwitch({ tenantId, g }: { tenantId: number; g: { enabled: boolean; shared: boolean; last_four: string | null } }) {
   const action = usePlatformAction();
   const [key, setKey] = useState("");
   async function run(args: Parameters<typeof action.mutateAsync>[0]) {
@@ -895,20 +895,22 @@ function GeminiLiveSwitch({ tenantId, g }: { tenantId: number; g: { enabled: boo
   }
   return (
     <section className="panel">
-      <h2>Gemini Live test {g.enabled
-        ? <span className="platform-pill platform-pill-ok">On{g.last_four ? ` · key …${g.last_four}` : ""}</span>
-        : <span className="platform-pill platform-pill-info">Off</span>}</h2>
+      <h2>Gemini {g.enabled
+        ? <span className="platform-pill platform-pill-ok">Own key{g.last_four ? ` · …${g.last_four}` : ""}</span>
+        : g.shared
+          ? <span className="platform-pill platform-pill-ok">Shared key</span>
+          : <span className="platform-pill platform-pill-info">No key</span>}</h2>
       <div className="platform-action-row">
         <div>
-          <b>{g.enabled ? "New calls from this workspace use Gemini speech-to-speech" : "Calls use the normal voice (OpenAI + Google voice)"}</b>
-          <p>Experimental, for DigiDARA's own workspace only. With a Gemini API key saved, one Gemini model hears, thinks and speaks on this workspace's calls. Turn it off to go back to the normal voice. Other workspaces are never affected.</p>
+          <b>{g.enabled || g.shared ? "Calls and AI features in this workspace run on Gemini" : "No Gemini key yet: calls fall back to the old OpenAI voice"}</b>
+          <p>Every workspace runs on Gemini (Tamil and English). A key saved here is used only by this workspace; a key saved on DigiDARA's own workspace is the shared key for every workspace without its own.</p>
         </div>
         {g.enabled ? (
-          <Button variant="secondary" disabled={action.isPending} onClick={() => void run({ kind: "geminiOff", tenantId })}>Turn off</Button>
+          <Button variant="secondary" disabled={action.isPending} onClick={() => void run({ kind: "geminiOff", tenantId })}>Remove key</Button>
         ) : (
           <div className="platform-inline">
             <input className="field" type="password" autoComplete="off" placeholder="Gemini API key (AIza…)" value={key} onChange={(e) => setKey(e.target.value)} />
-            <Button disabled={action.isPending || key.trim().length < 20} onClick={() => void run({ kind: "geminiOn", tenantId, apiKey: key.trim() })}>Turn on</Button>
+            <Button disabled={action.isPending || key.trim().length < 20} onClick={() => void run({ kind: "geminiOn", tenantId, apiKey: key.trim() })}>Save key</Button>
           </div>
         )}
       </div>

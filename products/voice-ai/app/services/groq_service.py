@@ -141,8 +141,13 @@ def _build_grounded_system_prompt(
 
 
 def _chat_completion_via_openai(messages: list) -> str:
-    """Plain single-turn chat completion via OpenAI, mirroring the fallback
-    analyze_conversation() already uses when Groq isn't configured."""
+    """Plain single-turn chat completion via Gemini (or OpenAI when Gemini is
+    switched off), mirroring analyze_conversation()'s fallback."""
+    from app.services import gemini_engine
+
+    gemini_key = gemini_engine.gemini_text_key()
+    if gemini_key:
+        return gemini_engine.chat_text(gemini_key, messages, timeout=25.0)
     openai_api_key = (os.getenv("OPENAI_API_KEY") or "").strip()
     if not openai_api_key:
         raise RuntimeError("Neither Groq nor OpenAI is configured for this reply")
@@ -353,11 +358,19 @@ def _current_date_context(today: Optional[datetime.date] = None) -> str:
 
 
 def analyze_conversation(conversation_text: str, call_date: Optional[datetime.date] = None):
-    """Analyse a completed call with Groq, or OpenAI when Groq is disabled."""
+    """Analyse a completed call with Gemini; Groq or OpenAI only when Gemini is off."""
     messages = [
         {"role": "system", "content": f"{_current_date_context(call_date)}\n\n{ANALYSIS_PROMPT}"},
         {"role": "user", "content": conversation_text},
     ]
+    from app.services import gemini_engine
+
+    gemini_key = gemini_engine.gemini_text_key()
+    if gemini_key:
+        return gemini_engine.chat_text(
+            gemini_key, messages, timeout=60.0, temperature=0.1,
+            max_tokens=3000, response_format={"type": "json_object"},
+        ) or "{}"
     if client is not None:
         response = client.chat.completions.create(
             model=ANALYSIS_MODEL,

@@ -89,20 +89,47 @@ async def _render(name,language,key):
     return {"text":spoken,"audio_base64":base64.b64encode(wav_from_mulaw(b"".join(chunks))).decode(),"mime_type":"audio/wav"}
 
 
+async def _render_gemini(name,language,key):
+    """Greeting words and voice both from Gemini, in the voice the calls use."""
+    import os
+    import httpx
+    from app.services import gemini_engine, gemini_service
+    from app.api.gemini_live import DEFAULT_VOICE
+    instruction=build_greeting_instruction(language,{"name":""},0,name)
+    spoken=(await asyncio.to_thread(
+        gemini_engine.chat_text,key,
+        [{"role":"system","content":instruction},{"role":"user","content":"Say your opening line now. Reply with only the exact words to speak."}],
+        30,max_tokens=300,
+    )).strip()
+    if not spoken:raise RuntimeError("No greeting text")
+    if len(spoken)>2400:raise RuntimeError("Greeting text too long")
+    voice=(os.getenv("GEMINI_LIVE_VOICE") or DEFAULT_VOICE).split("#",1)[0].strip() or DEFAULT_VOICE
+    payload={"contents":[{"role":"user","parts":[{"text":f"Say this warmly, as a phone call greeting: {spoken}"}]}],
+             "generationConfig":{"responseModalities":["AUDIO"],"speechConfig":{"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":voice}}}}}
+    async with httpx.AsyncClient(timeout=40) as http:
+        response=await http.post(f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_service.TTS_MODEL}:generateContent",params={"key":key},json=payload)
+    response.raise_for_status()
+    audio=gemini_service._as_wav(gemini_service._extract_inline_audio(response.json()))
+    return {"text":spoken,"audio_base64":base64.b64encode(audio).decode(),"mime_type":"audio/wav"}
+
+
 async def generate_preview(db,tenant_id,language):
     if language not in ("english","tamil"):raise HTTPException(422,"Choose English or Tamil.")
     cursor=db.cursor();cursor.execute("SELECT name FROM tenants WHERE id=%s",(tenant_id,));row=cursor.fetchone()
     if not row:raise HTTPException(404,"Workspace not found.")
     name=str(row["name"]).strip()
     if len(name)<2:raise HTTPException(422,"Save your business name first.")
-    cache_key=(tenant_id,name,language,voice_key(language))
+    from app.services import gemini_engine
+    gemini_key=gemini_engine.gemini_text_key(db,tenant_id)
+    cache_key=(tenant_id,name,language,("gemini",) if gemini_key else voice_key(language))
     now=time.monotonic()
     cached=_CACHE.get(cache_key)
     if cached and cached[0]>now:return {**cached[1],"tenant_name":name,"language":language}
-    api_key=resolve_openai_api_key(db,tenant_id)
+    api_key=gemini_key or resolve_openai_api_key(db,tenant_id)
     if not api_key:raise HTTPException(503,"Greeting preview is not configured. Contact support.")
     try:
-        result=await asyncio.wait_for(_render(name,language,api_key),timeout=45)
+        render=_render_gemini if gemini_key else _render
+        result=await asyncio.wait_for(render(name,language,api_key),timeout=45)
     except Exception as error:
         cause=error
         for _ in range(8):

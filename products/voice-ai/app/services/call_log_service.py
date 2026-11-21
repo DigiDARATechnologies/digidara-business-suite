@@ -317,8 +317,10 @@ def finalize_call_log(
                 call_reference = datetime.datetime.fromisoformat(call_reference)
             call_date = call_reference.date() if isinstance(call_reference, datetime.datetime) else call_reference
             analysis_json = groq_service.analyze_conversation(transcript, call_date=call_date)
+            from app.services import gemini_engine
             provider_name = (
-                "groq" if groq_service.client is not None
+                "google" if gemini_engine.gemini_text_key()
+                else "groq" if groq_service.client is not None
                 else "openai" if (os.getenv("OPENAI_API_KEY") or "").strip()
                 else None
             )

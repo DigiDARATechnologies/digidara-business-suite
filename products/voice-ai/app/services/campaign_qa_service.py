@@ -197,7 +197,10 @@ def generate_qa_bank(
     `is_current` (used by schedule_qa_bank) is checked after the slow LLM call:
     when a newer save or a delete has happened meanwhile, the result is dropped
     instead of overwriting the newer bank."""
-    api_key = (resolve_openai_api_key(db, tenant_id) or "").strip()
+    from app.services import gemini_engine
+
+    gemini_key = gemini_engine.gemini_text_key(db, tenant_id)
+    api_key = gemini_key or (resolve_openai_api_key(db, tenant_id) or "").strip()
     if not api_key:
         return False
     try:
@@ -208,10 +211,17 @@ def generate_qa_bank(
             f"APPROVED FACTS (use only these for any factual claim):\n{knowledge}"
         )
         system_prompt = _QA_SYSTEM_PROMPT.format(count=QA_PAIRS_PER_CAMPAIGN)
-        data = _openai_chat_json(api_key, system_prompt, user_prompt)
+        if gemini_key:
+            data = json.loads(gemini_engine.chat_text(
+                gemini_key,
+                [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
+                temperature=0.4, max_tokens=4000, response_format={"type": "json_object"},
+            ) or "{}")
+        else:
+            data = _openai_chat_json(api_key, system_prompt, user_prompt)
         from app.services.shared_usage_service import record_shared_service_usage
         record_shared_service_usage(
-            db, tenant_id=tenant_id, provider="openai", service="campaign_qa",
+            db, tenant_id=tenant_id, provider="google" if gemini_key else "openai", service="campaign_qa",
             operation="generate_bank", quantity=1, unit="request",
             resource_type="campaign", resource_id=str(campaign_id),
         )

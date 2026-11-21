@@ -1,4 +1,4 @@
-"""20 Nov 2026: opt-in Gemini Live call path; production path stays the default."""
+"""Gemini Live call path. 21 Nov 2026: on for every workspace that has a Gemini key."""
 
 import base64
 import os
@@ -37,44 +37,52 @@ class Db:
         self.commits += 1
 
 
-ENV = {"GEMINI_API_KEY": "k", "GEMINI_LIVE_TENANT_IDS": "", "GEMINI_LIVE_CAMPAIGN_IDS": ""}
+ENV = {"GEMINI_API_KEY": "k", "GEMINI_LIVE_TENANT_IDS": "", "GEMINI_LIVE_CAMPAIGN_IDS": "",
+       "VOICE_CALL_ENGINE": ""}
+OPENAI_ENGINE = {**ENV, "VOICE_CALL_ENGINE": "openai"}
+NO_KEYS = {"GEMINI_LIVE_API_KEY": "", "GEMINI_API_KEY": "", "GOOGLE_API_KEY": "", "GEMINI_API_KEYS": ""}
 
 
-class OptInTests(unittest.TestCase):
-    def test_off_by_default(self):
+class EngineSwitchTests(unittest.TestCase):
+    def test_on_for_every_workspace_by_default(self):
         with patch.dict(os.environ, ENV):
-            self.assertFalse(gl.gemini_live_enabled_for(54, 7))
+            self.assertTrue(gl.gemini_live_enabled_for(54, 7))
+            self.assertTrue(gl.gemini_live_enabled_for(999, None))
 
-    def test_listed_workspace_or_campaign(self):
-        with patch.dict(os.environ, {**ENV, "GEMINI_LIVE_TENANT_IDS": "54, 60"}):
+    def test_openai_engine_only_keeps_listed_ids(self):
+        with patch.dict(os.environ, OPENAI_ENGINE):
+            self.assertFalse(gl.gemini_live_enabled_for(54, 7))
+        with patch.dict(os.environ, {**OPENAI_ENGINE, "GEMINI_LIVE_TENANT_IDS": "54, 60"}):
             self.assertTrue(gl.gemini_live_enabled_for(54, 7))
             self.assertFalse(gl.gemini_live_enabled_for(55, 7))
-        with patch.dict(os.environ, {**ENV, "GEMINI_LIVE_CAMPAIGN_IDS": "7"}):
+        with patch.dict(os.environ, {**OPENAI_ENGINE, "GEMINI_LIVE_CAMPAIGN_IDS": "7"}):
             self.assertTrue(gl.gemini_live_enabled_for(55, 7))
 
     def test_never_without_a_key(self):
-        env = {"GEMINI_LIVE_TENANT_IDS": "54", "GEMINI_LIVE_API_KEY": "", "GEMINI_API_KEY": "",
-               "GOOGLE_API_KEY": "", "GEMINI_API_KEYS": ""}
-        with patch.dict(os.environ, env):
+        with patch.dict(os.environ, {**ENV, **NO_KEYS, "GEMINI_LIVE_TENANT_IDS": "54"}):
             self.assertFalse(gl.gemini_live_enabled_for(54, 7))
+
+    def test_no_workspace_no_gemini(self):
+        with patch.dict(os.environ, ENV):
+            self.assertFalse(gl.gemini_live_enabled_for(None, 7))
 
 
 class RoutingTests(unittest.TestCase):
-    def test_production_path_unless_listed(self):
+    def test_every_workspace_goes_to_gemini(self):
         with patch.dict(os.environ, ENV):
-            self.assertEqual(plivo._media_path(Db({"tenant_id": 54}), 7, "c1"), "/ws/plivo/media")
+            self.assertEqual(plivo._media_path(Db({"tenant_id": 54}), 7, "c1"), "/ws/plivo/gemini")
+            self.assertEqual(plivo._media_path(Db({"tenant_id": 9}), 7, "c1"), "/ws/plivo/gemini")
             self.assertEqual(plivo._media_path(None, 7, "c1"), "/ws/plivo/media")
 
-    def test_listed_workspace_goes_to_gemini(self):
-        with patch.dict(os.environ, {**ENV, "GEMINI_LIVE_TENANT_IDS": "54"}):
-            self.assertEqual(plivo._media_path(Db({"tenant_id": 54}), 7, "c1"), "/ws/plivo/gemini")
-            self.assertEqual(plivo._media_path(Db({"tenant_id": 9}), 7, "c1"), "/ws/plivo/media")
+    def test_openai_engine_uses_old_path(self):
+        with patch.dict(os.environ, OPENAI_ENGINE):
+            self.assertEqual(plivo._media_path(Db({"tenant_id": 54}), 7, "c1"), "/ws/plivo/media")
 
-    def test_a_routing_error_keeps_production(self):
+    def test_a_routing_error_keeps_old_path(self):
         class Broken:
             def cursor(self):
                 raise RuntimeError("db down")
-        with patch.dict(os.environ, {**ENV, "GEMINI_LIVE_TENANT_IDS": "54"}):
+        with patch.dict(os.environ, ENV):
             self.assertEqual(plivo._media_path(Broken(), 7, "c1"), "/ws/plivo/media")
 
     def test_route_registered(self):
@@ -159,40 +167,37 @@ class OptOutTests(unittest.TestCase):
         self.assertEqual(db.commits, 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class StoredKeyTests(unittest.TestCase):
-    """A Gemini key saved in Provider Credentials turns the path on, but only
-    for DigiDARA's own workspace (PLATFORM_ADMIN_TENANT_IDS)."""
+    """Key order: workspace's own key -> server key -> DigiDARA workspace's key."""
 
-    NO_ENV_KEY = {"GEMINI_LIVE_API_KEY": "", "GEMINI_API_KEY": "", "GOOGLE_API_KEY": "",
-                  "GEMINI_API_KEYS": "", "GEMINI_LIVE_TENANT_IDS": "", "GEMINI_LIVE_CAMPAIGN_IDS": "",
-                  "PLATFORM_ADMIN_TENANT_IDS": "42"}
+    NO_ENV_KEY = {**NO_KEYS, "GEMINI_LIVE_TENANT_IDS": "", "GEMINI_LIVE_CAMPAIGN_IDS": "",
+                  "PLATFORM_ADMIN_TENANT_IDS": "42", "VOICE_CALL_ENGINE": ""}
 
-    def run_with_key(self, tenant_id, stored="AIzaTEST"):
+    def run_with(self, tenant_id, stored, env=None):
         from app.services import tenant_credentials_service as creds
-        with patch.dict(os.environ, self.NO_ENV_KEY), \
-             patch.object(creds, "resolve_gemini_api_key", return_value=stored):
+        with patch.dict(os.environ, {**self.NO_ENV_KEY, **(env or {})}),              patch.object(creds, "resolve_gemini_api_key", side_effect=lambda db, t: stored.get(t)):
             return (gl.gemini_live_enabled_for(tenant_id, 7, db=object()),
                     gl.gemini_key_for_call(object(), tenant_id))
 
-    def test_our_workspace_with_saved_key_uses_gemini(self):
-        self.assertEqual(self.run_with_key(42), (True, "AIzaTEST"))
+    def test_workspace_own_key_first(self):
+        self.assertEqual(self.run_with(54, {54: "AIzaOWN", 42: "AIzaSHARED"}, {"GEMINI_API_KEY": "srv"}),
+                         (True, "AIzaOWN"))
 
-    def test_customer_workspace_saved_key_is_ignored(self):
-        self.assertEqual(self.run_with_key(54), (False, ""))
+    def test_server_key_next(self):
+        self.assertEqual(self.run_with(54, {42: "AIzaSHARED"}, {"GEMINI_API_KEY": "srv"}), (True, "srv"))
 
-    def test_no_saved_key_stays_on_production(self):
-        self.assertEqual(self.run_with_key(42, stored=None), (False, ""))
+    def test_digidara_key_is_shared_with_every_workspace(self):
+        self.assertEqual(self.run_with(54, {42: "AIzaSHARED"}), (True, "AIzaSHARED"))
+        self.assertEqual(self.run_with(42, {42: "AIzaSHARED"}), (True, "AIzaSHARED"))
+
+    def test_no_key_anywhere_stays_on_old_path(self):
+        self.assertEqual(self.run_with(54, {}), (False, ""))
 
     def test_routing_uses_saved_key(self):
         from app.services import tenant_credentials_service as creds
-        with patch.dict(os.environ, self.NO_ENV_KEY), \
-             patch.object(creds, "resolve_gemini_api_key", return_value="AIzaTEST"):
-            self.assertEqual(plivo._media_path(Db({"tenant_id": 42}), 7, "c1"), "/ws/plivo/gemini")
-            self.assertEqual(plivo._media_path(Db({"tenant_id": 54}), 7, "c1"), "/ws/plivo/media")
+        with patch.dict(os.environ, self.NO_ENV_KEY),              patch.object(creds, "resolve_gemini_api_key", return_value="AIzaTEST"):
+            self.assertEqual(plivo._media_path(Db({"tenant_id": 54}), 7, "c1"), "/ws/plivo/gemini")
 
     def test_gemini_is_a_storable_provider(self):
         from app.services import tenant_credentials_service as creds
@@ -201,7 +206,7 @@ class StoredKeyTests(unittest.TestCase):
 
 
 class PlatformSwitchTests(unittest.TestCase):
-    """Platform admin turns Gemini Live on/off for DigiDARA's own workspace only."""
+    """Platform admin saves/removes a workspace's own Gemini key (any workspace)."""
 
     def call(self, fn, tenant_id, *args):
         from fastapi import HTTPException
@@ -218,22 +223,17 @@ class PlatformSwitchTests(unittest.TestCase):
                 result = exc
         return result, saved, removed
 
-    def test_turn_on_for_our_workspace(self):
+    def test_save_key_for_any_workspace(self):
         from app.api import platform_admin as pa
-        result, saved, _ = self.call("enable_gemini_live", 42, pa.GeminiKeyIn(api_key="AIza" + "x" * 30))
-        self.assertIn("Gemini Live is on", result["message"])
-        self.assertEqual(saved, [(42, "gemini", {"api_key": "AIza" + "x" * 30})])
+        for tenant_id in (42, 54):
+            result, saved, _ = self.call("enable_gemini_live", tenant_id, pa.GeminiKeyIn(api_key="AIza" + "x" * 30))
+            self.assertIn("Gemini key saved", result["message"])
+            self.assertEqual(saved, [(tenant_id, "gemini", {"api_key": "AIza" + "x" * 30})])
 
-    def test_refused_for_customer_workspace(self):
-        from app.api import platform_admin as pa
-        result, saved, _ = self.call("enable_gemini_live", 54, pa.GeminiKeyIn(api_key="AIza" + "x" * 30))
-        self.assertEqual(result.status_code, 409)
-        self.assertEqual(saved, [])
-
-    def test_turn_off(self):
-        result, _, removed = self.call("disable_gemini_live", 42)
-        self.assertIn("off", result["message"])
-        self.assertEqual(removed, [(42, "gemini")])
+    def test_remove_key(self):
+        result, _, removed = self.call("disable_gemini_live", 54)
+        self.assertIn("removed", result["message"])
+        self.assertEqual(removed, [(54, "gemini")])
 
     def test_routes_are_platform_admin_only(self):
         from app.api import platform_admin as pa
@@ -262,3 +262,7 @@ class AnswerQualityTests(unittest.TestCase):
              patch.dict(os.environ, {"FULL_KNOWLEDGE_MAX_TOKENS": "1000"}):
             self.assertIsNone(memory_kb.get_full_knowledge("ta", tenant_id=1, db=None))            # production unchanged
             self.assertIsNotNone(memory_kb.get_full_knowledge("ta", tenant_id=1, db=None, max_tokens=60000))
+
+
+if __name__ == "__main__":
+    unittest.main()

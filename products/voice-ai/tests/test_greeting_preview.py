@@ -11,8 +11,23 @@ from app.api import auth
 from app.services import greeting_preview_service as preview
 
 
-class GreetingPreviewTests(unittest.IsolatedAsyncioTestCase):
+class GreetingPreviewGeminiTests(unittest.IsolatedAsyncioTestCase):
  def setUp(self):preview._CACHE.clear()
+ async def test_gemini_key_renders_with_gemini_not_openai(self):
+  db=MagicMock();db.cursor.return_value.fetchone.return_value={"name":"Example Business"}
+  sample={"text":"Vanakkam","audio_base64":"d2F2","mime_type":"audio/wav"}
+  with patch("app.services.gemini_engine.gemini_text_key",return_value="AIzaKEY"),       patch.object(preview,"resolve_openai_api_key") as openai_key,       patch.object(preview,"_render",new=AsyncMock()) as openai_render,       patch.object(preview,"_render_gemini",new=AsyncMock(return_value=sample)) as gemini_render:
+   result=await preview.generate_preview(db,42,"tamil")
+  gemini_render.assert_awaited_once_with("Example Business","tamil","AIzaKEY")
+  openai_render.assert_not_awaited();openai_key.assert_not_called()
+  self.assertEqual(result["text"],"Vanakkam")
+
+
+class GreetingPreviewTests(unittest.IsolatedAsyncioTestCase):
+ def setUp(self):
+  preview._CACHE.clear()
+  # These cover the OpenAI path (VOICE_CALL_ENGINE=openai / no Gemini key).
+  patcher=patch("app.services.gemini_engine.gemini_text_key",return_value="");patcher.start();self.addCleanup(patcher.stop)
  def db(self,name="Example Business"):
   db=MagicMock();db.cursor.return_value.fetchone.return_value={"name":name};return db
  async def test_reads_authenticated_workspace_and_returns_wav(self):

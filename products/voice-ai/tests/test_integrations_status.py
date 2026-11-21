@@ -65,10 +65,10 @@ class GoogleSheetsStatusTests(unittest.TestCase):
             sheets.load_service_account_credentials(["scope"])
 
     def test_the_other_integrations_are_unchanged(self):
-        with patch.dict(os.environ, {"PLIVO_AUTH_ID": "x", "OPENAI_API_KEY": "", "ELEVENLABS_API_KEY": "k"}):
+        with patch.dict(os.environ, {"PLIVO_AUTH_ID": "x", "OPENAI_API_KEY": "", "ELEVENLABS_API_KEY": "k"}),              patch("app.services.gemini_engine.gemini_text_key", return_value=""):
             payload = integrations()
         self.assertEqual("configured", _status(payload, "Plivo"))
-        self.assertEqual("not_configured", _status(payload, "OpenAI Realtime"))
+        self.assertEqual("not_configured", _status(payload, "Gemini"))
         self.assertEqual("configured", _status(payload, "ElevenLabs (legacy)"))
         self.assertEqual(4, len(payload))
 
