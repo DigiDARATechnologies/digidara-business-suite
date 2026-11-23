@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth-hook";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { PublishedAnnouncements } from "@/components/published-announcements";
+import { ExecutiveBriefingCard } from "@/components/ExecutiveBriefingCard";
+import { RetentionRiskCard } from "@/components/RetentionRiskCard";
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -119,113 +121,116 @@ export default function Dashboard() {
 
   return (
     <Layout>
-      <div className="min-w-0 space-y-6 sm:space-y-8 lg:space-y-10">
+      <div className="min-w-0 space-y-6">
         <PublishedAnnouncements />
-        <div className="flex min-w-0 flex-col gap-6 md:flex-row md:justify-between md:items-center bg-white p-4 sm:p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden group">
-          <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-[#3B82F6]/5 rounded-full blur-[80px] pointer-events-none group-hover:bg-[#3B82F6]/10 transition-colors" />
+        {/* Modern Top Overview Header */}
+        <div className="flex min-w-0 flex-col gap-4 md:flex-row md:justify-between md:items-center bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs relative overflow-hidden">
           <div className="min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-display font-black text-[#1F2937] tracking-tight leading-tight break-words">Admin Overview</h1>
-            <p className="text-[#6B7280] mt-2 text-sm font-black uppercase tracking-widest opacity-70">Manage your workforce</p>
+            <div className="flex items-center gap-2.5 mb-1">
+              <h1 className="text-2xl sm:text-2xl font-display font-bold text-slate-900 tracking-tight leading-tight">Admin Overview</h1>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Live Sync
+              </span>
+            </div>
+            <p className="text-slate-500 text-xs font-medium">Real-time workforce attendance & operational summary</p>
           </div>
           <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:w-auto md:items-end relative z-10">
-            <div className="w-full bg-white/80 backdrop-blur-md px-3 sm:px-6 py-4 rounded-2xl border border-[#E5E7EB] shadow-inner md:w-auto">
-              <div className="grid min-w-0 grid-cols-2 items-center">
-                <div className="min-w-0 text-right border-r border-[#E5E7EB] pr-3 sm:pr-4">
-                  <div className="flex items-center justify-end gap-2 mb-1 opacity-70">
-                    <Calendar className="h-3 w-3 shrink-0 text-[#2563EB]" />
-                    <span className="text-[9px] sm:text-[10px] font-black text-[#6B7280] uppercase tracking-wider sm:tracking-[0.2em]">Calendar</span>
-                  </div>
-                  <p className="truncate text-base sm:text-lg font-black text-[#1F2937] leading-none">{format(currentTime, "EEEE")}</p>
-                  <p className="text-[11px] font-bold text-[#6B7280] mt-1">{format(currentTime, "dd MMMM")}</p>
+            <div className="w-full bg-slate-50/80 px-4 py-2.5 rounded-xl border border-slate-200/80 md:w-auto flex items-center gap-6">
+              <div className="flex items-center gap-2 border-r border-slate-200 pr-5">
+                <Calendar className="h-4 w-4 text-blue-600 shrink-0" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900 leading-tight">{format(currentTime, "EEEE, dd MMM")}</p>
+                  <p className="text-[10px] text-slate-400 font-medium">Calendar Date</p>
                 </div>
-                <div className="min-w-0 text-right pl-3 sm:pl-4">
-                  <div className="flex items-center justify-end gap-2 mb-1 opacity-70">
-                    <Clock className="h-3 w-3 shrink-0 text-[#2563EB]" />
-                    <span className="text-[9px] sm:text-[10px] font-black text-[#6B7280] uppercase tracking-wider sm:tracking-[0.2em]">Current Time</span>
-                  </div>
-                  <p className="whitespace-nowrap text-xl sm:text-2xl font-black text-[#2563EB] tabular-nums leading-none drop-shadow-[0_0_10px_rgba(59,130,246,0.3)]">
-                    {format(currentTime, "hh:mm:ss")}
-                  </p>
-                  <p className="text-[11px] font-black text-[#6B7280]/40 uppercase mt-1 tracking-widest">{format(currentTime, "a")}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-blue-600 shrink-0" />
+                <div>
+                  <p className="text-sm font-extrabold text-blue-600 tabular-nums leading-tight">{format(currentTime, "hh:mm:ss a")}</p>
+                  <p className="text-[10px] text-slate-400 font-medium">IST Office Time</p>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
+        <ExecutiveBriefingCard />
+
         {todayHoliday && (
-          <div className="flex flex-col gap-2 rounded-2xl border border-blue-200 bg-blue-50 px-5 py-4 text-blue-900 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-xs font-black uppercase tracking-widest">Company Holiday</p>
-              <p className="mt-1 text-lg font-black">{todayHoliday.name}</p>
+          <div className="flex flex-col gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-blue-900 sm:flex-row sm:items-center sm:justify-between shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <span className="p-1.5 rounded-lg bg-blue-100 text-blue-700 font-bold text-xs">🎉</span>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-blue-600">Company Holiday Today</p>
+                <p className="text-sm font-extrabold text-blue-950">{todayHoliday.name}</p>
+              </div>
             </div>
-            <p className="text-sm font-bold text-blue-700">
+            <p className="text-xs font-medium text-blue-700">
               Attendance is not required and today is excluded from working-day calculations.
             </p>
           </div>
         )}
 
-        <div className="grid min-w-0 grid-cols-1 auto-rows-fr items-stretch gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3 xl:gap-6 min-[1800px]:grid-cols-6">
-          <Card onClick={() => setLocation('/employees/profiles')} className="h-full min-h-[220px] sm:min-h-[236px] xl:min-h-[248px] bg-indigo-50 border-indigo-200 cursor-pointer group hover:shadow-sm transition-all duration-300 rounded-[24px] overflow-hidden relative">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl -z-0 pointer-events-none group-hover:bg-indigo-500/20 transition-colors"></div>
-            <CardContent className="h-full p-5 sm:p-6 relative z-10 flex min-w-0 flex-col">
-              <div className="min-h-16 flex min-w-0 items-start justify-between gap-3 mb-6 sm:mb-8">
-                <div className="shrink-0 p-4 rounded-2xl bg-white text-indigo-700 border border-indigo-200 group-hover:bg-indigo-600 group-hover:text-white transition-all duration-500 shadow-sm">
-                  <Users className="w-7 h-7" />
+        {/* Modern 6-Card Executive KPI Grid */}
+        <div className="grid min-w-0 grid-cols-1 auto-rows-fr items-stretch gap-3.5 sm:grid-cols-2 lg:grid-cols-3 min-[1600px]:grid-cols-6">
+          <Card onClick={() => setLocation('/employees/profiles')} className="h-full min-h-[140px] bg-white border-slate-200/90 cursor-pointer group hover:border-blue-400 hover:shadow-md transition-all duration-200 rounded-xl overflow-hidden relative">
+            <CardContent className="h-full p-4 sm:p-5 relative z-10 flex min-w-0 flex-col justify-between">
+              <div className="flex min-w-0 items-start justify-between gap-3 mb-3">
+                <div className="shrink-0 p-2.5 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 group-hover:bg-blue-600 group-hover:text-white transition-all duration-200 shadow-2xs">
+                  <Users className="w-5 h-5" />
                 </div>
-                <span className="invisible h-6 min-w-[76px]" aria-hidden="true" />
+                <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1 group-hover:text-blue-600 transition-colors">
+                  View <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+                </span>
               </div>
-              <div className="mt-auto">
-                <p className="min-h-8 w-full min-w-0 flex items-end text-[11px] leading-4 font-black text-indigo-900/60 uppercase tracking-[0.2em] sm:tracking-[0.3em] mb-2 [overflow-wrap:anywhere]">Total Employees</p>
-                <h3 className="max-w-full text-4xl sm:text-5xl leading-none font-black text-indigo-950 font-display tracking-tighter tabular-nums break-words">{stats.total}</h3>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 tracking-tight mb-1">Total Employees</p>
+                <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tracking-tight tabular-nums">{stats.total}</h3>
               </div>
             </CardContent>
           </Card>
 
-          <Card onClick={() => setLocation('/approvals/monitor')} className="h-full min-h-[220px] sm:min-h-[236px] xl:min-h-[248px] bg-amber-50 border-amber-200 cursor-pointer group hover:shadow-sm transition-all duration-300 rounded-[24px] overflow-hidden relative">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-full blur-3xl -z-0 pointer-events-none group-hover:bg-amber-500/20 transition-colors"></div>
-            <CardContent className="h-full p-5 sm:p-6 relative z-10 flex min-w-0 flex-col">
-              <div className="min-h-16 flex min-w-0 items-start justify-between gap-3 mb-6 sm:mb-8">
-                <div className="shrink-0 p-4 rounded-2xl bg-white text-amber-700 border border-amber-200 group-hover:bg-amber-600 group-hover:text-white transition-all duration-500 shadow-sm">
-                  <Clock className="w-7 h-7" />
+          <Card onClick={() => setLocation('/approvals/monitor')} className="h-full min-h-[140px] bg-white border-slate-200/90 cursor-pointer group hover:border-amber-400 hover:shadow-md transition-all duration-200 rounded-xl overflow-hidden relative">
+            <CardContent className="h-full p-4 sm:p-5 relative z-10 flex min-w-0 flex-col justify-between">
+              <div className="flex min-w-0 items-start justify-between gap-3 mb-3">
+                <div className="shrink-0 p-2.5 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 group-hover:bg-amber-600 group-hover:text-white transition-all duration-200 shadow-2xs">
+                  <Clock className="w-5 h-5" />
                 </div>
-                <Badge className="h-6 min-w-[76px] justify-center whitespace-nowrap bg-amber-600/10 text-amber-700 border-none px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest">Awaiting</Badge>
+                <Badge className="bg-amber-50 text-amber-700 border-amber-200 px-2 py-0.5 rounded-md text-[10px] font-bold">Awaiting</Badge>
               </div>
-              <div className="mt-auto">
-                <p className="min-h-8 w-full min-w-0 flex items-end text-[11px] leading-4 font-black text-amber-900/60 uppercase tracking-[0.2em] sm:tracking-[0.3em] mb-2 [overflow-wrap:anywhere]">Pending Leaves</p>
-                <h3 className="max-w-full text-4xl sm:text-5xl leading-none font-black text-amber-950 font-display tracking-tighter tabular-nums break-words">{stats.pendingLeaves}</h3>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 tracking-tight mb-1">Pending Leaves</p>
+                <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tracking-tight tabular-nums">{stats.pendingLeaves}</h3>
               </div>
             </CardContent>
           </Card>
 
-          <Card onClick={() => setLocation('/attendance/detailed?status=present&date=today')} className="h-full min-h-[220px] sm:min-h-[236px] xl:min-h-[248px] bg-emerald-50 border-emerald-200 cursor-pointer group hover:shadow-sm transition-all duration-300 rounded-[24px] overflow-hidden relative">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 rounded-full blur-3xl -z-0 pointer-events-none group-hover:bg-emerald-500/20 transition-colors"></div>
-            <CardContent className="h-full p-5 sm:p-6 relative z-10 flex min-w-0 flex-col">
-              <div className="min-h-16 flex min-w-0 items-start justify-between gap-3 mb-6 sm:mb-8">
-                <div className="shrink-0 p-4 rounded-2xl bg-white text-emerald-700 border border-emerald-200 group-hover:bg-emerald-600 group-hover:text-white transition-all duration-500 shadow-sm">
-                  <UserCheck className="w-7 h-7" />
+          <Card onClick={() => setLocation('/attendance/detailed?status=present&date=today')} className="h-full min-h-[140px] bg-white border-slate-200/90 cursor-pointer group hover:border-emerald-400 hover:shadow-md transition-all duration-200 rounded-xl overflow-hidden relative">
+            <CardContent className="h-full p-4 sm:p-5 relative z-10 flex min-w-0 flex-col justify-between">
+              <div className="flex min-w-0 items-start justify-between gap-3 mb-3">
+                <div className="shrink-0 p-2.5 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100 group-hover:bg-emerald-600 group-hover:text-white transition-all duration-200 shadow-2xs">
+                  <UserCheck className="w-5 h-5" />
                 </div>
-                <Badge className="h-6 min-w-[76px] justify-center whitespace-nowrap bg-emerald-600/10 text-emerald-700 border-none px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest">Present</Badge>
+                <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 px-2 py-0.5 rounded-md text-[10px] font-bold">Present</Badge>
               </div>
-              <div className="mt-auto">
-                <p className="min-h-8 w-full min-w-0 flex items-end text-[11px] leading-4 font-black text-emerald-900/60 uppercase tracking-[0.2em] sm:tracking-[0.3em] mb-2 [overflow-wrap:anywhere]">Present Today</p>
-                <h3 className="max-w-full text-4xl sm:text-5xl leading-none font-black text-emerald-950 font-display tracking-tighter tabular-nums break-words">{stats.present}</h3>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 tracking-tight mb-1">Present Today</p>
+                <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tracking-tight tabular-nums">{stats.present}</h3>
               </div>
             </CardContent>
           </Card>
 
-          <Card onClick={() => setLocation('/attendance/detailed?status=absent&date=today')} className="h-full min-h-[220px] sm:min-h-[236px] xl:min-h-[248px] bg-rose-50 border-rose-200 cursor-pointer group hover:shadow-sm transition-all duration-300 rounded-[24px] overflow-hidden relative">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-rose-500/10 rounded-full blur-3xl -z-0 pointer-events-none group-hover:bg-rose-500/20 transition-colors"></div>
-            <CardContent className="h-full p-5 sm:p-6 relative z-10 flex min-w-0 flex-col">
-              <div className="min-h-16 flex min-w-0 items-start justify-between gap-3 mb-6 sm:mb-8">
-                <div className="shrink-0 p-4 rounded-2xl bg-white text-rose-700 border border-rose-200 group-hover:bg-rose-600 group-hover:text-white transition-all duration-500 shadow-sm">
-                  <UserX className="w-7 h-7" />
+          <Card onClick={() => setLocation('/attendance/detailed?status=absent&date=today')} className="h-full min-h-[140px] bg-white border-slate-200/90 cursor-pointer group hover:border-rose-400 hover:shadow-md transition-all duration-200 rounded-xl overflow-hidden relative">
+            <CardContent className="h-full p-4 sm:p-5 relative z-10 flex min-w-0 flex-col justify-between">
+              <div className="flex min-w-0 items-start justify-between gap-3 mb-3">
+                <div className="shrink-0 p-2.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-100 group-hover:bg-rose-600 group-hover:text-white transition-all duration-200 shadow-2xs">
+                  <UserX className="w-5 h-5" />
                 </div>
-                <Badge className="h-6 min-w-[76px] justify-center whitespace-nowrap bg-rose-600/10 text-rose-700 border-none px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest">Absent</Badge>
+                <Badge className="bg-rose-50 text-rose-700 border-rose-200 px-2 py-0.5 rounded-md text-[10px] font-bold">Absent</Badge>
               </div>
-              <div className="mt-auto">
-                <p className="min-h-8 w-full min-w-0 flex items-end text-[11px] leading-4 font-black text-rose-900/60 uppercase tracking-[0.2em] sm:tracking-[0.3em] mb-2 [overflow-wrap:anywhere]">Absent Today</p>
-                <h3 className="max-w-full text-4xl sm:text-5xl leading-none font-black text-rose-950 font-display tracking-tighter tabular-nums break-words">{stats.absent}</h3>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 tracking-tight mb-1">Absent Today</p>
+                <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tracking-tight tabular-nums">{stats.absent}</h3>
               </div>
             </CardContent>
           </Card>
@@ -241,86 +246,88 @@ export default function Dashboard() {
                 setLocation('/attendance/detailed?status=wfh&date=today');
               }
             }}
-            className="h-full min-h-[220px] sm:min-h-[236px] xl:min-h-[248px] bg-purple-50 border-purple-200 cursor-pointer group hover:shadow-sm transition-all duration-300 rounded-[24px] overflow-hidden relative focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-purple-300"
+            className="h-full min-h-[140px] bg-white border-slate-200/90 cursor-pointer group hover:border-purple-400 hover:shadow-md transition-all duration-200 rounded-xl overflow-hidden relative focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-purple-300"
           >
-            <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/10 rounded-full blur-3xl -z-0 pointer-events-none group-hover:bg-purple-500/20 transition-colors"></div>
-            <CardContent className="h-full p-5 sm:p-6 relative z-10 flex min-w-0 flex-col">
-              <div className="min-h-16 flex min-w-0 items-start justify-between gap-3 mb-6 sm:mb-8">
-                <div className="shrink-0 p-4 rounded-2xl bg-white text-purple-700 border border-purple-200 group-hover:bg-purple-600 group-hover:text-white transition-all duration-500 shadow-sm">
-                  <Home className="w-7 h-7" />
+            <CardContent className="h-full p-4 sm:p-5 relative z-10 flex min-w-0 flex-col justify-between">
+              <div className="flex min-w-0 items-start justify-between gap-3 mb-3">
+                <div className="shrink-0 p-2.5 rounded-xl bg-purple-50 text-purple-600 border border-purple-100 group-hover:bg-purple-600 group-hover:text-white transition-all duration-200 shadow-2xs">
+                  <Home className="w-5 h-5" />
                 </div>
-                <span className="invisible h-6 min-w-[76px]" aria-hidden="true" />
+                <Badge className="bg-purple-50 text-purple-700 border-purple-200 px-2 py-0.5 rounded-md text-[10px] font-bold">Remote</Badge>
               </div>
-              <div className="mt-auto">
-                <p className="min-h-8 w-full min-w-0 flex items-end text-[11px] leading-4 font-black text-purple-900/60 uppercase tracking-[0.2em] sm:tracking-[0.3em] mb-2 [overflow-wrap:anywhere]">Work From Home</p>
-                <h3 className="max-w-full text-4xl sm:text-5xl leading-none font-black text-purple-950 font-display tracking-tighter tabular-nums break-words">{stats.wfh}</h3>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 tracking-tight mb-1">Work From Home</p>
+                <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tracking-tight tabular-nums">{stats.wfh}</h3>
               </div>
             </CardContent>
           </Card>
 
-          <Card onClick={() => setLocation('/approvals/monitor?view=on-leave-today')} className="h-full min-h-[220px] sm:min-h-[236px] xl:min-h-[248px] bg-sky-50 border-sky-200 cursor-pointer group hover:shadow-sm transition-all duration-300 rounded-[24px] overflow-hidden relative">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-sky-500/10 rounded-full blur-3xl -z-0 pointer-events-none group-hover:bg-sky-500/20 transition-colors"></div>
-            <CardContent className="h-full p-5 sm:p-6 relative z-10 flex min-w-0 flex-col">
-              <div className="min-h-16 flex min-w-0 items-start justify-between gap-3 mb-6 sm:mb-8">
-                <div className="shrink-0 p-4 rounded-2xl bg-white text-sky-700 border border-sky-200 group-hover:bg-sky-600 group-hover:text-white transition-all duration-500 shadow-sm">
-                  <Calendar className="w-7 h-7" />
+          <Card onClick={() => setLocation('/approvals/monitor?view=on-leave-today')} className="h-full min-h-[140px] bg-white border-slate-200/90 cursor-pointer group hover:border-sky-400 hover:shadow-md transition-all duration-200 rounded-xl overflow-hidden relative">
+            <CardContent className="h-full p-4 sm:p-5 relative z-10 flex min-w-0 flex-col justify-between">
+              <div className="flex min-w-0 items-start justify-between gap-3 mb-3">
+                <div className="shrink-0 p-2.5 rounded-xl bg-sky-50 text-sky-600 border border-sky-100 group-hover:bg-sky-600 group-hover:text-white transition-all duration-200 shadow-2xs">
+                  <Calendar className="w-5 h-5" />
                 </div>
-                <Badge className="h-6 min-w-[76px] justify-center whitespace-nowrap bg-sky-600/10 text-sky-700 border-none px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest">Approved</Badge>
+                <Badge className="bg-sky-50 text-sky-700 border-sky-200 px-2 py-0.5 rounded-md text-[10px] font-bold">Approved</Badge>
               </div>
-              <div className="mt-auto">
-                <p className="min-h-8 w-full min-w-0 flex items-end text-[11px] leading-4 font-black text-sky-900/60 uppercase tracking-[0.2em] sm:tracking-[0.3em] mb-2 [overflow-wrap:anywhere]">On Leave Today</p>
-                <h3 className="max-w-full text-4xl sm:text-5xl leading-none font-black text-sky-950 font-display tracking-tighter tabular-nums break-words">{stats.onLeave}</h3>
+              <div>
+                <p className="text-xs font-semibold text-slate-500 tracking-tight mb-1">On Leave Today</p>
+                <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tracking-tight tabular-nums">{stats.onLeave}</h3>
               </div>
             </CardContent>
           </Card>
         </div>
 
-        <div className="pb-20">
-          <Card className="bg-white border-[#E5E7EB] shadow-sm rounded-[32px] overflow-hidden relative group w-full">
-            <CardHeader className="p-5 sm:p-8 lg:p-10 border-b border-[#E5E7EB] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-6 backdrop-blur-xl relative z-10">
-              <div className="flex min-w-0 flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6">
-                <div className="shrink-0 p-4 sm:p-5 bg-[#EDE7DC] rounded-3xl border border-[#E5E7EB] shadow-sm transform group-hover:rotate-6 transition-transform duration-500">
-                  <Users className="w-8 h-8 text-[#2563EB]" strokeWidth={3} />
+        {/* Predictive AI Retention & Flight Risk Insights */}
+        <RetentionRiskCard className="mb-6" />
+
+        {/* Modern Attendance Flow Chart Card */}
+        <div className="pb-12">
+          <Card className="bg-white border-slate-200/80 shadow-xs rounded-2xl overflow-hidden relative group w-full">
+            <CardHeader className="p-5 sm:p-6 border-b border-slate-200/80 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div className="shrink-0 p-2.5 bg-blue-50 text-blue-600 rounded-xl border border-blue-100">
+                  <Users className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
-                  <CardTitle className="text-2xl sm:text-3xl font-black text-[#1F2937] font-display uppercase tracking-wider [overflow-wrap:anywhere]">Attendance Flow</CardTitle>
-                  <p className="max-w-full text-[#6B7280] text-[11px] font-bold mt-2 tracking-[0.2em] sm:tracking-[0.4em] uppercase opacity-70 [overflow-wrap:anywhere]">Weekly resource utilization</p>
+                <div>
+                  <CardTitle className="text-lg font-bold text-slate-900 font-display tracking-tight">Weekly Attendance Flow</CardTitle>
+                  <p className="text-slate-500 text-xs font-medium mt-0.5">Workforce presence & absence trends across the current week</p>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center self-end gap-4 sm:self-auto">
+              <div className="flex shrink-0 items-center gap-3">
                 <Button
                   variant="outline"
-                  size="icon"
+                  size="sm"
                   onClick={handleManualRefresh}
-                  className="w-14 h-14 rounded-2xl bg-white border-[#E5E7EB] text-[#1F2937] hover:bg-white hover:border-[#2563EB] transition-all duration-300"
+                  className="rounded-lg border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold h-8.5 px-3 flex items-center gap-1.5"
                 >
-                  <RefreshCw className={`w-6 h-6 ${isLoading ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                  Refresh
                 </Button>
               </div>
             </CardHeader>
-            <CardContent className="min-w-0 p-4 sm:p-8 lg:p-12">
-              <div className="h-[320px] sm:h-[400px] min-w-0 w-full mt-2 sm:mt-6">
+            <CardContent className="min-w-0 p-5 sm:p-6 lg:p-8">
+              <div className="h-[280px] sm:h-[340px] min-w-0 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={weeklyAttendance} margin={{ top: 0, right: 0, left: -20, bottom: 40 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,0.05)" />
+                  <BarChart data={weeklyAttendance} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                     <XAxis
                       dataKey="name"
                       axisLine={false}
                       tickLine={false}
-                      height={70}
                       tick={(props: any) => {
                         const { x, y, payload } = props;
                         const item = weeklyAttendance[payload.index];
                         return (
                           <g transform={`translate(${x},${y})`}>
-                            <text x={0} y={0} dy={24} textAnchor="middle" fill="#2563EB" className="text-[12px] font-black tracking-tight">{item?.date ? format(new Date(item.date), "dd MMM") : payload.value}</text>
+                            <text x={0} y={0} dy={16} textAnchor="middle" fill="#0F172A" className="text-[11.5px] font-semibold">{item?.date ? format(new Date(item.date), "dd MMM") : payload.value}</text>
                             <text
                               x={0}
                               y={0}
-                              dy={42}
+                              dy={30}
                               textAnchor="middle"
-                              fill={item?.is_company_holiday ? "#2563EB" : "#6B7280"}
-                              className="text-[9px] font-black uppercase tracking-[0.18em]"
+                              fill={item?.is_company_holiday ? "#2563EB" : "#94A3B8"}
+                              className="text-[9.5px] font-medium"
                             >
                               {item?.is_company_holiday ? "Holiday" : payload.value}
                             </text>
@@ -328,21 +335,20 @@ export default function Dashboard() {
                         );
                       }}
                     />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#6B7280', fontWeight: '900' }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#94A3B8', fontWeight: '500' }} />
                     <Tooltip
-                      cursor={{ fill: 'rgba(255,255,255,0.02)' }}
-                      contentStyle={{ backgroundColor: 'white', border: '1px solid #E2E8F0', borderRadius: '16px', padding: '20px', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
-                      itemStyle={{ textTransform: 'uppercase', fontSize: '10px', fontWeight: '900', letterSpacing: '1px' }}
+                      cursor={{ fill: 'rgba(241, 245, 249, 0.6)' }}
+                      contentStyle={{ backgroundColor: '#0F172A', border: 'none', borderRadius: '10px', padding: '12px 16px', color: '#FFFFFF', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)' }}
+                      itemStyle={{ fontSize: '12px', fontWeight: '600' }}
                     />
-                    <Legend iconType="circle" wrapperStyle={{ paddingTop: '50px', fontSize: '10px', textTransform: 'uppercase', fontWeight: '900', letterSpacing: '2px', opacity: 0.8 }} />
-                    <Bar dataKey="present" fill="#2563EB" name="Employees Present" radius={[8, 8, 0, 0]} barSize={24} />
-                    <Bar dataKey="absent" fill="#F43F5E" name="Employees Absent" radius={[8, 8, 0, 0]} barSize={24} />
+                    <Legend iconType="circle" wrapperStyle={{ paddingTop: '20px', fontSize: '11px', fontWeight: '600' }} />
+                    <Bar dataKey="present" fill="#2563EB" name="Employees Present" radius={[4, 4, 0, 0]} barSize={20} />
+                    <Bar dataKey="absent" fill="#F43F5E" name="Employees Absent" radius={[4, 4, 0, 0]} barSize={20} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </CardContent>
           </Card>
-
         </div>
       </div>
     </Layout>

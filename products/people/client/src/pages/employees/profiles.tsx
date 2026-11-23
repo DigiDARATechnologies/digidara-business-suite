@@ -8,10 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Users, Plus, Pencil, Trash2, Loader2, X, Search, UserCheck, UserX, UserPlus, AlertTriangle, FileText } from "lucide-react";
+import { Users, Plus, Pencil, Trash2, Loader2, X, Search, UserCheck, UserX, UserPlus, AlertTriangle, FileText, Sparkles } from "lucide-react";
 import { getEmployeesPage, getStats, createEmployee, updateEmployee, deleteEmployee, type EmployeeStats } from "@/services/api";
 import { toast } from "sonner";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
+import { PerformanceAppraisalModal } from "@/components/PerformanceAppraisalModal";
 
 export default function EmployeeProfiles() {
     const [employees, setEmployees] = useState<any[]>([]);
@@ -32,6 +33,8 @@ export default function EmployeeProfiles() {
     const [editingId, setEditingId] = useState<number | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const [deleting, setDeleting] = useState(false);
+    const [appraisalModalOpen, setAppraisalModalOpen] = useState(false);
+    const [selectedAppraisalEmployee, setSelectedAppraisalEmployee] = useState<any | null>(null);
 
     const emptyForm = {
         firstName: "", lastName: "", employeeId: "", email: "",
@@ -254,12 +257,12 @@ export default function EmployeeProfiles() {
                 {/* Page Header */}
                 <div className="employee-management-header flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="min-w-0">
-                        <h1 className="text-3xl font-black text-[#1F2937] tracking-tight">Employee Management</h1>
-                        <p className="text-[#6B7280] mt-1 text-sm">Add, edit, and manage all your team members in one place.</p>
+                        <h1 className="text-2xl font-bold text-slate-900 tracking-tight font-display">Employee Directory</h1>
+                        <p className="text-slate-500 mt-0.5 text-xs">Add, edit, and manage all your team members and records in one place.</p>
                     </div>
                     <Button
                         onClick={openAddModal}
-                        className="employee-management-primary-action flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl shadow-md transition-all"
+                        className="employee-management-primary-action flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs px-4 py-2 rounded-lg shadow-xs transition-all"
                     >
                         <Plus className="w-4 h-4" />
                         Add New Employee
@@ -268,105 +271,103 @@ export default function EmployeeProfiles() {
 
                 {/* KPI Cards */}
                 <div className="employee-management-summary-grid grid grid-cols-1 sm:grid-cols-3 auto-rows-fr gap-4">
-                    <div className="employee-management-summary-card h-full min-w-0 bg-blue-50 border border-blue-200 rounded-2xl p-5 flex items-center gap-4">
-                        <div className="p-3 rounded-xl bg-blue-600 text-white shadow-md">
+                    <div className="employee-management-summary-card h-full min-w-0 bg-white border border-slate-200/90 rounded-xl p-5 flex items-center gap-4 shadow-xs">
+                        <div className="h-10 w-10 rounded-lg bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
                             <Users className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-xs font-semibold text-blue-500 uppercase tracking-wider">Total Employees</p>
-                            <p className="text-3xl font-black text-blue-900">{totalCount}</p>
-                            <p className="text-xs text-blue-400 mt-0.5">Currently on the team</p>
+                            <p className="text-xs font-medium text-slate-500">Total Employees</p>
+                            <p className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{totalCount}</p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">Currently on the team</p>
                         </div>
                     </div>
-                    <div className="employee-management-summary-card h-full min-w-0 bg-emerald-50 border border-emerald-200 rounded-2xl p-5 flex items-center gap-4">
-                        <div className="p-3 rounded-xl bg-emerald-600 text-white shadow-md">
+                    <div className="employee-management-summary-card h-full min-w-0 bg-white border border-slate-200/90 rounded-xl p-5 flex items-center gap-4 shadow-xs">
+                        <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
                             <UserCheck className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Currently Active</p>
-                            <p className="text-3xl font-black text-emerald-900">{activeCount}</p>
-                            <p className="text-xs text-emerald-400 mt-0.5">Active, not on approved leave today</p>
+                            <p className="text-xs font-medium text-slate-500">Currently Active</p>
+                            <p className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{activeCount}</p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">Active, not on approved leave today</p>
                         </div>
                     </div>
-                    <div className="employee-management-summary-card h-full min-w-0 bg-violet-50 border border-violet-200 rounded-2xl p-5 flex items-center gap-4">
-                        <div className="p-3 rounded-xl bg-violet-600 text-white shadow-md">
+                    <div className="employee-management-summary-card h-full min-w-0 bg-white border border-slate-200/90 rounded-xl p-5 flex items-center gap-4 shadow-xs">
+                        <div className="h-10 w-10 rounded-lg bg-violet-50 text-violet-600 border border-violet-100 flex items-center justify-center shrink-0">
                             <UserPlus className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-xs font-semibold text-violet-600 uppercase tracking-wider">New This Month</p>
-                            <p className="text-3xl font-black text-violet-900">{newHiresCount}</p>
-                            <p className="text-xs text-violet-400 mt-0.5">Joined in {new Date().toLocaleString('en', { month: 'long' })}</p>
+                            <p className="text-xs font-medium text-slate-500">New This Month</p>
+                            <p className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{newHiresCount}</p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">Joined in {new Date().toLocaleString('en', { month: 'long' })}</p>
                         </div>
                     </div>
                 </div>
 
                 {/* Employee Table Card */}
-                <Card className="employee-directory-card bg-white border-[#E5E7EB] shadow-sm rounded-2xl overflow-visible">
-                    <CardHeader className="p-6 border-b border-[#E5E7EB]">
+                <Card className="employee-directory-card bg-white border-slate-200/90 shadow-xs rounded-xl overflow-hidden">
+                    <CardHeader className="p-4 sm:p-5 border-b border-slate-200/80">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                             <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <CardTitle className="text-lg font-bold text-[#1F2937]">
+                                    <CardTitle className="text-base font-bold text-slate-900">
                                         Employee Directory
                                     </CardTitle>
-                                    <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
+                                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 border border-slate-200">
                                         {paginationMeta.total} records
                                     </span>
                                 </div>
-                                <p className="mt-1 text-xs font-medium text-[#6B7280]">
-                                    Review employee identity, role, payment, status, and available actions in one place.
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                    Review employee identity, role, payment, status, and management actions.
                                 </p>
                             </div>
-                            <div className="employee-directory-filters flex w-full flex-wrap flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+                            <div className="employee-directory-filters flex w-full flex-wrap flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
                                 {/* Search */}
                                 <div className="employee-directory-search relative flex min-w-0 items-center">
-                                    <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#9CA3AF] z-10" />
+                                    <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 z-10" />
                                     <input
                                         type="text"
-                                        placeholder="Search employee profiles..."
+                                        placeholder="Search employees..."
                                         value={searchQuery}
                                         onChange={e => setSearchQuery(e.target.value)}
-                                        className="h-10 w-full pl-10 pr-4 py-0 text-sm leading-normal border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] placeholder:text-[#9CA3AF] focus:outline-none focus:border-blue-400 sm:w-72 transition-all"
+                                        className="h-9 w-full pl-9 pr-3 text-xs border border-slate-200 rounded-lg bg-slate-50/50 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 sm:w-64 transition-all"
                                     />
                                 </div>
                                 {/* Status Filter */}
                                 <select
                                     value={statusFilter}
                                     onChange={e => setStatusFilter(e.target.value)}
-                                    className="employee-directory-status-filter w-full text-sm border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] px-3 py-2 focus:outline-none focus:border-blue-400 sm:w-36"
+                                    className="employee-directory-status-filter h-9 text-xs border border-slate-200 rounded-lg bg-white text-slate-700 px-2.5 focus:outline-none focus:border-blue-500 sm:w-32"
                                 >
                                     <option value="all">All Status</option>
                                     <option value="Active">Active</option>
                                     <option value="On Leave">On Leave</option>
                                     <option value="Inactive">Inactive</option>
                                 </select>
-                                {/* Department Filter (server-side via department_id) */}
+                                {/* Department Filter */}
                                 <select
                                     value={departmentFilter}
                                     onChange={e => setDepartmentFilter(e.target.value)}
-                                    className="employee-directory-department-filter w-full text-sm border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] px-3 py-2 focus:outline-none focus:border-blue-400 sm:w-44"
+                                    className="employee-directory-department-filter h-9 text-xs border border-slate-200 rounded-lg bg-white text-slate-700 px-2.5 focus:outline-none focus:border-blue-500 sm:w-36"
                                 >
                                     <option value="all">All Departments</option>
                                     {departments.filter((d: any) => d.is_active).map((d: any) => (
                                         <option key={d.id} value={d.id}>{d.name}</option>
                                     ))}
                                 </select>
-                                {/* Sort (server-side; empty value = default ID order) */}
+                                {/* Sort */}
                                 <select
                                     value={sortBy}
                                     onChange={e => setSortBy(e.target.value)}
-                                    className="employee-directory-sort w-full text-sm border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] px-3 py-2 focus:outline-none focus:border-blue-400 sm:w-44"
+                                    className="employee-directory-sort h-9 text-xs border border-slate-200 rounded-lg bg-white text-slate-700 px-2.5 focus:outline-none focus:border-blue-500 sm:w-36"
                                     aria-label="Sort employees"
                                 >
-                                    <option value="">Sort: Employee ID</option>
+                                    <option value="">Sort: ID</option>
                                     <option value="name-asc">Name A → Z</option>
                                     <option value="name-desc">Name Z → A</option>
-                                    <option value="joining_date-desc">Newest joiners</option>
-                                    <option value="joining_date-asc">Longest serving</option>
-                                    <option value="email-asc">Email A → Z</option>
-                                    <option value="department-asc">Department A → Z</option>
+                                    <option value="joining_date-desc">Newest</option>
+                                    <option value="joining_date-asc">Longest</option>
                                 </select>
-                                {/* Reset: clears search, filters and sort back to defaults */}
+                                {/* Reset */}
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -377,10 +378,10 @@ export default function EmployeeProfiles() {
                                         setSortBy("");
                                         setServerPage(1);
                                     }}
-                                    className="h-10 shrink-0 border-[#E5E7EB] rounded-xl bg-white text-[#374151] hover:bg-[#F3F4F6] hover:text-[#1F2937] px-4 font-medium"
+                                    className="h-9 shrink-0 border-slate-200 rounded-lg bg-white text-slate-600 hover:bg-slate-50 px-3 text-xs font-medium"
                                     aria-label="Reset filters"
                                 >
-                                    <X className="w-4 h-4 mr-1.5" />
+                                    <X className="w-3.5 h-3.5 mr-1" />
                                     Reset
                                 </Button>
                             </div>
@@ -458,6 +459,20 @@ export default function EmployeeProfiles() {
                                                     >
                                                         <FileText className="h-4 w-4" />
                                                         <span className="sr-only">View latest payslip</span>
+                                                    </Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        onClick={() => {
+                                                            setSelectedAppraisalEmployee(emp);
+                                                            setAppraisalModalOpen(true);
+                                                        }}
+                                                        className="employee-directory-action text-violet-600 hover:text-violet-700 hover:bg-violet-50"
+                                                        aria-label={`AI Performance Appraisal for ${emp.name || "employee"}`}
+                                                        title="AI Performance Appraisal"
+                                                    >
+                                                        <Sparkles className="h-4 w-4 text-violet-600" />
+                                                        <span className="sr-only">AI Performance Appraisal</span>
                                                     </Button>
                                                     <Button
                                                         size="sm"
@@ -706,6 +721,15 @@ export default function EmployeeProfiles() {
                         </div>
                     </DialogContent>
                 </Dialog>
+
+                <PerformanceAppraisalModal
+                    isOpen={appraisalModalOpen}
+                    onClose={() => {
+                        setAppraisalModalOpen(false);
+                        setSelectedAppraisalEmployee(null);
+                    }}
+                    employee={selectedAppraisalEmployee}
+                />
 
             </div>
         </Layout>

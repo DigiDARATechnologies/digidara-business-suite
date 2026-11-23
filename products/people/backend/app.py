@@ -180,16 +180,34 @@ app.register_blueprint(admin_ai_bp, url_prefix='/api/admin-ai')
 app.register_blueprint(ai_bp, url_prefix='/api/ai')
 app.register_blueprint(platform_bp, url_prefix='/api/platform')
 from routes.billing import billing_bp
+from routes.mfa import mfa_bp
+from routes.audit import audit_bp
+from routes.ai_features import ai_features_bp
 app.register_blueprint(billing_bp, url_prefix='/api/billing')
+app.register_blueprint(mfa_bp, url_prefix='/api')
+app.register_blueprint(audit_bp, url_prefix='/api')
+app.register_blueprint(ai_features_bp, url_prefix='/api/ai')
 
-# ─── Apply tighter rate limit to login endpoint ────────────────────────────────
+# ─── Apply tighter rate limit and enterprise security headers ─────────────────
 @app.after_request
 def add_security_headers(response):
-    """Add production-grade security headers to every response."""
+    """Add enterprise-grade security headers to every response."""
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' data: https://fonts.gstatic.com; "
+        "img-src 'self' data: blob: https:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "object-src 'none';"
+    )
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     return response
 
 # ─── Global Error Handling ─────────────────────────────────────────────────────

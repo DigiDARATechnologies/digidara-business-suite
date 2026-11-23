@@ -11,6 +11,9 @@ import {
   Loader2,
   ShieldCheck,
   UserRound,
+  Lock,
+  CheckCircle2,
+  HelpCircle
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,28 +23,28 @@ type Portal = "admin" | "employee";
 
 const portalConfig = {
   admin: {
-    title: "Admin Login",
-    description: "Secure access for administrators and HR management.",
-    identifierLabel: "Administrator Email",
+    title: "Administrator Sign In",
+    badge: "Admin Access",
+    description: "Manage workforce records, timesheets, payroll, and company settings.",
+    identifierLabel: "Admin Email Address",
     identifierPlaceholder: "admin@company.com",
     Icon: ShieldCheck,
     accent: "text-blue-600",
-    iconBackground: "bg-blue-50 border-blue-100",
-    button: "from-blue-600 to-indigo-700 shadow-blue-600/25 hover:shadow-blue-600/30",
+    buttonBg: "bg-blue-600 hover:bg-blue-700 text-white",
     alternateHref: "/employee/login",
-    alternateLabel: "Go to Employee Login",
+    alternateLabel: "Switch to Employee Portal",
   },
   employee: {
-    title: "Employee Login",
-    description: "Access your attendance, payroll, leave, and profile.",
-    identifierLabel: "Employee ID / Email",
-    identifierPlaceholder: "Employee ID or name@company.com",
+    title: "Employee Sign In",
+    badge: "Employee Portal",
+    description: "Access your daily check-ins, leave requests, attendance history, and payslips.",
+    identifierLabel: "Employee ID / Work Email",
+    identifierPlaceholder: "e.g. 1001 or name@company.com",
     Icon: UserRound,
-    accent: "text-emerald-600",
-    iconBackground: "bg-emerald-50 border-emerald-100",
-    button: "from-emerald-600 to-teal-700 shadow-emerald-600/25 hover:shadow-emerald-600/30",
+    accent: "text-blue-600",
+    buttonBg: "bg-blue-600 hover:bg-blue-700 text-white",
     alternateHref: "/admin/login",
-    alternateLabel: "Go to Admin Login",
+    alternateLabel: "Switch to Admin Portal",
   },
 } as const;
 
@@ -59,7 +62,7 @@ const GOOGLE_ERRORS: Record<string, string> = {
 
 function GoogleMark() {
   return (
-    <svg viewBox="0 0 48 48" className="h-5 w-5" aria-hidden="true">
+    <svg viewBox="0 0 48 48" className="h-4 w-4" aria-hidden="true">
       <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
       <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
       <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
@@ -73,7 +76,7 @@ function AuthenticatedRedirect({ role }: { role?: string }) {
   return <Redirect to={isAdmin ? "/dashboard" : "/employee/dashboard"} />;
 }
 
-function PortalSelection() {
+export function PortalSelection() {
   const { user } = useAuth();
 
   if (user) {
@@ -81,104 +84,103 @@ function PortalSelection() {
   }
 
   return (
-    <main className="portal-selection-page relative flex min-h-screen min-h-[100svh] items-center justify-center overflow-hidden bg-slate-50 px-4 py-10 sm:px-6">
-      <div className="pointer-events-none absolute -right-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-blue-300/20 blur-[110px]" />
-      <div className="pointer-events-none absolute -bottom-48 -left-40 h-[34rem] w-[34rem] rounded-full bg-emerald-300/20 blur-[110px]" />
-
-      <section className="relative z-10 w-full max-w-4xl">
-        <div className="mb-8 text-center">
+    <main className="relative flex min-h-screen items-center justify-center bg-[#F8FAFC] px-4 py-12">
+      <div className="relative z-10 w-full max-w-4xl">
+        {/* Top Header */}
+        <div className="mb-10 text-center">
           <Link
             href="/"
-            className="mb-6 inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold text-slate-500 transition-colors hover:bg-white hover:text-blue-600"
+            className="mb-6 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 transition-colors"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-3.5 w-3.5" />
             Back to Home
           </Link>
-          <a className="biz-brand-link mx-auto mb-5" href="https://people.bizdara.com/" aria-label="BizDARA People home"><BizBrand /></a>
-          <h1 className="text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">
-            Choose Your Login
+          <div className="flex justify-center mb-5">
+            <BizBrand />
+          </div>
+          <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl font-display">
+            Select Your Workspace Portal
           </h1>
-          <p className="mx-auto mt-3 max-w-xl text-sm font-medium text-slate-500 sm:text-base">
-            Select the portal that matches your account and responsibilities.
+          <p className="mx-auto mt-2.5 max-w-lg text-sm text-slate-500">
+            Choose the portal tailored to your role and access privileges.
           </p>
         </div>
 
-        <div className="grid gap-5 md:grid-cols-2">
-          <PortalCard
+        {/* Portals Grid */}
+        <div className="grid gap-6 md:grid-cols-2">
+          {/* Admin Card */}
+          <Link
             href="/admin/login"
-            title="Admin Login"
-            description="For administrators and HR teams managing people, payroll, attendance, approvals, and reports."
-            Icon={ShieldCheck}
-            tone="blue"
-          />
-          <PortalCard
+            className="group relative flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-7 shadow-xs hover:border-blue-500 hover:shadow-md transition-all duration-200"
+          >
+            <div>
+              <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600 border border-blue-100 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                <ShieldCheck className="h-6 w-6" />
+              </div>
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">Admin & HR Portal</h2>
+                <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-200">
+                  Full Access
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                For HR managers, payroll officers, and administrators overseeing workforce management, approvals, company compliance, and analytics.
+              </p>
+            </div>
+            <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-4">
+              <span className="text-xs font-semibold text-blue-600 group-hover:text-blue-700 flex items-center gap-1.5">
+                Sign In as Administrator
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+              </span>
+            </div>
+          </Link>
+
+          {/* Employee Card */}
+          <Link
             href="/employee/login"
-            title="Employee Login"
-            description="For employees accessing attendance, assigned activities, leave, salary details, and personal profile."
-            Icon={UserRound}
-            tone="emerald"
-          />
+            className="group relative flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-7 shadow-xs hover:border-emerald-500 hover:shadow-md transition-all duration-200"
+          >
+            <div>
+              <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+                <UserRound className="h-6 w-6" />
+              </div>
+              <div className="flex items-center gap-2 mb-2">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">Employee Portal</h2>
+                <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-600 border border-emerald-200">
+                  Self Service
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                For employees to mark daily attendance, check punch times, apply for leave, view assigned activities, and download monthly payslips.
+              </p>
+            </div>
+            <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-4">
+              <span className="text-xs font-semibold text-emerald-600 group-hover:text-emerald-700 flex items-center gap-1.5">
+                Sign In as Employee
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+              </span>
+            </div>
+          </Link>
         </div>
 
-        <p className="mt-8 text-center text-sm font-semibold text-slate-500">
-          New to BizDARA People?{" "}
-          <Link href="/signup" className="font-black text-blue-600 hover:text-blue-700">
-            Create your company account
-          </Link>
-        </p>
-      </section>
+        {/* Trust & Help Footer */}
+        <div className="mt-10 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 border-t border-slate-200/80 pt-6">
+          <div className="flex items-center gap-2 mb-3 sm:mb-0">
+            <Lock className="h-3.5 w-3.5 text-slate-400" />
+            <span>Enterprise 256-bit SSL encrypted connection</span>
+          </div>
+          <div className="flex items-center gap-4">
+            <Link href="/help-support" className="hover:text-slate-900">Need Help?</Link>
+            <span>•</span>
+            <Link href="/privacy" className="hover:text-slate-900">Privacy Policy</Link>
+          </div>
+        </div>
+      </div>
     </main>
   );
 }
 
-function PortalCard({
-  href,
-  title,
-  description,
-  Icon,
-  tone,
-}: {
-  href: string;
-  title: string;
-  description: string;
-  Icon: typeof ShieldCheck;
-  tone: "blue" | "emerald";
-}) {
-  const isBlue = tone === "blue";
-
-  return (
-    <Link
-      href={href}
-      className={`group relative min-w-0 overflow-hidden rounded-3xl border-2 bg-white p-6 shadow-lg transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl sm:p-8 ${
-        isBlue
-          ? "border-blue-200 hover:border-blue-500 hover:shadow-blue-900/10"
-          : "border-emerald-200 hover:border-emerald-500 hover:shadow-emerald-900/10"
-      }`}
-    >
-      <div
-        className={`mb-6 flex h-14 w-14 items-center justify-center rounded-2xl border ${
-          isBlue
-            ? "border-blue-200 bg-blue-50 text-blue-600"
-            : "border-emerald-200 bg-emerald-50 text-emerald-600"
-        }`}
-      >
-        <Icon className="h-7 w-7" />
-      </div>
-      <h2 className="text-2xl font-black text-slate-900">{title}</h2>
-      <p className="mt-3 min-h-16 text-sm font-medium leading-relaxed text-slate-500">{description}</p>
-      <span
-        className={`mt-6 inline-flex items-center gap-2 text-sm font-black ${
-          isBlue ? "text-blue-600" : "text-emerald-600"
-        }`}
-      >
-        Open Portal
-        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-      </span>
-    </Link>
-  );
-}
-
-function PortalLogin({ portal }: { portal: Portal }) {
+export function PortalLogin({ portal }: { portal: Portal }) {
   const { user, login, isLoggingIn } = useAuth();
   const [, setLocation] = useLocation();
   const [email, setEmail] = useState("");
@@ -195,12 +197,12 @@ function PortalLogin({ portal }: { portal: Portal }) {
       .then((res) => (res.ok ? res.json() : { enabled: false }))
       .then((data) => active && setGoogleEnabled(Boolean(data?.enabled)))
       .catch(() => undefined);
+
     const params = new URLSearchParams(window.location.search);
     const code = params.get("auth_error");
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (code) {
       const description = params.get("auth_message") || GOOGLE_ERRORS[code] || GOOGLE_ERRORS.google_auth_failed;
-      // Deferred: on first paint the <Toaster> has not subscribed yet and would miss it.
       timer = setTimeout(() => {
         toast({ title: "Google sign-in", description, variant: "destructive" });
         window.history.replaceState(null, "", window.location.pathname);
@@ -210,8 +212,7 @@ function PortalLogin({ portal }: { portal: Portal }) {
       active = false;
       if (timer) clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [toast]);
 
   if (user) {
     return <AuthenticatedRedirect role={user.role} />;
@@ -222,8 +223,8 @@ function PortalLogin({ portal }: { portal: Portal }) {
     try {
       const loggedInUser = await login({ email, password, portal });
       toast({
-        title: "Welcome back",
-        description: `Successfully signed in to the ${config.title.replace(" Login", "")} Portal.`,
+        title: "Signed In Successfully",
+        description: `Welcome to the ${config.badge}.`,
       });
 
       const role = loggedInUser?.role;
@@ -231,50 +232,61 @@ function PortalLogin({ portal }: { portal: Portal }) {
       window.location.href = isAdmin ? "/dashboard" : "/employee/dashboard";
     } catch (error: any) {
       toast({
-        title: "Sign in failed",
-        description: error.message || "Please check your credentials.",
+        title: "Authentication Failed",
+        description: error.message || "Please check your credentials and try again.",
         variant: "destructive",
       });
     }
   };
 
   return (
-    <main className="portal-login-page relative flex min-h-screen min-h-[100svh] items-center justify-center overflow-x-hidden overflow-y-auto bg-[var(--bg-main)] px-4 py-8 font-sans sm:px-6 sm:py-12">
-      <div className="pointer-events-none absolute right-0 top-0 h-[700px] w-[700px] rounded-full bg-[var(--primary)]/10 blur-[130px]" />
-      <div className="pointer-events-none absolute bottom-0 left-0 h-[500px] w-[500px] rounded-full bg-[var(--primary)]/5 blur-[110px]" />
+    <main className="relative flex min-h-screen items-center justify-center bg-[#F8FAFC] px-4 py-10">
+      <div className="relative z-10 w-full max-w-[430px]">
+        {/* Brand Header */}
+        <div className="text-center mb-6">
+          <div className="flex justify-center">
+            <BizBrand className="scale-110" />
+          </div>
+        </div>
 
-      <div className="relative z-10 w-full max-w-[460px]">
-        <div className="relative overflow-hidden rounded-[1.75rem] border border-[var(--border)] bg-[var(--bg-card)] p-6 shadow-[0_20px_60px_rgba(30,58,138,0.1)] backdrop-blur-2xl sm:rounded-[2.5rem] sm:p-10 md:p-12">
-          <div className="absolute left-0 top-0 h-1 w-full rounded-t-[2.5rem] bg-gradient-to-r from-transparent via-[var(--primary)]/60 to-transparent" />
-
-          <div className="relative mb-8 sm:mb-10">
+        {/* Main Card */}
+        <div className="rounded-xl border border-slate-200 bg-white p-7 sm:p-8 shadow-xs">
+          {/* Segmented Switcher */}
+          <div className="mb-6 flex rounded-lg bg-slate-100 p-1 border border-slate-200/80">
             <Link
-              href="/login"
-              className="absolute -left-2 -top-2 rounded-xl border border-transparent p-2.5 text-[var(--primary)] transition-all hover:border-[var(--primary)]/20 hover:bg-[var(--primary)]/10"
-              aria-label="Choose another login"
+              href="/admin/login"
+              className={`flex-1 rounded-md py-1.5 text-center text-xs font-semibold transition-all ${
+                portal === "admin"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-500 hover:text-slate-900"
+              }`}
             >
-              <ArrowLeft size={20} className="text-[var(--primary)]" />
+              Administrator
             </Link>
-
-            <div className="flex flex-col items-center justify-center pt-4">
-              <a className="biz-brand-link mx-auto mb-5" href="https://people.bizdara.com/" aria-label="BizDARA People home"><BizBrand /></a>
-              <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border ${config.iconBackground}`}>
-                <PortalIcon className={`h-6 w-6 ${config.accent}`} />
-              </div>
-              <div className="text-center">
-                <h1 className="text-3xl font-black leading-none tracking-tight text-[var(--heading)] sm:text-4xl">
-                  {config.title}
-                </h1>
-                <p className="mt-3 text-sm font-semibold leading-relaxed text-[var(--text-secondary)]">
-                  {config.description}
-                </p>
-              </div>
-            </div>
+            <Link
+              href="/employee/login"
+              className={`flex-1 rounded-md py-1.5 text-center text-xs font-semibold transition-all ${
+                portal === "employee"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-500 hover:text-slate-900"
+              }`}
+            >
+              Employee
+            </Link>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-2">
-              <label htmlFor={`${portal}-email`} className="ml-1 block text-sm font-bold text-[var(--text-secondary)]">
+          <div className="mb-6">
+            <h1 className="text-lg font-bold text-slate-900 tracking-tight">
+              {config.title}
+            </h1>
+            <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+              {config.description}
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor={`${portal}-email`} className="block text-xs font-semibold text-slate-700">
                 {config.identifierLabel}
               </label>
               <Input
@@ -282,24 +294,24 @@ function PortalLogin({ portal }: { portal: Portal }) {
                 type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="h-12 w-full rounded-xl border border-[var(--border)] bg-white px-4 text-sm font-medium text-[var(--heading)] transition-all placeholder:text-[var(--text-secondary)]/50 focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20"
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10"
                 placeholder={config.identifierPlaceholder}
                 autoComplete="username"
                 required
               />
             </div>
 
-            <div className="space-y-2">
-              <div className="ml-1 flex items-center justify-between gap-3">
-                <label htmlFor={`${portal}-password`} className="text-sm font-bold text-[var(--text-secondary)]">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor={`${portal}-password`} className="text-xs font-semibold text-slate-700">
                   Password
                 </label>
                 <button
                   type="button"
                   onClick={() => setLocation("/forgot-password")}
-                  className="shrink-0 !rounded-none !p-0 !text-sm !leading-5 font-semibold text-[var(--primary)] transition-colors hover:text-[var(--primary-hover)]"
+                  className="text-xs font-medium text-blue-600 hover:text-blue-700 transition-colors"
                 >
-                  Forgot Password?
+                  Forgot password?
                 </button>
               </div>
               <div className="relative">
@@ -308,7 +320,7 @@ function PortalLogin({ portal }: { portal: Portal }) {
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="h-12 w-full rounded-xl border border-[var(--border)] bg-white px-4 pr-12 text-sm font-medium text-[var(--heading)] transition-all placeholder:text-[var(--text-secondary)]/50 focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20"
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 pr-10 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10"
                   placeholder="Enter your password"
                   autoComplete="current-password"
                   required
@@ -316,10 +328,10 @@ function PortalLogin({ portal }: { portal: Portal }) {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-0 top-0 flex h-12 w-12 items-center justify-center !rounded-xl !p-0 text-[var(--primary)] transition-colors hover:text-[var(--primary-hover)]"
+                  className="absolute right-0 top-0 flex h-10 w-10 items-center justify-center text-slate-400 hover:text-slate-600 transition-colors"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
             </div>
@@ -327,51 +339,52 @@ function PortalLogin({ portal }: { portal: Portal }) {
             <Button
               type="submit"
               disabled={isLoggingIn}
-              className={`mt-2 h-12 w-full rounded-xl border-none bg-gradient-to-r ${config.button} text-base font-bold text-white shadow-lg transition-all duration-300 active:scale-[0.98]`}
+              className={`w-full h-10 text-xs font-semibold rounded-lg ${config.buttonBg} shadow-xs transition-all mt-1`}
             >
               {isLoggingIn ? (
                 <>
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin text-white" />
-                  Signing In...
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-white" />
+                  Authenticating...
                 </>
               ) : (
-                <>
-                  <PortalIcon className="mr-2 h-5 w-5 text-white" />
-                  Sign In to {portal === "admin" ? "Admin" : "Employee"} Portal
-                </>
+                "Sign In"
               )}
             </Button>
           </form>
 
           {googleEnabled && (
             <>
-              <div className="my-6 flex items-center gap-3 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-                <span className="h-px flex-1 bg-[var(--border)]" />
-                or
-                <span className="h-px flex-1 bg-[var(--border)]" />
+              <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                <span className="h-px flex-1 bg-slate-200" />
+                or continue with
+                <span className="h-px flex-1 bg-slate-200" />
               </div>
               <a
                 href={`/api/auth/google/start?portal=${portal}`}
-                className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-[var(--border)] bg-white text-sm font-bold text-slate-700 shadow-sm transition-all hover:border-[var(--primary)]/40 hover:bg-slate-50"
+                className="flex h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition-colors"
               >
                 <GoogleMark />
-                Continue with Google
+                Sign in with Google Workspace
               </a>
-              <p className="mt-2 text-center text-xs font-medium text-[var(--text-secondary)]">
-                Only for accounts your administrator has already added.
-              </p>
             </>
           )}
 
-          <div className="mt-7 border-t border-[var(--border)] pt-6 text-center">
-            <Link href={config.alternateHref} className={`inline-flex items-center gap-2 text-sm font-bold ${config.accent}`}>
-              <Building2 className="h-4 w-4" />
-              {config.alternateLabel}
-            </Link>
-            <p className="mt-4 text-xs font-semibold text-[var(--text-secondary)]">
-              Secure Platform by DigiDARA Technologies
-            </p>
+          {/* Security badge */}
+          <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
+            <Lock className="h-3 w-3 text-slate-400" />
+            <span>Protected by enterprise 256-bit encryption</span>
           </div>
+        </div>
+
+        {/* Back Link */}
+        <div className="mt-6 text-center">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Return to Homepage
+          </Link>
         </div>
       </div>
     </main>

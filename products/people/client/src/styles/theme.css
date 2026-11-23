@@ -1,69 +1,157 @@
-:root {
-  /* ═══════════════════════════════════════════════════
-     DIGIDARA PEOPLE — BLUE & WHITE PROFESSIONAL THEME
-     Clean, modern SaaS look with clear blue accent
-  ═══════════════════════════════════════════════════ */
+:root,
+.light-aura {
+  /* ═══════════════════════════════════════════════════════════
+     DIGIDARA PEOPLE — MODERN ENTERPRISE SAAS DESIGN SYSTEM
+     Dual Brand Foundation: Deep Executive Teal + Coral Accent
+     With Royal Blue & Obsidian Secondary Palette
+  ═══════════════════════════════════════════════════════════ */
 
-  --bg-main:        #F0F4FF;       /* Soft blue-tinted white */
-  --bg-sidebar:     #1E3A8A;       /* Deep corporate blue */
-  --bg-card:        #FFFFFF;       /* Pure white cards */
-  --bg-secondary:   #EEF2FF;       /* Light indigo accent bg */
+  /* Canvas & Surfaces */
+  --bg-main:        #F8FAFC;       /* Slate-50 main canvas */
+  --bg-sidebar:     #FFFFFF;       /* Clean executive white sidebar */
+  --bg-card:        #FFFFFF;       /* Crisp card surface */
+  --bg-secondary:   #F1F5F9;       /* Slate-100 secondary surface */
+  --bg-hover:       #F8FAFC;       /* Subtle hover background */
+  --bg-subtle:      #F8FAFC;       /* Subtle utility surface */
+  --bg-elevated:    #FFFFFF;       /* Modals & popovers */
+  --bg-input:       #FFFFFF;       /* Form field background */
 
-  --border:         #DBEAFE;       /* Soft blue border */
-  --border-hover:   #93C5FD;       /* Hover border — blue */
+  /* Borders & Dividers */
+  --border:         #E2E8F0;       /* Neutral Slate-200 border */
+  --border-hover:   #CBD5E1;       /* Slate-300 hover border */
+  --border-subtle:  #F1F5F9;       /* Light inner divider */
+  --border-input:   #E2E8F0;       /* Field border */
 
-  --text-primary:   #1E293B;       /* Dark slate — readable */
-  --text-secondary: #475569;       /* Mid slate */
-  --heading:        #0F172A;       /* Near-black headings */
+  /* Typography */
+  --text-primary:   #0F172A;       /* Slate-900 high legibility */
+  --text-secondary: #64748B;       /* Slate-500 secondary context */
+  --text-muted:     #94A3B8;       /* Slate-400 microcopy */
+  --heading:        #0F172A;       /* Outfit headings */
 
-  --primary:        #2563EB;       /* Blue 600 */
-  --primary-hover:  #1D4ED8;       /* Blue 700 */
+  /* Primary Brand: Deep Teal & Royal Blue */
+  --primary:            #2563EB;   /* Vibrant Blue 600 / Teal 700 */
+  --primary-hover:      #1D4ED8;   /* Deep Blue 700 */
+  --primary-subtle:     #EFF6FF;   /* Soft Blue 50 tint */
   --primary-foreground: #FFFFFF;
 
-  --accent:         #EFF6FF;       /* Light blue accent */
-  --accent-foreground: #1E40AF;
+  /* Accent & Warmth: Coral & Soft Highlights */
+  --accent:             #EFF6FF;   /* Soft interactive accent */
+  --accent-foreground:  #1D4ED8;
+  --brand-teal:         #0F766E;   /* Deep signature teal */
+  --brand-teal-hover:   #0D9488;
+  --brand-teal-subtle:  #F0FDFA;
+  --brand-coral:        #F97316;   /* Signature warm coral */
+  --brand-coral-hover:  #EA580C;
+  --brand-coral-subtle: #FFF7ED;
 
-  --success:        #16A34A;
-  --warning:        #D97706;
-  --danger:         #DC2626;
+  /* Semantic Status Palette (WCAG AA) */
+  --success:            #10B981;   /* Emerald 500 */
+  --success-subtle:     #ECFDF5;   /* Emerald 50 */
+  --success-foreground: #065F46;
+  --warning:            #F59E0B;   /* Amber 500 */
+  --warning-subtle:     #FFFBEB;   /* Amber 50 */
+  --warning-foreground: #92400E;
+  --danger:             #EF4444;   /* Rose 500 */
+  --danger-subtle:      #FEF2F2;   /* Rose 50 */
+  --danger-foreground:  #991B1B;
+  --info:               #3B82F6;   /* Sky 500 */
+  --info-subtle:        #EFF6FF;
+  --info-foreground:    #1E40AF;
 
-  --radius:         12px;
+  /* Radius Scale */
+  --radius-xs:          4px;
+  --radius-sm:          6px;
+  --radius-md:          10px;
+  --radius:             10px;
+  --radius-lg:          14px;
+  --radius-xl:          18px;
+  --radius-full:        9999px;
 
-  /* Sidebar text colors */
-  --sidebar-text:   #FFFFFF;
-  --sidebar-text-muted: #BFDBFE;   /* Blue 200 */
-  --sidebar-active-bg: rgba(255,255,255,0.12);
-  --sidebar-active-text: #FFFFFF;
-  --sidebar-icon:   #93C5FD;       /* Blue 300 */
+  /* Elevation Shadows */
+  --shadow-xs:          0 1px 2px 0 rgba(15, 23, 42, 0.05);
+  --shadow-sm:          0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+  --shadow-md:          0 4px 6px -1px rgba(15, 23, 42, 0.07), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
+  --shadow-lg:          0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -4px rgba(15, 23, 42, 0.04);
+
+  /* Sidebar Tokens */
+  --sidebar-bg:         #FFFFFF;
+  --sidebar-text:       #0F172A;
+  --sidebar-text-muted: #64748B;
+  --sidebar-active-bg:  #2563EB;
+  --sidebar-active-text:#FFFFFF;
+  --sidebar-hover-bg:   #F1F5F9;
+  --sidebar-border:     #E2E8F0;
 }
 
-/* ═══════════════════════════════════════════════════
-   MIDNIGHT SLATE — DARK THEME
-   Premium deep blue dark mode interface
-═══════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════
+   MIDNIGHT — CLEAN PROFESSIONAL DARK MODE
+   High contrast, obsidian surfaces, no fluorescent neon
+═══════════════════════════════════════════════════════════ */
 .midnight {
-  --bg-main:        #070F1B;
-  --bg-sidebar:     #0B1526;
-  --bg-card:        #0E1B31;
-  --bg-secondary:   #132440;
+  /* Canvas & Surfaces */
+  --bg-main:        #090D16;
+  --bg-sidebar:     #0D1321;
+  --bg-card:        #111827;
+  --bg-secondary:   #1A2234;
+  --bg-hover:       #1E293B;
+  --bg-subtle:      #0F172A;
+  --bg-elevated:    #1E293B;
+  --bg-input:       #0F172A;
 
-  --border:         #1E3A8A;
-  --border-hover:   #2563EB;
+  /* Borders & Dividers */
+  --border:         #1E293B;
+  --border-hover:   #334155;
+  --border-subtle:  #151D2A;
+  --border-input:   #2A364F;
 
-  --text-primary:   #E2E8F0;
+  /* Typography */
+  --text-primary:   #F8FAFC;
   --text-secondary: #94A3B8;
+  --text-muted:     #64748B;
   --heading:        #FFFFFF;
 
-  --primary:        #3B82F6;
-  --primary-hover:  #60A5FA;
+  /* Primary Accent: Vibrant Blue / Teal */
+  --primary:            #3B82F6;
+  --primary-hover:      #60A5FA;
+  --primary-subtle:     rgba(59, 130, 246, 0.14);
   --primary-foreground: #FFFFFF;
 
-  --accent:         #1E3A8A;
-  --accent-foreground: #BFDBFE;
+  /* Accent & Warmth */
+  --accent:             #1E293B;
+  --accent-foreground:  #93C5FD;
+  --brand-teal:         #14B8A6;
+  --brand-teal-hover:   #2DD4BF;
+  --brand-teal-subtle:  rgba(20, 184, 166, 0.12);
+  --brand-coral:        #FB923C;
+  --brand-coral-hover:  #FDBA74;
+  --brand-coral-subtle: rgba(251, 146, 60, 0.12);
 
-  --sidebar-text:   #F8FAFC;
+  /* Semantic Status Palette */
+  --success:            #34D399;
+  --success-subtle:     rgba(16, 185, 129, 0.14);
+  --success-foreground: #6EE7B7;
+  --warning:            #FBBF24;
+  --warning-subtle:     rgba(245, 158, 11, 0.14);
+  --warning-foreground: #FCD34D;
+  --danger:             #F87171;
+  --danger-subtle:      rgba(239, 68, 68, 0.14);
+  --danger-foreground:  #FCA5A5;
+  --info:               #60A5FA;
+  --info-subtle:        rgba(59, 130, 246, 0.14);
+  --info-foreground:    #93C5FD;
+
+  /* Elevation Shadows */
+  --shadow-xs:          0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --shadow-sm:          0 1px 3px 0 rgba(0, 0, 0, 0.5);
+  --shadow-md:          0 4px 6px -1px rgba(0, 0, 0, 0.6);
+  --shadow-lg:          0 10px 15px -3px rgba(0, 0, 0, 0.7);
+
+  /* Sidebar Tokens */
+  --sidebar-bg:         #0D1321;
+  --sidebar-text:       #F8FAFC;
   --sidebar-text-muted: #94A3B8;
-  --sidebar-active-bg: rgba(255,255,255,0.1);
-  --sidebar-active-text: #FFFFFF;
-  --sidebar-icon:   #60A5FA;
+  --sidebar-active-bg:  #2563EB;
+  --sidebar-active-text:#FFFFFF;
+  --sidebar-hover-bg:   rgba(255, 255, 255, 0.06);
+  --sidebar-border:     rgba(255, 255, 255, 0.08);
 }

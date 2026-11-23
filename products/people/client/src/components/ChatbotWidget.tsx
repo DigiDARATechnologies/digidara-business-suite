@@ -36,6 +36,7 @@ const PUBLIC_WELCOME_MSG: Message = {
 };
 
 const ADMIN_QUICK = [
+  "Executive morning briefing",
   "Show today's attendance summary",
   "Who is absent today?",
   "Show pending leave requests",
@@ -43,6 +44,7 @@ const ADMIN_QUICK = [
 ];
 
 const EMPLOYEE_QUICK = [
+  "Explain my payslip",
   "Show my attendance this month",
   "What are my pending tasks?",
   "How do I apply for leave?",
@@ -256,6 +258,9 @@ function ChatbotSession({
 
       try {
         let res: Response;
+        const normalizedRole = (userRole || "").toLowerCase();
+        const isAdmin = normalizedRole === "admin" || normalizedRole === "administrator" || normalizedRole === "company_admin" || normalizedRole === "hr_admin" || normalizedRole === "platform_super_admin" || normalizedRole.includes("admin");
+
         if (isPublic) {
           res = await fetch("/api/chatbot/public", {
             method: "POST",
@@ -263,7 +268,7 @@ function ChatbotSession({
             body: JSON.stringify({ message: trimmed }),
             signal: controller.signal,
           });
-        } else if (userRole?.toLowerCase() === "admin" || userRole?.toLowerCase() === "administrator") {
+        } else if (isAdmin) {
           // Admin AI uses the dedicated Admin AI endpoint
           res = await fetchWithAuth("/api/admin-ai/chat", {
             method: "POST",
@@ -283,18 +288,13 @@ function ChatbotSession({
         const data = await res.json();
         if (!isCurrent()) return;
         
-        // Handle different response formats from different endpoints
+        // Handle response formats ({ answer } vs { response }) seamlessly
+        const rawText = data.answer ?? data.response;
         let responseText: string;
-        if (userRole?.toLowerCase() === "admin" || userRole?.toLowerCase() === "administrator") {
-          // Admin AI endpoint returns { success, answer, source_type, source_name }
-          responseText = res.ok && data.success && typeof data.answer === "string"
-            ? data.answer.trim()
-            : `⚠️ ${data.error || "Something went wrong. Please try again."}`;
+        if (res.ok && data.success && typeof rawText === "string") {
+          responseText = rawText.trim();
         } else {
-          // Chatbot endpoint returns { success, response }
-          responseText = res.ok && data.success && typeof data.response === "string"
-            ? data.response.trim()
-            : `⚠️ ${data.error || "Something went wrong. Please try again."}`;
+          responseText = `⚠️ ${data.error || data.message || "Something went wrong. Please try again."}`;
         }
 
         setMessages((current) => [
@@ -394,8 +394,8 @@ function ChatbotSession({
         /* Widget container */
         .chatbot-root {
           position: fixed;
-          bottom: 20px;
-          right: 20px;
+          bottom: 24px;
+          right: 24px;
           z-index: 60;
           font-family: 'Inter', 'Plus Jakarta Sans', sans-serif;
         }

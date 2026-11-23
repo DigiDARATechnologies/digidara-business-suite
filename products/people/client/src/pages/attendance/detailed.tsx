@@ -192,158 +192,160 @@ export default function AttendanceDetailed() {
 
     return (
         <Layout>
-            <div className="attendance-detailed-page min-w-0 space-y-6 pb-12">
+            <div className="min-w-0 space-y-6 pb-12">
                 <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                     <div>
-                        <h1 className="text-3xl font-black text-[#1F2937]">Detailed Attendance</h1>
-                        <p className="mt-1 text-sm font-medium text-[#6B7280]">Essential employee attendance information.</p>
+                        <h1 className="text-2xl font-bold font-display text-slate-900 tracking-tight">Detailed Attendance</h1>
+                        <p className="mt-1 text-xs font-medium text-slate-500">Comprehensive workforce attendance log and check-in records.</p>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                        <Button variant="outline" onClick={fetchAttendance} className="h-10 rounded-xl bg-white">
-                            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" size="sm" onClick={fetchAttendance} className="h-8.5 rounded-lg border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium">
+                            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
                             Refresh
                         </Button>
-                        <Button onClick={exportCsv} disabled={!filteredRecords.length} className="h-10 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">
-                            <Download className="mr-2 h-4 w-4" />
-                            Export
+                        <Button size="sm" onClick={exportCsv} disabled={!filteredRecords.length} className="h-8.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-medium shadow-xs">
+                            <Download className="mr-1.5 h-3.5 w-3.5" />
+                            Export CSV
                         </Button>
                     </div>
                 </div>
 
                 {holidays.length > 0 && (
-                    <div className="rounded-2xl border border-blue-200 bg-blue-50 px-5 py-4">
-                        <p className="text-xs font-black uppercase tracking-widest text-blue-700">Company Holidays</p>
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-blue-900">
+                        <p className="text-xs font-bold uppercase tracking-wider text-blue-700">Company Holidays</p>
                         <div className="mt-2 flex flex-wrap gap-2">
                             {holidays.map((holiday: any) => (
-                                <span key={holiday.date} className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-950">
+                                <span key={holiday.date} className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-950">
                                     {holiday.name} · {formatDate(holiday.date)}
                                 </span>
                             ))}
                         </div>
-                        <p className="mt-2 text-sm font-medium text-blue-700">These dates are excluded from attendance and working-day calculations.</p>
+                        <p className="mt-1.5 text-xs text-blue-700">These dates are excluded from attendance calculations.</p>
                     </div>
                 )}
 
-                <Card className="border-[#E5E7EB] bg-white shadow-sm">
-                    <CardContent className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 xl:grid-cols-5">
+                <Card className="border-slate-200/90 bg-white shadow-xs rounded-xl">
+                    <CardContent className="grid grid-cols-1 gap-2.5 p-3.5 sm:p-4 md:grid-cols-2 xl:grid-cols-5">
                         <div className="relative">
-                            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                             <Input
                                 value={searchTerm}
                                 onChange={(event) => setSearchTerm(event.target.value)}
-                                placeholder="Search name or ID"
-                                className="h-11 pl-10"
+                                placeholder="Search employee..."
+                                className="h-9 pl-9 text-xs rounded-lg border-slate-200 focus:bg-white"
                             />
                         </div>
-                        <div className="attendance-date-card attendance-date-field rounded-xl border border-[#E5E7EB] bg-white">
-                            <Calendar className="attendance-date-icon h-4 w-4 text-[#6B7280]" />
-                            <Input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="attendance-date-input h-11 border-0 bg-transparent pl-10" aria-label="Start date" />
+                        <div className="relative">
+                            <Calendar className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            <Input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="h-9 pl-9 text-xs rounded-lg border-slate-200" aria-label="Start date" />
                         </div>
-                        <div className="attendance-date-card attendance-date-field rounded-xl border border-[#E5E7EB] bg-white">
-                            <Calendar className="attendance-date-icon h-4 w-4 text-[#6B7280]" />
-                            <Input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} className="attendance-date-input h-11 border-0 bg-transparent pl-10" aria-label="End date" />
+                        <div className="relative">
+                            <Calendar className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            <Input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} className="h-9 pl-9 text-xs rounded-lg border-slate-200" aria-label="End date" />
                         </div>
                         <Select value={statusFilter} onValueChange={setStatusFilter}>
-                            <SelectTrigger className="h-11 bg-white">
-                                <Filter className="mr-2 h-4 w-4 text-[#6B7280]" />
+                            <SelectTrigger className="h-9 bg-white border-slate-200 text-xs rounded-lg">
+                                <Filter className="mr-1.5 h-3.5 w-3.5 text-slate-400" />
                                 <SelectValue placeholder="All Status" />
                             </SelectTrigger>
-                            <SelectContent className="bg-white">
-                                <SelectItem value="all">All Status</SelectItem>
-                                <SelectItem value="present">Present</SelectItem>
-                                <SelectItem value="late">Late</SelectItem>
-                                <SelectItem value="absent">Absent</SelectItem>
-                                <SelectItem value="leave">Leave</SelectItem>
-                                <SelectItem value="wfh">Work From Home</SelectItem>
-                                <SelectItem value="holiday">Company Holiday</SelectItem>
+                            <SelectContent className="bg-white border-slate-200">
+                                <SelectItem value="all" className="text-xs">All Status</SelectItem>
+                                <SelectItem value="present" className="text-xs">Present</SelectItem>
+                                <SelectItem value="late" className="text-xs">Late</SelectItem>
+                                <SelectItem value="absent" className="text-xs">Absent</SelectItem>
+                                <SelectItem value="leave" className="text-xs">Leave</SelectItem>
+                                <SelectItem value="wfh" className="text-xs">Work From Home</SelectItem>
+                                <SelectItem value="holiday" className="text-xs">Company Holiday</SelectItem>
                             </SelectContent>
                         </Select>
-                        <Button variant="outline" onClick={resetFilters} className="h-11">
-                            <X className="mr-2 h-4 w-4" />
-                            Reset
+                        <Button variant="outline" size="sm" onClick={resetFilters} className="h-9 text-xs rounded-lg border-slate-200 text-slate-600 hover:bg-slate-50">
+                            <X className="mr-1.5 h-3.5 w-3.5" />
+                            Reset Filters
                         </Button>
                     </CardContent>
                 </Card>
 
-                <Card className="min-w-0 overflow-hidden border-[#E5E7EB] bg-white shadow-sm">
-                    <CardHeader className="flex flex-row items-center justify-between border-b border-[#E5E7EB] px-4 py-4 sm:px-6">
-                        <CardTitle className="text-lg font-black text-[#1F2937]">Attendance Records</CardTitle>
-                        <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">{filteredRecords.length} records</span>
+                <Card className="min-w-0 overflow-hidden border-slate-200/90 bg-white shadow-xs rounded-xl">
+                    <CardHeader className="flex flex-row items-center justify-between border-b border-slate-200/80 px-4 py-3.5 sm:px-5">
+                        <CardTitle className="text-sm font-bold text-slate-900">Attendance Log</CardTitle>
+                        <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">{filteredRecords.length} records</span>
                     </CardHeader>
-                    <CardContent className="p-3 sm:p-4">
-                        <div className="hidden grid-cols-[.7fr_1.3fr_1fr_1fr_1fr_1fr_.8fr] gap-4 px-4 py-2 lg:grid">
-                            {["Employee ID", "Employee Name", "Check-In", "Check-Out", "Working Hours", "Status", "Source"].map((heading) => (
-                                <p key={heading} className="text-[10px] font-black uppercase tracking-wider text-[#6B7280]">{heading}</p>
-                            ))}
-                        </div>
+                    <CardContent className="p-0">
+                        <div className="overflow-x-auto">
+                            <div className="hidden grid-cols-[.8fr_1.4fr_1fr_1fr_1fr_1fr_.7fr] gap-4 px-4 py-2.5 bg-slate-50/80 border-b border-slate-200 lg:grid">
+                                {["Employee ID", "Employee Name", "Check-In", "Check-Out", "Working Hours", "Status", "Source"].map((heading) => (
+                                    <p key={heading} className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{heading}</p>
+                                ))}
+                            </div>
 
-                        <div className="space-y-3">
-                            {loading ? (
-                                <div className="py-16 text-center">
-                                    <Loader2 className="mx-auto h-7 w-7 animate-spin text-blue-600" />
-                                    <p className="mt-3 text-sm font-medium text-[#6B7280]">Loading attendance...</p>
-                                </div>
-                            ) : filteredRecords.length === 0 ? (
-                                <div className="rounded-xl border border-dashed border-[#E5E7EB] py-16 text-center text-sm font-medium text-[#6B7280]">
-                                    No attendance records found.
-                                </div>
-                            ) : filteredRecords.map((record) => {
-                                const employeeId = record?.employee_number ?? record?.employeeNumber ?? record?.employee_id ?? record?.employeeId ?? "—";
-                                const employeeName = `${record?.first_name || ""} ${record?.last_name || ""}`.trim() || record?.name || "Unknown Employee";
-                                const status = String(record?.status || "Not set");
-                                const isActive = getDateKey(record?.date) === getLocalDateValue() &&
-                                    Boolean(record?.check_in_time) &&
-                                    !record?.check_out_time;
-
-                                return (
-                                    <div
-                                        key={String(record?.id ?? `${employeeId}-${getDateKey(record?.date)}`)}
-                                        className="grid min-w-0 grid-cols-2 gap-4 rounded-xl border border-[#E5E7EB] bg-white p-4 lg:grid-cols-[.7fr_1.3fr_1fr_1fr_1fr_1fr_.8fr] lg:items-center"
-                                    >
-                                        <div className="min-w-0">
-                                            <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Employee ID</p>
-                                            <p className="font-black text-blue-700">#{employeeId}</p>
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Employee Name</p>
-                                            <p className="truncate text-sm font-black text-[#1F2937]">{employeeName}</p>
-                                            <p className="mt-1 text-[10px] font-medium text-[#6B7280]">{formatDate(record?.date)}</p>
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Check-In</p>
-                                            <p className="flex items-center gap-1.5 text-sm font-bold text-emerald-700">
-                                                <LogIn className="h-4 w-4 shrink-0" />
-                                                {formatTime(record?.check_in_time)}
-                                            </p>
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Check-Out</p>
-                                            <p className="flex items-center gap-1.5 text-sm font-bold text-blue-700">
-                                                <LogOut className="h-4 w-4 shrink-0" />
-                                                {record?.check_out_time ? formatTime(record.check_out_time) : isActive ? "Still working" : "Not recorded"}
-                                            </p>
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Working Hours</p>
-                                            <p className={`text-sm font-black ${isActive ? "text-emerald-700" : "text-[#1F2937]"}`}>
-                                                {formatWorkingHours(record, isActive)}
-                                            </p>
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Status</p>
-                                            <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${getStatusClasses(status)}`}>
-                                                {status}
-                                            </span>
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Source</p>
-                                            <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-700">
-                                                {record?.attendance_source || "MANUAL"}
-                                            </span>
-                                        </div>
+                            <div className="divide-y divide-slate-100">
+                                {loading ? (
+                                    <div className="py-16 text-center">
+                                        <Loader2 className="mx-auto h-6 w-6 animate-spin text-blue-600" />
+                                        <p className="mt-2 text-xs font-medium text-slate-500">Loading attendance...</p>
                                     </div>
-                                );
-                            })}
+                                ) : filteredRecords.length === 0 ? (
+                                    <div className="py-12 text-center text-xs font-medium text-slate-400">
+                                        No attendance records found matching criteria.
+                                    </div>
+                                ) : filteredRecords.map((record) => {
+                                    const employeeId = record?.employee_number ?? record?.employeeNumber ?? record?.employee_id ?? record?.employeeId ?? "—";
+                                    const employeeName = `${record?.first_name || ""} ${record?.last_name || ""}`.trim() || record?.name || "Unknown Employee";
+                                    const status = String(record?.status || "Not set");
+                                    const isActive = getDateKey(record?.date) === getLocalDateValue() &&
+                                        Boolean(record?.check_in_time) &&
+                                        !record?.check_out_time;
+
+                                    return (
+                                        <div
+                                            key={String(record?.id ?? `${employeeId}-${getDateKey(record?.date)}`)}
+                                            className="grid min-w-0 grid-cols-2 gap-3 p-3.5 hover:bg-slate-50/60 transition-colors lg:grid-cols-[.8fr_1.4fr_1fr_1fr_1fr_1fr_.7fr] lg:items-center lg:px-4 lg:py-3"
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="mb-0.5 text-[10px] font-medium text-slate-400 lg:hidden">ID</p>
+                                                <p className="text-xs font-semibold text-blue-600">#{employeeId}</p>
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className="mb-0.5 text-[10px] font-medium text-slate-400 lg:hidden">Name</p>
+                                                <p className="truncate text-xs font-semibold text-slate-900">{employeeName}</p>
+                                                <p className="text-[11px] text-slate-400 mt-0.5">{formatDate(record?.date)}</p>
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className="mb-0.5 text-[10px] font-medium text-slate-400 lg:hidden">Check-In</p>
+                                                <p className="flex items-center gap-1 text-xs font-medium text-emerald-700">
+                                                    <LogIn className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                                    {formatTime(record?.check_in_time)}
+                                                </p>
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className="mb-0.5 text-[10px] font-medium text-slate-400 lg:hidden">Check-Out</p>
+                                                <p className="flex items-center gap-1 text-xs font-medium text-slate-700">
+                                                    <LogOut className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                                    {record?.check_out_time ? formatTime(record.check_out_time) : isActive ? "Active" : "—"}
+                                                </p>
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className="mb-0.5 text-[10px] font-medium text-slate-400 lg:hidden">Hours</p>
+                                                <p className={`text-xs font-medium ${isActive ? "text-emerald-700" : "text-slate-700"}`}>
+                                                    {formatWorkingHours(record, isActive)}
+                                                </p>
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className="mb-0.5 text-[10px] font-medium text-slate-400 lg:hidden">Status</p>
+                                                <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${getStatusClasses(status)}`}>
+                                                    {status}
+                                                </span>
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className="mb-0.5 text-[10px] font-medium text-slate-400 lg:hidden">Source</p>
+                                                <span className="inline-flex rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                                                    {record?.attendance_source || "MANUAL"}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
                         </div>
                     </CardContent>
                 </Card>

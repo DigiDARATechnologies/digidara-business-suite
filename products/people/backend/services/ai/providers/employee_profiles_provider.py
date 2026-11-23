@@ -45,6 +45,15 @@ class EmployeeProfilesProvider(BaseProvider):
             if not employees:
                 return None
             
+            from flask import g, has_request_context
+            can_view_phones = False
+            if has_request_context():
+                user_role = str(getattr(g, "user_role", "")).upper()
+                from authorization import has_permission
+                can_view_phones = user_role in ("PLATFORM_SUPER_ADMIN", "COMPANY_ADMIN", "HR_ADMIN") or has_permission("employee.read")
+            else:
+                can_view_phones = True
+
             chunks = []
             for emp in employees:
                 name = emp.get("name", "") or ""
@@ -52,11 +61,14 @@ class EmployeeProfilesProvider(BaseProvider):
                 designation = emp.get("designation", "") or ""
                 department = emp.get("department", "") or ""
                 phone = emp.get("phone", "") or ""
-                full_text = f"{name} {email} {designation} {department} {phone}"
+                display_phone = phone if can_view_phones else (f"******{phone[-4:]}" if len(phone) >= 4 else "Protected")
+                full_text = f"{name} {email} {designation} {department}"
+                if can_view_phones:
+                    full_text += f" {phone}"
                 score = self._compute_relevance_score(query_tokens, full_text)
                 if score > 0.2:
                     chunks.append({
-                        "text": f"Name: {name}\nEmail: {email}\nDesignation: {designation}\nDepartment: {department}\nPhone: {phone}",
+                        "text": f"Name: {name}\nEmail: {email}\nDesignation: {designation}\nDepartment: {department}\nPhone: {display_phone}",
                         "metadata": {
                             "id": emp["id"],
                             "name": name,

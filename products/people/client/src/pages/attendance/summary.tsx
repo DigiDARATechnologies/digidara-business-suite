@@ -6,9 +6,10 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AlertTriangle, CalendarCheck, CalendarDays, Download, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, CalendarCheck, CalendarDays, Download, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { toast } from "sonner";
+import { AttendanceAnomalyModal } from "@/components/AttendanceAnomalyModal";
 
 interface EmployeeAttendanceSummary {
     employee_id: number;
@@ -62,6 +63,7 @@ const leaveStatus = (employee: EmployeeAttendanceSummary) => {
 };
 
 export default function AttendanceSummary() {
+    const [showAnomalies, setShowAnomalies] = useState(false);
     const [month, setMonth] = useState(() => {
         const now = new Date();
         return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -149,55 +151,69 @@ export default function AttendanceSummary() {
 
     return (
         <Layout>
-            <div className="w-full min-w-0 space-y-6 pb-16">
-                <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-sm sm:p-6">
-                    <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+            <div className="w-full min-w-0 space-y-5 pb-16">
+                <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs">
+                    <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
                         <div className="flex min-w-0 items-center gap-3">
-                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
-                                <CalendarCheck className="h-6 w-6" />
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 border border-blue-100">
+                                <CalendarCheck className="h-5 w-5" />
                             </span>
                             <div className="min-w-0">
-                                <h1 className="text-2xl font-black text-[#1F2937] sm:text-3xl">Attendance Summary</h1>
-                                <p className="mt-1 text-sm text-[#6B7280]">
-                                    Employee working days and leave status for {monthLabel}.
+                                <h1 className="text-2xl font-bold text-slate-900 tracking-tight font-display">Attendance Summary</h1>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                    Employee working days, attendance logs, and leave status for {monthLabel}.
                                 </p>
                             </div>
                         </div>
-                        <div className="flex w-full flex-wrap items-center gap-3 lg:w-auto">
-                            <Button variant="outline" onClick={fetchSummary} disabled={loading}>
-                                <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+                        <div className="flex w-full flex-wrap items-center gap-2.5 lg:w-auto">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setShowAnomalies(true)}
+                                className="h-9 rounded-lg border-amber-200 text-amber-700 bg-amber-50/60 hover:bg-amber-100 text-xs font-medium flex items-center gap-1.5"
+                            >
+                                <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                                AI Anomalies
+                            </Button>
+                            <Button variant="outline" size="sm" onClick={fetchSummary} disabled={loading} className="h-9 rounded-lg border-slate-200 text-xs font-medium text-slate-700">
+                                <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
                                 Refresh
                             </Button>
-                            <Button onClick={exportCsv} className="bg-[#2563EB] text-white hover:bg-[#1D4ED8]">
-                                <Download className="mr-2 h-4 w-4" />
-                                Export
+                            <Button size="sm" onClick={exportCsv} className="h-9 rounded-lg bg-blue-600 text-white hover:bg-blue-700 text-xs font-medium shadow-xs">
+                                <Download className="mr-1.5 h-3.5 w-3.5" />
+                                Export CSV
                             </Button>
                         </div>
                     </div>
                 </div>
 
+                <AttendanceAnomalyModal
+                    isOpen={showAnomalies}
+                    onClose={() => setShowAnomalies(false)}
+                />
+
                 {error && (
-                    <div role="alert" className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">
-                        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+                    <div role="alert" className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-3.5 text-red-800 text-xs">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                         <div>
-                            <p className="font-bold">Unable to load attendance summary</p>
-                            <p className="mt-1 text-sm">{error}</p>
+                            <p className="font-semibold">Unable to load attendance summary</p>
+                            <p className="mt-0.5">{error}</p>
                         </div>
                     </div>
                 )}
 
-                <Card className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-sm">
-                    <div className="border-b border-[#E5E7EB] p-5">
+                <Card className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs">
+                    <div className="border-b border-slate-200/80 p-4 sm:p-5">
                         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
                             <div>
-                                <h2 className="text-lg font-black text-[#1F2937]">{monthLabel}</h2>
-                                <p className="mt-1 text-xs text-[#6B7280]">
-                                    {filteredEmployees.length} employee{filteredEmployees.length === 1 ? "" : "s"}
+                                <h2 className="text-base font-bold text-slate-900">{monthLabel} Overview</h2>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                    {filteredEmployees.length} employee{filteredEmployees.length === 1 ? "" : "s"} listed
                                 </p>
                             </div>
-                            <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:w-auto">
-                                <div className="space-y-1.5">
-                                    <label htmlFor="attendance-month-filter" className="block text-[11px] font-bold uppercase tracking-wide text-[#6B7280]">
+                            <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2 lg:w-auto">
+                                <div className="space-y-1">
+                                    <label htmlFor="attendance-month-filter" className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                                         Select Month
                                     </label>
                                     <Input
@@ -205,15 +221,15 @@ export default function AttendanceSummary() {
                                         type="month"
                                         value={month}
                                         onChange={(event) => setMonth(event.target.value)}
-                                        className="w-full bg-white sm:w-48"
+                                        className="h-9 text-xs rounded-lg border-slate-200 bg-white sm:w-44"
                                     />
                                 </div>
-                                <div className="space-y-1.5">
-                                    <label className="block text-[11px] font-bold uppercase tracking-wide text-[#6B7280]">
+                                <div className="space-y-1">
+                                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                                         Select Employee
                                     </label>
                                     <Select value={selectedEmployee} onValueChange={setSelectedEmployee}>
-                                        <SelectTrigger className="w-full bg-white sm:w-64">
+                                        <SelectTrigger className="h-9 text-xs rounded-lg border-slate-200 bg-white sm:w-56">
                                             <SelectValue placeholder="Select employee" />
                                         </SelectTrigger>
                                         <SelectContent>

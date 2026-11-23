@@ -27,38 +27,62 @@ class PerformanceProvider(BaseProvider):
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
         try:
-            # Check for performance-related tables
+            # Check for performance-related tables specifically
             cursor.execute(
                 "SELECT COUNT(*) as cnt FROM information_schema.tables "
-                "WHERE table_schema=DATABASE() AND (table_name LIKE '%%performance%%' OR table_name LIKE '%%review%%')"
+                "WHERE table_schema=DATABASE() AND table_name = 'ai_performance_drafts'"
             )
-            has_tables = cursor.fetchone()
+            has_drafts = cursor.fetchone()
             
             chunks = []
             
-            if has_tables and has_tables.get("cnt", 0) > 0:
+            if has_drafts and has_drafts.get("cnt", 0) > 0:
                 try:
-                    cursor.execute(
-                        "SELECT id, employee_id, review_period, rating, comments, goals "
-                        "FROM performance_reviews "
-                        "WHERE tenant_id=%s "
-                        "ORDER BY review_period DESC LIMIT 10",
-                        (tenant_id,)
-                    )
-                    reviews = cursor.fetchall()
+                    from flask import g, has_request_context
+                    can_view_all_reviews = False
+                    caller_emp_id = None
+                    if has_request_context():
+                        user_role = str(getattr(g, "user_role", "")).upper()
+                        from authorization import has_permission
+                        can_view_all_reviews = user_role in ("PLATFORM_SUPER_ADMIN", "COMPANY_ADMIN", "HR_ADMIN") or has_permission("employee.read")
+                        caller_emp_id = getattr(g, "employee_id", None)
+                    else:
+                        can_view_all_reviews = True
+
+                    if can_view_all_reviews:
+                        cursor.execute(
+                            "SELECT id, employee_id, review_period_start, review_period_end, performance_summary, strengths, improvement_areas "
+                            "FROM ai_performance_drafts "
+                            "WHERE tenant_id=%s "
+                            "ORDER BY id DESC LIMIT 10",
+                            (tenant_id,)
+                        )
+                        reviews = cursor.fetchall() or []
+                    elif caller_emp_id:
+                        cursor.execute(
+                            "SELECT id, employee_id, review_period_start, review_period_end, performance_summary, strengths, improvement_areas "
+                            "FROM ai_performance_drafts "
+                            "WHERE tenant_id=%s AND employee_id=%s "
+                            "ORDER BY id DESC LIMIT 10",
+                            (tenant_id, caller_emp_id)
+                        )
+                        reviews = cursor.fetchall() or []
+                    else:
+                        reviews = []
                     for rev in reviews:
-                        period = rev.get("review_period", "") or ""
-                        rating = rev.get("rating", "") or ""
-                        comments = rev.get("comments", "") or ""
-                        goals = rev.get("goals", "") or ""
-                        full_text = f"performance review {period} {rating} {comments} {goals}"
+                        summary = rev.get("performance_summary", "") or ""
+                        strengths = str(rev.get("strengths", "") or "")
+                        improvements = str(rev.get("improvement_areas", "") or "")
+                        full_text = f"performance appraisal draft {summary} {strengths} {improvements}"
                         score = self._compute_relevance_score(query_tokens, full_text) if query_tokens else 0.5
                         if score > 0.1 or not query_tokens:
                             chunks.append({
-                                "text": f"Review Period: {period}\nRating: {rating}\nComments: {comments}\nGoals: {goals}",
-                                "metadata": {"id": rev.get("id"), "period": period, "rating": str(rating)},
+                                "text": f"Performance Summary: {summary}\nStrengths: {strengths}\nAreas for Development: {improvements}",
+                                "metadata": {"id": rev.get("id"), "employee_id": rev.get("employee_id")},
                                 "score": round(score if query_tokens else 0.5, 4),
                             })
+                except Exception as e:
+                    logger.debug("Performance reviews query skipped: %s", e)
                 except Exception:
                     pass
             

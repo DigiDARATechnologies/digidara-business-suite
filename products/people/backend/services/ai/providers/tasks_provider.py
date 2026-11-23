@@ -27,36 +27,58 @@ class TasksProvider(BaseProvider):
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
         try:
-            # Get tasks/activities
-            cursor.execute(
-                "SELECT id, task_name, description, status, priority, deadline, assigned_to "
-                "FROM tasks "
-                "WHERE tenant_id=%s "
-                "ORDER BY created_at DESC LIMIT 20",
-                (tenant_id,)
-            )
-            tasks = cursor.fetchall()
+            # Get tasks/activities (scoped by role or assigned employee)
+            from flask import g, has_request_context
+            can_view_all_tasks = False
+            caller_emp_id = None
+            if has_request_context():
+                user_role = str(getattr(g, "user_role", "")).upper()
+                from authorization import has_permission
+                can_view_all_tasks = user_role in ("PLATFORM_SUPER_ADMIN", "COMPANY_ADMIN", "HR_ADMIN") or has_permission("reports.read")
+                caller_emp_id = getattr(g, "employee_id", None)
+            else:
+                can_view_all_tasks = True
+
+            if can_view_all_tasks:
+                cursor.execute(
+                    "SELECT id, task_title, completion_note, status, deadline, employee_id "
+                    "FROM activity "
+                    "WHERE tenant_id=%s "
+                    "ORDER BY created_at DESC LIMIT 20",
+                    (tenant_id,)
+                )
+                tasks = cursor.fetchall() or []
+            elif caller_emp_id:
+                cursor.execute(
+                    "SELECT id, task_title, completion_note, status, deadline, employee_id "
+                    "FROM activity "
+                    "WHERE tenant_id=%s AND employee_id=%s "
+                    "ORDER BY created_at DESC LIMIT 20",
+                    (tenant_id, caller_emp_id)
+                )
+                tasks = cursor.fetchall() or []
+            else:
+                tasks = []
             
             if not tasks:
                 return None
             
             chunks = []
             for task in tasks:
-                name = task.get("task_name", "") or ""
-                desc = task.get("description", "") or ""
+                name = task.get("task_title", "") or ""
+                desc = task.get("completion_note", "") or ""
                 status = task.get("status", "") or ""
-                priority = task.get("priority", "") or ""
-                deadline = task.get("deadline", "") or ""
-                full_text = f"task {name} {desc} {status} {priority} {deadline}"
+                deadline = str(task.get("deadline", "") or "")
+                full_text = f"task {name} {desc} {status} {deadline}"
                 score = self._compute_relevance_score(query_tokens, full_text) if query_tokens else 0.5
                 if score > 0.1 or not query_tokens:
                     chunks.append({
-                        "text": f"Task: {name}\nStatus: {status}\nPriority: {priority}\nDeadline: {deadline}\nDescription: {desc}",
+                        "text": f"Task: {name}\nStatus: {status}\nDeadline: {deadline}\nNote: {desc}",
                         "metadata": {
                             "id": task["id"],
                             "name": name,
                             "status": status,
-                            "priority": str(priority) if priority else None,
+                            "employee_id": task.get("employee_id"),
                         },
                         "score": round(score if query_tokens else 0.5, 4),
                     })

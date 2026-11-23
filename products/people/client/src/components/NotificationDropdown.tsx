@@ -198,24 +198,24 @@ export function NotificationDropdown() {
                     if (nextOpen) fetchNotifications();
                 }}
                 aria-label={`Admin notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
-                className="p-2.5 rounded-2xl relative text-[#6B7280] hover:text-[#2563EB] transition-all duration-300 ease-in-out hover:bg-[#2563EB]/5 border border-[#E5E7EB] hover:border-[#2563EB]/20 bg-white shadow-sm"
+                className="h-9 w-9 rounded-xl flex items-center justify-center relative text-slate-500 hover:text-blue-600 transition-all hover:bg-slate-50 border border-slate-200/90 bg-white shadow-2xs"
             >
-                <Bell className="h-5 w-5" />
+                <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
-                    <span className="absolute top-1.5 right-1.5 h-4 w-4 rounded-full bg-[#EF4444] flex items-center justify-center text-[10px] font-bold text-white shadow-sm border border-white animate-pulse">
+                    <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-rose-500 flex items-center justify-center text-[9px] font-bold text-white shadow-2xs border-2 border-white animate-pulse">
                         {unreadCount > 9 ? "9+" : unreadCount}
                     </span>
                 )}
             </button>
 
             {isOpen && (
-                <div className="absolute right-0 mt-4 w-[420px] rounded-[24px] bg-white border border-[#E5E7EB] shadow-[0_20px_60px_rgba(0,0,0,0.12)] z-[100] overflow-hidden flex flex-col max-h-[560px]">
+                <div className="absolute right-0 mt-4 w-[420px] max-w-[calc(100vw-32px)] rounded-2xl bg-surface-elevated border border-border shadow-xl z-[100] overflow-hidden flex flex-col max-h-[560px]">
 
                     {/* Header */}
-                    <div className="px-5 py-4 border-b border-[#E5E7EB] bg-white flex justify-between items-center gap-2 shrink-0">
+                    <div className="px-5 py-4 border-b border-border bg-surface-secondary/40 flex justify-between items-center gap-2 shrink-0">
                         <div>
-                            <h3 className="text-base font-bold text-[#1F2937]">Notifications</h3>
-                            <p className="text-xs text-[#6B7280] mt-0.5">
+                            <h3 className="text-base font-bold text-text-primary">Notifications</h3>
+                            <p className="text-xs text-text-muted mt-0.5">
                                 {isLoading ? "Refreshing…" : `${unreadCount} unread · ${notifications.length} total`}
                             </p>
                         </div>
@@ -225,7 +225,7 @@ export function NotificationDropdown() {
                                 disabled={isLoading}
                                 title="Refresh notifications"
                                 aria-label="Refresh notifications"
-                                className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#2563EB] transition-colors hover:bg-blue-100 disabled:opacity-50"
+                                className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-subtle text-primary transition-colors hover:bg-primary-subtle/80 disabled:opacity-50"
                             >
                                 <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
                             </button>
@@ -233,7 +233,7 @@ export function NotificationDropdown() {
                                 <button
                                     onClick={markAllAsRead}
                                     title="Mark all as read"
-                                    className="whitespace-nowrap rounded-lg bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
+                                    className="whitespace-nowrap rounded-lg bg-status-success-subtle px-3 py-1.5 text-[11px] font-semibold text-status-success-fg transition-colors hover:opacity-90"
                                 >
                                     Mark read
                                 </button>
@@ -242,7 +242,7 @@ export function NotificationDropdown() {
                                 <button
                                     onClick={clearAll}
                                     title="Clear all notifications"
-                                    className="text-[11px] font-semibold text-[#EF4444] hover:text-[#DC2626] transition-colors bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-lg flex items-center gap-1 whitespace-nowrap"
+                                    className="text-[11px] font-semibold text-status-danger hover:opacity-90 transition-colors bg-status-danger-subtle px-3 py-1.5 rounded-lg flex items-center gap-1 whitespace-nowrap"
                                 >
                                     <Trash2 className="h-3 w-3" />
                                     Clear All
@@ -322,10 +322,10 @@ export function NotificationDropdown() {
                     </div>
 
                     {/* Footer */}
-                    <div className="p-3 border-t border-[#E5E7EB] bg-gray-50 shrink-0">
+                    <div className="p-3 border-t border-border bg-surface-secondary/40 shrink-0">
                         <button
                             onClick={() => { setIsOpen(false); setLocation("/approvals/monitor"); }}
-                            className="w-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold py-2.5 rounded-xl transition-all"
+                            className="w-full bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold py-2.5 rounded-xl transition-all shadow-xs"
                         >
                             Review Leave Approvals
                         </button>

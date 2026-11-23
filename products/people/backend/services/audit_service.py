@@ -8,13 +8,22 @@ from flask import g, has_request_context, request
 from db import get_db_connection
 
 
-SENSITIVE_KEYS = {"password", "password_hash", "token", "refresh_token", "secret", "otp", "bank_account"}
+SENSITIVE_KEYS = {
+    "password", "password_hash", "token", "refresh_token", "secret",
+    "otp", "bank_account", "pan", "aadhaar", "ssn", "cvv", "credit_card",
+    "api_key", "secret_key", "jwt_secret", "authorization"
+}
 
 
 def _safe(value):
-    if not isinstance(value, dict):
-        return value
-    return {key: "[REDACTED]" if key.lower() in SENSITIVE_KEYS else item for key, item in value.items()}
+    if isinstance(value, dict):
+        return {
+            key: "[REDACTED]" if any(s in key.lower() for s in SENSITIVE_KEYS) else _safe(item)
+            for key, item in value.items()
+        }
+    elif isinstance(value, list):
+        return [_safe(item) for item in value]
+    return value
 
 
 def close_safely(*resources):

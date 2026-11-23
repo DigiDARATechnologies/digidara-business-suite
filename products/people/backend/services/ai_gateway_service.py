@@ -5,6 +5,7 @@ guidance -> knowledge (UnifiedAIService). Adapters only build context and map
 response contracts; no routing logic lives in routes/.
 """
 import logging
+import re
 
 from services import chatbot_live_data
 from services.query_classifier import classify_query
@@ -52,12 +53,47 @@ class AIGatewayService:
                     "response": guidance["response"], "intent": guidance.get("intent"),
                     "source_type": "workflow_guidance"}
 
+        if re.search(r"\b(?:executive|morning|daily)\s+briefing\b", message, re.I):
+            if permissions_check("reports.read"):
+                try:
+                    from services.ai_briefing_service import generate_executive_briefing
+                    briefing = generate_executive_briefing(tenant_id)
+                    att = briefing.get("attendance_summary", {})
+                    resp = (
+                        f"**{briefing.get('headline', 'Daily Executive Briefing')}**\n\n"
+                        f"{briefing.get('ai_narrative', '')}\n\n"
+                        f"• **Present**: {att.get('present', 0)} / {att.get('total_employees', 0)} ({att.get('attendance_rate_pct', 0)}%)\n"
+                        f"• **Pending Approvals**: {briefing.get('leave_summary', {}).get('pending_approvals', 0)} leave requests\n\n"
+                        f"**Recommended Actions:**\n" + "\n".join(f"- {r}" for r in briefing.get('recommendations', []))
+                    )
+                    return {"route": "live_data", "response_mode": "deterministic_live_data",
+                            "response": resp, "intent": "executive_briefing",
+                            "authorized": True, "source_type": "live_data"}
+                except Exception as e:
+                    logger.warning("[AI_GATEWAY] briefing generation fallback: %s", e)
+
         return self._knowledge(message, tenant_id, permissions_check,
                                unified_fn or get_unified_service)
 
     # ── Operational route ────────────────────────────────────────────────
     def _live(self, message, tenant_id, permissions_check, domain, live_data_fn):
         logger.info("[LIVE_DATA] handler=route_live_data domain=%s", domain)
+        if domain == "payroll" and re.search(r"\bexplain\b.*\b(?:salary|payslip)\b|\b(?:salary|payslip)\b.*\bexplain\b", message, re.I):
+            try:
+                from flask import g
+                emp_id = getattr(g, "employee_id", None)
+                if emp_id:
+                    from services.ai_payroll_service import explain_employee_payslip
+                    from datetime import date
+                    curr_month = date.today().strftime("%Y-%m")
+                    res = explain_employee_payslip(tenant_id, emp_id, month=curr_month, user_question=message)
+                    if res.get("success"):
+                        return {"route": "live_data", "response_mode": "deterministic_live_data",
+                                "response": res.get("ai_explanation", "Payslip explained successfully."),
+                                "intent": "payroll_explanation", "authorized": True,
+                                "source_type": "live_data"}
+            except Exception as e:
+                logger.warning("[AI_GATEWAY] payslip explainer fallback: %s", e)
         try:
             result = live_data_fn(message, tenant_id, permissions_check)
         except Exception:

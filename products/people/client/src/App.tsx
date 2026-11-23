@@ -8,6 +8,7 @@ import EmployeeProfiles from "./pages/employees/profiles";
 import EmployeePayments from "./pages/employees/payments";
 import EmployeeAnalytics from "./pages/employees/analytics";
 import EmployeeCredentials from "./pages/employees/credentials";
+import RecruitmentMatch from "./pages/employees/recruitment";
 import ApprovalsMonitor from "./pages/approvals/monitor";
 import ApprovalsWorkflow from "./pages/approvals/workflow";
 import TotalEmployees12 from "./pages/employees/total-12";
@@ -62,7 +63,7 @@ function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[var(--bg-main)]/5">
+    <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)]">
       <Router>
         {/* Public Routes */}
         <Route path="/login" component={Login} />
@@ -84,6 +85,7 @@ function App() {
         <ProtectedRoute path="/employees/payments" component={EmployeePayments} adminOnly={true} />
         <ProtectedRoute path="/employees/analytics" component={EmployeeAnalytics} adminOnly={true} />
         <ProtectedRoute path="/employees/credentials" component={EmployeeCredentials} adminOnly={true} />
+        <ProtectedRoute path="/employees/recruitment" component={RecruitmentMatch} adminOnly={true} />
         <ProtectedRoute path="/approvals/monitor" component={ApprovalsMonitor} adminOnly={true} />
         <ProtectedRoute path="/approvals/workflow" component={ApprovalsWorkflow} adminOnly={true} />
         {/* Payroll is managed from the tenant-backed Employee Payments workflow. */}

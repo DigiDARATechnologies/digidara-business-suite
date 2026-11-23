@@ -12,6 +12,7 @@ import time
 import re
 import requests
 import logging
+from services.ai_privacy_service import sanitize_ai_payload, sanitize_ai_response, safe_log_ai_interaction
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +51,13 @@ def _call_llm(messages: list, temperature: float = 0.2, max_tokens: int = 1500, 
     }
     models = list(dict.fromkeys([GROQ_MODEL, GROQ_FALLBACK_MODEL]))
 
+    privacy_policy = os.environ.get("AI_PRIVACY_POLICY", "STRICT")
+    sanitized_messages = sanitize_ai_payload(messages, privacy_policy=privacy_policy)
+
     for model in models:
         payload = {
             "model": model,
-            "messages": messages,
+            "messages": sanitized_messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
@@ -78,7 +82,9 @@ def _call_llm(messages: list, temperature: float = 0.2, max_tokens: int = 1500, 
                 content = result.get("choices", [{}])[0].get("message", {}).get("content", "")
                 if not isinstance(content, str) or not content.strip():
                     raise RuntimeError("The AI provider returned an empty response")
-                return content.strip()
+                clean_content = sanitize_ai_response(content.strip())
+                safe_log_ai_interaction("groq_chat_completion", sanitized_messages, clean_content)
+                return clean_content
             except Exception:
                 logger.warning('chatbot_provider_failed attempt=%s', attempt + 1)
                 if attempt == 0:

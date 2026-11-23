@@ -1,35 +1,65 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
+import { Shield, ArrowRight } from "lucide-react";
 
 export function PublishedPolicies() {
   const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchWithAuth("/api/policies")
       .then((response) => (response.ok ? response.json() : null))
       .then((value) => setItems(value?.data || []))
-      .catch(() => setItems([]));
+      .catch(() => setItems([]))
+      .finally(() => setLoading(false));
   }, []);
 
+  const latest = items[0];
+
   return (
-    <Card>
-      <CardHeader><CardTitle>Company Policies</CardTitle></CardHeader>
-      <CardContent>
-        {items.length ? (
-          <ul className="space-y-4">
-            {items.slice(0, 3).map((item) => (
-              <li key={item.id}>
-                <Link href="/policies" className="-m-2 block rounded-lg p-2 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-                  <p className="font-semibold">{item.title}</p>
-                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">{item.content}</p>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="text-sm text-muted-foreground">No published policies.</p>}
-      </CardContent>
-    </Card>
+    <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden flex flex-col justify-between hover:border-slate-300 transition-all p-4 sm:p-5 h-[180px]">
+      <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+        <div className="flex items-center gap-2">
+          <div className="h-7 w-7 rounded-lg bg-purple-50 text-purple-600 border border-purple-100 flex items-center justify-center shrink-0">
+            <Shield className="h-3.5 w-3.5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 leading-tight">Company Policies</h3>
+          </div>
+        </div>
+        <span className="text-[10px] font-semibold text-purple-700 bg-purple-50 border border-purple-200/80 px-2 py-0.5 rounded-full">
+          {items.length} Published
+        </span>
+      </div>
+
+      <div className="py-1 flex-1 flex flex-col justify-center">
+        {loading ? (
+          <div className="text-xs text-slate-400 text-center">Loading policies...</div>
+        ) : latest ? (
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-purple-600 shrink-0" />
+              <h4 className="text-xs font-semibold text-slate-900 truncate">{latest.title}</h4>
+            </div>
+            <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed pl-3">
+              {latest.content}
+            </p>
+          </div>
+        ) : (
+          <div className="text-center py-1">
+            <Shield className="w-5 h-5 text-slate-300 mx-auto mb-1" />
+            <p className="text-xs text-slate-400 font-medium">No published policies.</p>
+          </div>
+        )}
+      </div>
+
+      <div className="pt-2 border-t border-slate-100 flex justify-end">
+        <Link href="/policies" className="inline-flex items-center gap-1 text-xs font-semibold text-purple-600 hover:text-purple-700 hover:underline">
+          Browse All Policies
+          <ArrowRight className="h-3 w-3" />
+        </Link>
+      </div>
+    </div>
   );
 }

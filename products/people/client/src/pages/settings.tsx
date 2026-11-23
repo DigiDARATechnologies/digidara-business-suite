@@ -25,9 +25,9 @@ import { useRef } from "react";
 import { useLocation } from "wouter";
 
 const SectionHeader = ({ title, icon: Icon }: { title: string, icon: any }) => (
-    <CardHeader className="min-w-0 bg-slate-50/50 border-b border-[#E5E7EB] p-5 sm:p-6 lg:p-8 rounded-t-3xl">
-        <CardTitle className="min-w-0 text-base sm:text-lg lg:text-xl font-black text-[#1F2937] flex items-center gap-3 sm:gap-4 uppercase tracking-wider">
-            <span className="shrink-0 p-2.5 sm:p-3 bg-[#2563EB]/10 rounded-xl border border-[#2563EB]/20"><Icon className="h-5 w-5 sm:h-6 sm:w-6 text-[#2563EB]" /></span>
+    <CardHeader className="min-w-0 bg-slate-50/60 border-b border-slate-200/80 p-4 sm:p-5 rounded-t-xl">
+        <CardTitle className="min-w-0 text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2.5">
+            <span className="shrink-0 p-1.5 bg-blue-50 text-blue-600 rounded-lg border border-blue-100"><Icon className="h-4 w-4" /></span>
             <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
         </CardTitle>
     </CardHeader>
@@ -35,7 +35,7 @@ const SectionHeader = ({ title, icon: Icon }: { title: string, icon: any }) => (
 
 const Field = ({ label, children }: { label: string, children: React.ReactNode }) => (
     <div className="min-w-0 w-full space-y-1.5">
-        <Label className="text-[10px] font-black text-[#6B7280] uppercase tracking-widest">{label}</Label>
+        <Label className="text-xs font-semibold text-slate-700">{label}</Label>
         {children}
     </div>
 );
@@ -77,8 +77,8 @@ export default function Settings() {
     const [, setLocation] = useLocation();
     
     // Memoize role check
-    const role = user?.role?.toLowerCase();
-    const isAdmin = role === "administrator" || role === "admin";
+    const role = String(user?.role_key || user?.role || "").toLowerCase();
+    const isAdmin = role === "administrator" || role === "admin" || role === "company_admin" || role === "platform_super_admin" || role.includes("admin");
     
     // Role-specific navigation items
     const NAV_ITEMS = isAdmin ? [
@@ -322,32 +322,31 @@ export default function Settings() {
 
     return (
         <Layout>
-            <div className="settings-page w-full min-w-0 max-w-7xl mx-auto space-y-6 pb-20">
+            <div className="w-full min-w-0 max-w-7xl mx-auto space-y-6 pb-20">
                 {/* Header Banner */}
-                <div className="min-w-0 bg-white p-5 sm:p-7 lg:p-10 rounded-3xl border border-[#E5E7EB] shadow-sm relative overflow-hidden flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-5 sm:gap-6">
-                    <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-[#2563EB]/5 rounded-full blur-[120px] pointer-events-none" />
+                <div className="min-w-0 bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs relative overflow-hidden flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4">
                     <div className="relative min-w-0">
-                        <h1 className="min-w-0 text-2xl sm:text-3xl font-black text-[#1F2937] tracking-tight flex items-center gap-3 sm:gap-4 uppercase">
-                            <SettingsIcon className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 text-[#2563EB]" />
-                            <span className="min-w-0 [overflow-wrap:anywhere]">{isAdmin ? "Organization Settings" : "My Preferences"}</span>
+                        <h1 className="min-w-0 text-2xl font-bold font-display text-slate-900 tracking-tight flex items-center gap-2.5">
+                            <SettingsIcon className="h-6 w-6 shrink-0 text-blue-600" />
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{isAdmin ? "Organization Settings" : "Account Preferences"}</span>
                         </h1>
-                        <p className="text-[#6B7280] text-[10px] sm:text-xs font-bold uppercase tracking-widest opacity-70 mt-1 [overflow-wrap:anywhere]">
-                            {isAdmin ? "Current organization configuration and company profile" : "Personal identifiers and account preferences"}
+                        <p className="text-slate-500 text-xs font-medium mt-1 [overflow-wrap:anywhere]">
+                            {isAdmin ? "Current organization configuration and company profile" : "Manage your profile details and notifications"}
                         </p>
                     </div>
-                    <div className="relative flex w-full sm:w-auto flex-wrap gap-3">
-                        <Button onClick={handleSave} disabled={isSaving} className="settings-apply-button min-w-0 flex-1 sm:flex-none whitespace-nowrap rounded-2xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] h-12 px-5 sm:px-8 font-black text-xs uppercase tracking-widest shadow-lg transition-transform hover:scale-105">
-                            {isSaving ? "Saving..." : "Apply Changes"}
+                    <div className="relative flex w-full sm:w-auto items-center gap-2">
+                        <Button onClick={handleSave} disabled={isSaving} className="min-w-0 flex-1 sm:flex-none h-9 px-4 rounded-lg bg-blue-600 text-white hover:bg-blue-700 text-xs font-medium shadow-xs">
+                            {isSaving ? "Saving..." : "Save Changes"}
                         </Button>
-                        <Button variant="outline" className="settings-menu-button xl:hidden shrink-0 h-12 w-12 rounded-2xl border-[#E5E7EB]" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
-                            <Menu className="h-6 w-6" />
+                        <Button variant="outline" size="sm" className="xl:hidden shrink-0 h-9 w-9 rounded-lg border-slate-200" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
+                            <Menu className="h-4 w-4" />
                         </Button>
                     </div>
                 </div>
 
                 {mobileMenuOpen && (
-                    <Card className="xl:hidden min-w-0 rounded-2xl border-[#E5E7EB] p-2 shadow-sm bg-white">
-                        <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-2">
+                    <Card className="xl:hidden min-w-0 rounded-xl border-slate-200/90 p-2 shadow-xs bg-white">
+                        <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-1.5">
                             {NAV_ITEMS.map((item) => {
                                 const Icon = item.icon;
                                 const isActive = activeSection === item.id;
@@ -356,8 +355,8 @@ export default function Settings() {
                                         key={item.id}
                                         onClick={() => scrollToSection(item.id)}
                                         className={cn(
-                                            "settings-mobile-nav-button min-w-0 flex items-center gap-3 w-full px-4 py-3 rounded-xl text-left text-[10px] font-black uppercase tracking-widest transition-all",
-                                            isActive ? "text-[#2563EB] bg-[#2563EB]/5 border border-[#2563EB]/10" : "text-[#6B7280] bg-slate-50/60"
+                                            "min-w-0 flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-left text-xs font-medium transition-colors",
+                                            isActive ? "text-blue-600 bg-blue-50 font-semibold" : "text-slate-600 hover:bg-slate-50"
                                         )}
                                     >
                                         <Icon className="h-4 w-4 shrink-0" />
@@ -369,10 +368,10 @@ export default function Settings() {
                     </Card>
                 )}
 
-                <div className="flex min-w-0 flex-col xl:flex-row gap-6 xl:gap-8 items-start">
+                <div className="flex min-w-0 flex-col xl:flex-row gap-6 items-start">
                     {/* Navigation Sidebar */}
-                    <div className="hidden xl:block w-64 2xl:w-72 shrink-0 sticky top-[100px]">
-                        <Card className="rounded-3xl border-[#E5E7EB] p-3 shadow-sm bg-white/60 backdrop-blur-md">
+                    <div className="hidden xl:block w-60 shrink-0 sticky top-[88px]">
+                        <Card className="rounded-xl border-slate-200/90 p-1.5 shadow-xs bg-white">
                             {NAV_ITEMS.map((item) => {
                                 const Icon = item.icon;
                                 const isActive = activeSection === item.id;
@@ -381,11 +380,11 @@ export default function Settings() {
                                         key={item.id}
                                         onClick={() => scrollToSection(item.id)}
                                         className={cn(
-                                            "settings-nav-button min-w-0 flex items-center gap-4 w-full px-5 py-4 rounded-2xl text-left text-[10px] font-black uppercase tracking-widest transition-all group",
-                                            isActive ? "text-[#2563EB] bg-[#2563EB]/5 border border-[#2563EB]/10 shadow-sm" : "text-[#6B7280] hover:text-[#1F2937] hover:bg-white"
+                                            "min-w-0 flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-left text-xs font-medium transition-colors",
+                                            isActive ? "text-blue-600 bg-blue-50/80 font-semibold shadow-2xs" : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
                                         )}
                                     >
-                                        <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-[#2563EB]" : "group-hover:text-[#1F2937]")} />
+                                        <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-blue-600" : "text-slate-400")} />
                                         <span className="min-w-0 [overflow-wrap:anywhere]">{item.label}</span>
                                     </button>
                                 );

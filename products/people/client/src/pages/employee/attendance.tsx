@@ -239,27 +239,25 @@ export default function EmployeeAttendance() {
 
     return (
         <Layout>
-            <div className="max-w-7xl mx-auto space-y-6 pb-16 animate-in fade-in duration-500">
-                
+            <div className="max-w-7xl mx-auto space-y-6 pb-16">
                 {/* Header */}
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-8 rounded-[2rem] border border-[#E5E7EB] shadow-sm relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-[#2563EB]/5 rounded-full blur-[100px] -z-10 opacity-50"></div>
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs gap-4">
                     <div>
-                        <h1 className="text-4xl font-black font-display text-[#1F2937] tracking-tight uppercase">Dashboard</h1>
-                        <p className="text-[#6B7280] mt-2 text-sm font-bold uppercase tracking-[0.2em] opacity-80">Manage your daily presence and work hours.</p>
+                        <h1 className="text-2xl font-bold font-display text-slate-900 tracking-tight">Attendance & Clock In</h1>
+                        <p className="text-slate-500 mt-1 text-xs font-medium">Log your daily presence, track office geofence sessions, and review history.</p>
                     </div>
                 </div>
 
                 {todayHoliday && (
-                    <Card className="rounded-[2rem] border-blue-200 bg-blue-50 p-6">
-                        <div className="flex items-start gap-4">
-                            <div className="rounded-2xl bg-white p-3 text-blue-600 shadow-sm">
-                                <CalendarDays className="h-6 w-6" />
+                    <Card className="rounded-xl border-blue-200 bg-blue-50/70 p-4 sm:p-5 shadow-xs">
+                        <div className="flex items-start gap-3.5">
+                            <div className="rounded-lg bg-blue-100 p-2 text-blue-700 shrink-0">
+                                <CalendarDays className="h-5 w-5" />
                             </div>
                             <div>
-                                <p className="text-[10px] font-black uppercase tracking-widest text-blue-700">Company Holiday Today</p>
-                                <h2 className="mt-1 text-2xl font-black text-blue-950">{todayHoliday.name}</h2>
-                                <p className="mt-1 text-sm font-medium text-blue-700">
+                                <p className="text-xs font-bold uppercase tracking-wider text-blue-700">Company Holiday Today</p>
+                                <h2 className="mt-0.5 text-lg font-bold text-blue-950">{todayHoliday.name}</h2>
+                                <p className="mt-0.5 text-xs text-blue-700">
                                     Check-in is not required. Today is not counted as a working or absent day.
                                 </p>
                             </div>
@@ -268,99 +266,95 @@ export default function EmployeeAttendance() {
                 )}
 
                 {/* KPI ROW */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                    <Card className="bg-emerald-50 border-emerald-200 rounded-3xl p-8">
-                        <div className="flex justify-between items-start mb-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs p-4 sm:p-5">
+                        <div className="flex justify-between items-start">
                             <div>
-                                <p className="text-emerald-700/70 text-[10px] font-black uppercase tracking-widest mb-1">Present</p>
-                                <p className="text-4xl font-black text-emerald-950 font-display">{stats.present}</p>
+                                <p className="text-xs font-medium text-slate-500">Days Present</p>
+                                <p className="text-2xl sm:text-3xl font-bold text-slate-900 font-display tabular-nums mt-1">{stats.present}</p>
                             </div>
-                            <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+                            <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center">
+                                <CheckCircle2 className="h-4.5 w-4.5" />
+                            </div>
                         </div>
                     </Card>
-                    <Card className="bg-rose-50 border-rose-200 rounded-3xl p-8">
-                        <div className="flex justify-between items-start mb-4">
+                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs p-4 sm:p-5">
+                        <div className="flex justify-between items-start">
                             <div>
-                                <p className="text-rose-700/70 text-[10px] font-black uppercase tracking-widest mb-1">Absent</p>
-                                <p className="text-4xl font-black text-rose-950 font-display">{stats.absent}</p>
+                                <p className="text-xs font-medium text-slate-500">Days Absent</p>
+                                <p className="text-2xl sm:text-3xl font-bold text-slate-900 font-display tabular-nums mt-1">{stats.absent}</p>
                             </div>
-                            <AlertTriangle className="h-6 w-6 text-rose-600" />
+                            <div className="h-9 w-9 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center">
+                                <AlertTriangle className="h-4.5 w-4.5" />
+                            </div>
                         </div>
                     </Card>
-                    <Card className="bg-amber-50 border-amber-200 rounded-3xl p-8">
-                        <div className="flex justify-between items-start mb-4">
+                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs p-4 sm:p-5">
+                        <div className="flex justify-between items-start">
                             <div>
-                                <p className="text-amber-700/70 text-[10px] font-black uppercase tracking-widest mb-1">Late</p>
-                                <p className="text-4xl font-black text-amber-950 font-display">{stats.late}</p>
+                                <p className="text-xs font-medium text-slate-500">Late Check-ins</p>
+                                <p className="text-2xl sm:text-3xl font-bold text-amber-600 font-display tabular-nums mt-1">{stats.late}</p>
                             </div>
-                            <Clock className="h-6 w-6 text-amber-600" />
+                            <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center">
+                                <Clock className="h-4.5 w-4.5" />
+                            </div>
                         </div>
                     </Card>
-                    <Card className="bg-indigo-50 border-indigo-200 rounded-3xl p-8">
-                        <div className="flex justify-between items-start mb-4">
+                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs p-4 sm:p-5">
+                        <div className="flex justify-between items-start">
                             <div>
-                                <p className="text-indigo-700/70 text-[10px] font-black uppercase tracking-widest mb-1">Avg Hours</p>
-                                <p className="text-4xl font-black text-indigo-950 font-display">{stats.avg}h</p>
+                                <p className="text-xs font-medium text-slate-500">Average Hours</p>
+                                <p className="text-2xl sm:text-3xl font-bold text-slate-900 font-display tabular-nums mt-1">{stats.avg}h</p>
                             </div>
-                            <Clock className="h-6 w-6 text-indigo-600" />
+                            <div className="h-9 w-9 rounded-lg bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center">
+                                <Clock className="h-4.5 w-4.5" />
+                            </div>
                         </div>
                     </Card>
                 </div>
 
-                {/* Current attendance status */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <Card className="bg-white border-[#E5E7EB] rounded-[2rem] p-8">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-[#6B7280] mb-2">Today's Date</p>
-                        <p className="text-3xl font-black text-[#1F2937] uppercase">{format(new Date(), "EEEE")}</p>
-                        <p className="text-lg font-bold text-[#2563EB]">{format(new Date(), "dd MMMM yyyy")}</p>
-                    </Card>
-                    <Card className="bg-white border-[#E5E7EB] rounded-[2rem] p-8">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-[#6B7280] mb-2">System Status</p>
-                        <div className="flex items-center gap-3">
-                            <div className={cn("w-3 h-3 rounded-full animate-pulse", isCheckedIn ? "bg-emerald-500" : "bg-red-500")}></div>
-                            <p className="text-xl font-black text-[#1F2937] uppercase">
-                                {isCheckedIn ? "Checked In" : "No Active Session"}
-                            </p>
-                        </div>
-                        <p className="text-[10px] text-[#6B7280] mt-2 font-medium italic">Office attendance uses your organization’s configured GPS geofence.</p>
-                    </Card>
-                </div>
-
-                <Card className="overflow-hidden rounded-[2rem] border border-blue-200 bg-gradient-to-br from-blue-50 to-white shadow-sm">
-                    <CardContent className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-                        <div className="flex min-w-0 items-start gap-4">
-                            <span className="shrink-0 rounded-2xl bg-blue-600 p-3 text-white shadow-lg shadow-blue-200">
-                                <MapPin className="h-6 w-6" />
+                {/* Geofence Check-in Session Banner */}
+                <Card className="overflow-hidden rounded-xl border border-blue-200 bg-blue-50/40 shadow-xs">
+                    <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex min-w-0 items-start gap-3.5">
+                            <span className="shrink-0 rounded-lg bg-blue-600 p-2.5 text-white shadow-2xs">
+                                <MapPin className="h-5 w-5" />
                             </span>
                             <div className="min-w-0">
-                                <p className="text-xs font-black uppercase tracking-[0.18em] text-blue-700">Office geofence</p>
-                                <h2 className="mt-1 text-xl font-black text-[#1F2937]">
-                                    {isWfhSession ? "Your WFH session is active" : isCheckedIn ? "Your office session is active" : "Check in from your office"}
+                                <div className="flex items-center gap-2">
+                                    <p className="text-xs font-bold uppercase tracking-wider text-blue-700">Office Geofence</p>
+                                    <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold", isCheckedIn ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600")}>
+                                        <span className={cn("w-1.5 h-1.5 rounded-full", isCheckedIn ? "bg-emerald-600 animate-pulse" : "bg-slate-400")} />
+                                        {isCheckedIn ? "Active Session" : "Ready to Clock In"}
+                                    </span>
+                                </div>
+                                <h2 className="mt-1 text-base font-bold text-slate-900">
+                                    {isWfhSession ? "Remote WFH Session Active" : isCheckedIn ? "Office Attendance Active" : "Check in from authorized office location"}
                                 </h2>
-                                <p className="mt-1 text-sm font-medium text-[#6B7280]">
+                                <p className="mt-0.5 text-xs text-slate-500">
                                     {isWfhSession
-                                        ? `Working time: ${elapsedTime}. You can end this remote session without office location validation.`
+                                        ? `Working time: ${elapsedTime}. End your remote session when your workday finishes.`
                                         : isCheckedIn
-                                        ? `Working time: ${elapsedTime}. Check out while you are within the configured office radius.`
-                                        : "Allow location access. Your position will be securely validated against this organization’s office."}
+                                        ? `Working time: ${elapsedTime}. Remember to check out while within office geofence.`
+                                        : "Your GPS coordinates will be verified against your organization’s configured GPS geofence."}
                                 </p>
-                                {gpsError && <p className="mt-2 text-sm font-bold text-rose-600">{gpsError}</p>}
+                                {gpsError && <p className="mt-1.5 text-xs font-medium text-rose-600">{gpsError}</p>}
                             </div>
                         </div>
                         <Button
                             onClick={handleCheckInToggle}
                             disabled={isCheckingIn || isCheckingOut || isLoadingStatus || Boolean(todayHoliday && !isCheckedIn)}
                             className={cn(
-                                "min-h-12 shrink-0 rounded-xl px-6 font-black text-white",
+                                "h-9 shrink-0 rounded-lg px-4 text-xs font-medium text-white shadow-xs",
                                 isCheckedIn ? "bg-rose-600 hover:bg-rose-700" : "bg-blue-600 hover:bg-blue-700"
                             )}
                         >
                             {isCheckingIn || isCheckingOut || isLoadingStatus ? (
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                             ) : isCheckedIn ? (
-                                <LogOut className="mr-2 h-4 w-4" />
+                                <LogOut className="mr-1.5 h-3.5 w-3.5" />
                             ) : (
-                                <LogIn className="mr-2 h-4 w-4" />
+                                <LogIn className="mr-1.5 h-3.5 w-3.5" />
                             )}
                             {todayHoliday && !isCheckedIn
                                 ? "Company Holiday"
@@ -374,19 +368,16 @@ export default function EmployeeAttendance() {
                 </Card>
 
                 {upcomingHolidays.length > 0 && (
-                    <Card className="rounded-[2rem] border-[#E5E7EB] bg-white p-6">
-                        <div className="mb-4 flex items-center gap-3">
-                            <CalendarDays className="h-5 w-5 text-[#2563EB]" />
-                            <div>
-                                <h3 className="font-black text-[#1F2937]">Upcoming Company Holidays</h3>
-                                <p className="text-xs font-medium text-[#6B7280]">These dates are automatically excluded from working days.</p>
-                            </div>
+                    <Card className="rounded-xl border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs">
+                        <div className="mb-3 flex items-center gap-2">
+                            <CalendarDays className="h-4 w-4 text-blue-600" />
+                            <h3 className="text-sm font-bold text-slate-900">Upcoming Holidays</h3>
                         </div>
-                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
                             {upcomingHolidays.map((holiday: any) => (
-                                <div key={holiday.date} className="rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
-                                    <p className="font-black text-[#1F2937]">{holiday.name}</p>
-                                    <p className="mt-1 text-xs font-bold text-[#2563EB]">
+                                <div key={holiday.date} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+                                    <p className="text-xs font-semibold text-slate-900">{holiday.name}</p>
+                                    <p className="mt-0.5 text-[11px] text-blue-600 font-medium">
                                         {format(new Date(`${holiday.date}T00:00:00`), "dd MMM yyyy")} · {holiday.day}
                                     </p>
                                 </div>
@@ -395,56 +386,63 @@ export default function EmployeeAttendance() {
                     </Card>
                 )}
 
-
-
                 {/* History Table */}
-                <Card className="bg-white border-[#E5E7EB] rounded-[2rem] overflow-hidden">
-                    <div className="p-8 border-b border-[#E5E7EB] flex justify-between items-center">
-                        <h3 className="font-black text-[#1F2937] text-xl uppercase tracking-wider flex items-center gap-3">
-                            <FileText className="h-5 w-5 text-[#2563EB]" />
-                            Your History
+                <Card className="bg-white border-slate-200/90 rounded-xl overflow-hidden shadow-xs">
+                    <div className="p-4 sm:p-5 border-b border-slate-200/80 flex justify-between items-center">
+                        <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                            <FileText className="h-4 w-4 text-blue-600" />
+                            My Attendance History
                         </h3>
                         <Button 
                             variant="outline" 
-                            className="rounded-xl font-black text-[10px] tracking-widest uppercase bg-white"
+                            size="sm"
+                            className="h-8 rounded-lg text-xs font-medium border-slate-200 text-slate-700 hover:bg-slate-50"
                             onClick={handleExportCSV}
                         >
-                            <Download className="h-4 w-4 mr-2" /> Export
+                            <Download className="h-3.5 w-3.5 mr-1.5" /> Export
                         </Button>
                     </div>
                     <div className="overflow-x-auto w-full">
-                        <table className="w-full text-left">
-                            <thead className="bg-gray-50/50">
-                                <tr className="border-b border-[#E5E7EB]">
-                                    <th className="py-5 px-10 text-[10px] font-black uppercase tracking-widest text-[#6B7280]">Date</th>
-                                    <th className="py-5 px-10 text-[10px] font-black uppercase tracking-widest text-[#6B7280]">In</th>
-                                    <th className="py-5 px-10 text-[10px] font-black uppercase tracking-widest text-[#6B7280]">Out</th>
-                                    <th className="py-5 px-10 text-[10px] font-black uppercase tracking-widest text-[#6B7280]">Hours</th>
-                                    <th className="py-5 px-10 text-[10px] font-black uppercase tracking-widest text-[#6B7280]">Status</th>
+                        <table className="w-full text-left text-sm">
+                            <thead className="bg-slate-50/80 border-b border-slate-200">
+                                <tr>
+                                    <th className="py-2.5 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Date</th>
+                                    <th className="py-2.5 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Check In</th>
+                                    <th className="py-2.5 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Check Out</th>
+                                    <th className="py-2.5 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Duration</th>
+                                    <th className="py-2.5 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Status</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-[#E5E7EB]">
+                            <tbody className="divide-y divide-slate-100">
                                 {attendanceRecords.length > 0 ? attendanceRecords.map((log, i) => {
                                     const isToday = format(new Date(log.date), 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd');
                                     const isActive = isToday && log.check_in_time && !log.check_out_time;
                                     const displayHours = isActive ? getLiveDuration(log.check_in_time) : formatDecimalToDuration(log.total_hours);
 
                                     return (
-                                        <tr key={i} className="hover:bg-gray-50/30 transition-colors">
-                                            <td className="py-6 px-10 font-bold text-[#1F2937]">{format(new Date(log.date), "dd MMM yyyy")}</td>
-                                            <td className="py-6 px-10">
-                                                <div className="flex items-center gap-2">
-                                                    <div className={cn("w-1.5 h-1.5 rounded-full", log.check_in_time ? "bg-emerald-500" : "bg-red-500")}></div>
-                                                    <span className="font-bold text-[#6B7280]">{formatTime(log.check_in_time)}</span>
+                                        <tr key={i} className="hover:bg-slate-50/60 transition-colors">
+                                            <td className="py-3 px-4 font-medium text-slate-900 text-xs">{format(new Date(log.date), "dd MMM yyyy")}</td>
+                                            <td className="py-3 px-4 text-xs">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className={cn("w-1.5 h-1.5 rounded-full", log.check_in_time ? "bg-emerald-500" : "bg-slate-300")}></span>
+                                                    <span className="text-slate-600 font-medium">{formatTime(log.check_in_time)}</span>
                                                 </div>
                                             </td>
-                                            <td className="py-6 px-10 font-bold text-[#6B7280]">{formatTime(log.check_out_time)}</td>
-                                            <td className="py-6 px-10"><span className={cn("font-black px-3 py-1 rounded-full text-xs border", isActive ? "text-emerald-600 bg-emerald-50 border-emerald-100 animate-pulse" : "text-[#2563EB] bg-blue-50 border-blue-100")}>{displayHours}</span></td>
-                                            <td className="py-6 px-10"><span className="text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-xl border border-[#E5E7EB] bg-gray-50">{log.status || 'Present'}</span></td>
+                                            <td className="py-3 px-4 text-xs text-slate-600 font-medium">{formatTime(log.check_out_time)}</td>
+                                            <td className="py-3 px-4 text-xs font-semibold text-slate-900">
+                                                <span className={cn("px-2 py-0.5 rounded-md text-[11px]", isActive ? "text-emerald-700 bg-emerald-50" : "text-slate-700 bg-slate-100")}>
+                                                    {displayHours}
+                                                </span>
+                                            </td>
+                                            <td className="py-3 px-4">
+                                                <span className="text-[11px] font-medium capitalize px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-700">
+                                                    {log.status || 'Present'}
+                                                </span>
+                                            </td>
                                         </tr>
                                     );
                                 }) : (
-                                    <tr><td colSpan={5} className="py-20 text-center text-[#6B7280] font-black uppercase tracking-[0.3em] opacity-40">No records found</td></tr>
+                                    <tr><td colSpan={5} className="py-12 text-center text-slate-400 text-xs font-medium">No attendance records found</td></tr>
                                 )}
                             </tbody>
                         </table>

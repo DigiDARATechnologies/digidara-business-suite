@@ -373,67 +373,78 @@ export default function EmployeePayments() {
 
     return (
         <Layout>
-            <div className="employee-payments-page min-w-0">
-            <div className="mb-6">
-                <h1 className="text-3xl font-display font-bold text-[#1F2937]">Payroll Management</h1>
-                <p className="text-[#6B7280] mt-1 text-sm tracking-wide">Manually set salaries and confirm payments for each employee.</p>
+            <div className="employee-payments-page min-w-0 space-y-5 pb-16">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold font-display text-slate-900 tracking-tight">Payroll Management</h1>
+                    <p className="text-slate-500 mt-0.5 text-xs">Configure compensation structures, verify payouts, and manage monthly salary runs.</p>
+                </div>
             </div>
 
             {/* KPI CARDS */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                <Card onClick={() => setStatusFilter("All")} className="border border-[#00bcd4]/30 bg-white cursor-pointer hover:shadow-md transition-all rounded-2xl">
-                    <CardContent className="p-5">
-                        <p className="text-xs font-semibold text-[#6B7280] uppercase tracking-wider mb-2 flex items-center gap-2">
-                            <IndianRupee className="w-4 h-4 text-[#00bcd4]" /> Total Payroll
-                        </p>
-                        <h3 className="text-3xl font-bold text-[#1F2937]">{fmt(summary.total_payroll)}</h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Card onClick={() => setStatusFilter("All")} className="border border-slate-200/90 bg-white cursor-pointer hover:border-slate-300 hover:shadow-sm transition-all rounded-xl shadow-xs">
+                    <CardContent className="p-5 flex items-center gap-4">
+                        <div className="h-10 w-10 rounded-lg bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+                            <IndianRupee className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <p className="text-xs font-medium text-slate-500">Total Payroll</p>
+                            <h3 className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{fmt(summary.total_payroll)}</h3>
+                        </div>
                     </CardContent>
                 </Card>
-                <Card onClick={() => setStatusFilter("Paid")} className="border border-green-400/30 bg-white cursor-pointer hover:shadow-md transition-all rounded-2xl">
-                    <CardContent className="p-5">
-                        <p className="text-xs font-semibold text-[#6B7280] uppercase tracking-wider mb-2 flex items-center gap-2">
-                            <CheckCircle className="w-4 h-4 text-green-500" /> Paid
-                        </p>
-                        <h3 className="text-3xl font-bold text-[#1F2937]">{summary.paid_count}</h3>
+                <Card onClick={() => setStatusFilter("Paid")} className="border border-slate-200/90 bg-white cursor-pointer hover:border-emerald-300 hover:shadow-sm transition-all rounded-xl shadow-xs">
+                    <CardContent className="p-5 flex items-center gap-4">
+                        <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
+                            <CheckCircle className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <p className="text-xs font-medium text-slate-500">Disbursed (Paid)</p>
+                            <h3 className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{summary.paid_count}</h3>
+                        </div>
                     </CardContent>
                 </Card>
-                <Card onClick={() => setStatusFilter("Pending")} className="border border-orange-400/30 bg-white cursor-pointer hover:shadow-md transition-all rounded-2xl">
-                    <CardContent className="p-5">
-                        <p className="text-xs font-semibold text-[#6B7280] uppercase tracking-wider mb-2 flex items-center gap-2">
-                            <RefreshCcw className="w-4 h-4 text-orange-500" /> Pending
-                        </p>
-                        <h3 className="text-3xl font-bold text-[#1F2937]">{summary.pending_count}</h3>
+                <Card onClick={() => setStatusFilter("Pending")} className="border border-slate-200/90 bg-white cursor-pointer hover:border-amber-300 hover:shadow-sm transition-all rounded-xl shadow-xs">
+                    <CardContent className="p-5 flex items-center gap-4">
+                        <div className="h-10 w-10 rounded-lg bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center shrink-0">
+                            <RefreshCcw className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <p className="text-xs font-medium text-slate-500">Pending Approval</p>
+                            <h3 className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{summary.pending_count}</h3>
+                        </div>
                     </CardContent>
                 </Card>
             </div>
 
             {/* CONTROL BAR */}
-            <Card className="bg-white border-[#E5E7EB] shadow-sm mb-6 rounded-2xl">
-                <CardContent className="p-5">
-                    <div className="flex flex-col items-stretch gap-3 lg:flex-row lg:flex-nowrap lg:items-center">
-                        <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="bg-white border-[#E5E7EB] w-full lg:w-44 lg:shrink-0" />
-                        <Button onClick={handleGenerate} className="bg-[#2563EB] text-white hover:bg-[#1D4ED8] font-bold w-full whitespace-nowrap lg:w-auto">
-                            <RefreshCcw className="w-4 h-4 mr-2" /> Generate Records
+            <Card className="bg-white border-slate-200/90 shadow-xs rounded-xl">
+                <CardContent className="p-4 sm:p-5">
+                    <div className="flex flex-col items-stretch gap-2.5 lg:flex-row lg:flex-nowrap lg:items-center">
+                        <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-9 text-xs bg-white border-slate-200 rounded-lg w-full lg:w-44 lg:shrink-0" />
+                        <Button onClick={handleGenerate} className="h-9 text-xs bg-blue-600 text-white hover:bg-blue-700 font-medium rounded-lg shadow-xs w-full whitespace-nowrap lg:w-auto">
+                            <RefreshCcw className="w-3.5 h-3.5 mr-1.5" /> Generate Records
                         </Button>
-                        <Button onClick={handleProcessAll} className="bg-[#2563EB] text-white hover:bg-[#1D4ED8] font-bold w-full whitespace-nowrap lg:w-auto">
-                            <CheckCircle className="w-4 h-4 mr-2" /> Pay All Pending
+                        <Button onClick={handleProcessAll} className="h-9 text-xs bg-emerald-600 text-white hover:bg-emerald-700 font-medium rounded-lg shadow-xs w-full whitespace-nowrap lg:w-auto">
+                            <CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Pay All Pending
                         </Button>
-                        <Button onClick={handleDownloadReport} variant="ghost" className="text-[#6B7280] hover:bg-[#F8F6F1] w-full whitespace-nowrap lg:w-auto">
-                            <FileDown className="w-4 h-4 mr-2" /> Download CSV
+                        <Button onClick={handleDownloadReport} variant="outline" className="h-9 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg w-full whitespace-nowrap lg:w-auto">
+                            <FileDown className="w-3.5 h-3.5 mr-1.5" /> Export CSV
                         </Button>
                     </div>
                 </CardContent>
             </Card>
 
             {/* SALARY TABLE */}
-            <Card className="salary-records-card bg-white border-[#E5E7EB] shadow-sm rounded-2xl mb-28 overflow-hidden">
-                <CardHeader className="pb-4 border-b border-[#E5E7EB]">
+            <Card className="salary-records-card bg-white border-slate-200/90 shadow-xs rounded-xl mb-24 overflow-hidden">
+                <CardHeader className="p-4 sm:p-5 border-b border-slate-200/80">
                     <div className="flex justify-between items-center flex-wrap gap-3">
-                        <CardTitle className="text-lg font-bold text-[#1F2937]">Salary Records</CardTitle>
-                        <div className="flex w-full flex-wrap gap-3 sm:w-auto">
+                        <CardTitle className="text-base font-bold text-slate-900">Salary Records</CardTitle>
+                        <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
                             <div className="salary-records-search-field relative w-full sm:w-56">
                                 <Search
-                                    className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]"
+                                    className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
                                     aria-hidden="true"
                                 />
                                 <Input
@@ -442,11 +453,11 @@ export default function EmployeePayments() {
                                     placeholder="Search employee..."
                                     value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
-                                    className="w-full bg-white border-[#E5E7EB] pl-10"
+                                    className="h-9 text-xs w-full bg-white border-slate-200 rounded-lg pl-9"
                                 />
                             </div>
                             <Select value={statusFilter} onValueChange={setStatusFilter}>
-                                <SelectTrigger className="bg-white border-[#E5E7EB] w-36">
+                                <SelectTrigger className="h-9 text-xs bg-white border-slate-200 rounded-lg w-32">
                                     <SelectValue placeholder="All Status" />
                                 </SelectTrigger>
                                 <SelectContent className="bg-white text-[#1F2937] border-[#E5E7EB] shadow-lg opacity-100">

@@ -4,19 +4,24 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  // Whitespace-nowrap: Badges should never wrap.
-  "whitespace-nowrap inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2" +
-  " hover-elevate ",
+  "whitespace-nowrap inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-tight transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20",
   {
     variants: {
       variant: {
         default:
           "border-transparent bg-primary text-primary-foreground shadow-xs",
-        secondary: "border-transparent bg-secondary text-secondary-foreground",
+        secondary:
+          "border-transparent bg-surface-secondary text-text-primary",
         destructive:
-          "border-transparent bg-destructive text-destructive-foreground shadow-xs",
-
-        outline: " border [border-color:var(--badge-outline)] shadow-xs",
+          "border-status-danger/20 bg-status-danger-subtle text-status-danger",
+        outline:
+          "border-border text-text-secondary bg-surface-card",
+        success:
+          "border-status-success/20 bg-status-success-subtle text-status-success-fg",
+        warning:
+          "border-status-warning/20 bg-status-warning-subtle text-status-warning-fg",
+        info:
+          "border-status-info/20 bg-status-info-subtle text-status-info-fg",
       },
     },
     defaultVariants: {

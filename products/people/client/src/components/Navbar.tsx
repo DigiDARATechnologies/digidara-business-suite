@@ -1,16 +1,17 @@
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
-import { Phone } from "lucide-react";
+import { BizBrand } from "./BizBrand";
+import { Shield, ArrowRight, UserRound, Phone } from "lucide-react";
 
 export default function Navbar() {
   const [location, setLocation] = useLocation();
 
-  const scrollToContact = () => {
+  const scrollToSection = (id: string) => {
     if (location !== "/") {
-      setLocation("/#contact-section");
+      setLocation(`/#${id}`);
       return;
     }
-    const el = document.getElementById("contact-section");
+    const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: "smooth" });
   };
 
@@ -23,28 +24,60 @@ export default function Navbar() {
   };
 
   return (
-    <nav className="future-public-nav fixed top-0 left-0 right-0 z-50 bg-white/90 backdrop-blur-xl border-b border-slate-100 shadow-sm">
-      <div className="container mx-auto px-6 h-20 flex items-center justify-between">
-        <button type="button" onClick={handleLogoClick} className="flex items-center gap-3 group outline-none">
-          <img src="/DD logo.jpg" alt="DigiDARA" className="h-10 w-auto rounded-lg" />
-          <span className="font-black text-2xl text-slate-900 tracking-tight">
-            DigiDARA <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600">People</span>
-          </span>
+    <nav className="fixed top-0 left-0 right-0 z-50 bg-surface-card/95 backdrop-blur-md border-b border-border shadow-xs">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        {/* Brand */}
+        <button
+          type="button"
+          onClick={handleLogoClick}
+          className="flex items-center gap-3 focus:outline-none"
+        >
+          <BizBrand />
         </button>
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Link href="/employee/login" className="future-login-card inline-flex h-10 items-center justify-center whitespace-nowrap rounded-xl border border-blue-500/20 bg-blue-600 px-3 text-sm font-bold text-white shadow-md transition-all hover:bg-blue-700 hover:shadow-lg sm:px-4">
-            Employee <span className="hidden sm:inline">Login</span>
-          </Link>
-          <Link href="/admin/login" className="future-login-card inline-flex h-10 items-center justify-center whitespace-nowrap rounded-xl border border-blue-500/20 bg-blue-600 px-3 text-sm font-bold text-white shadow-md transition-all hover:bg-blue-700 hover:shadow-lg sm:px-4">
-            Admin <span className="hidden sm:inline">Login</span>
-          </Link>
-          <Button
-            onClick={scrollToContact}
-            className="hidden md:flex bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 py-2 rounded-xl shadow-md hover:shadow-lg transition-all items-center gap-2"
+
+        {/* Desktop Navigation Links */}
+        <div className="hidden md:flex items-center gap-7 text-xs font-semibold text-text-secondary">
+          <button
+            type="button"
+            onClick={() => scrollToSection("features")}
+            className="hover:text-primary transition-colors"
           >
-            <Phone className="w-4 h-4" />
-            Contact Us
-          </Button>
+            Modules
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToSection("security")}
+            className="hover:text-primary transition-colors"
+          >
+            Enterprise Security
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToSection("contact-section")}
+            className="hover:text-primary transition-colors"
+          >
+            Contact
+          </button>
+        </div>
+
+        {/* CTA Buttons */}
+        <div className="flex items-center gap-2.5">
+          <Link
+            href="/employee/login"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-card px-3.5 text-xs font-semibold text-text-primary shadow-xs hover:bg-surface-secondary hover:border-border-hover transition-colors"
+          >
+            <UserRound className="h-3.5 w-3.5 text-text-muted" />
+            <span className="hidden sm:inline">Employee</span> Portal
+          </Link>
+
+          <Link
+            href="/admin/login"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary-hover transition-all"
+          >
+            <Shield className="h-3.5 w-3.5" />
+            Admin <span className="hidden sm:inline">Sign In</span>
+            <ArrowRight className="h-3.5 w-3.5 hidden sm:inline" />
+          </Link>
         </div>
       </div>
     </nav>

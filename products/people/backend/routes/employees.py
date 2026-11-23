@@ -18,6 +18,15 @@ from services.workforce_validation import (
     validate_employee_payload,
 )
 from services.employee_numbers import next_employee_number
+from services.crypto_service import crypto_service
+from services.masking_service import (
+    mask_bank_account,
+    mask_ifsc,
+    mask_pan,
+    mask_salary,
+    mask_phone,
+    mask_email,
+)
 
 employees_bp = Blueprint('employees', __name__)
 
@@ -253,11 +262,44 @@ def get_employee(id):
             if v is None: return d
             return float(v) if isinstance(v, Decimal) else v
             
+        # Decrypt sensitive fields if encrypted representation exists
+        for plain_field, enc_col in (
+            ('bank_account', 'bank_account_encrypted'),
+            ('bank_ifsc', 'bank_ifsc_encrypted'),
+            ('bank_holder', 'bank_holder_encrypted'),
+            ('pan', 'pan_encrypted'),
+            ('basic_salary', 'basic_salary_encrypted'),
+        ):
+            if emp.get(enc_col):
+                dec = crypto_service.decrypt(emp[enc_col], g.tenant_id, emp['id'], plain_field)
+                if dec is not None:
+                    emp[plain_field] = dec
+
+        can_view_financials = (
+            getattr(g, 'user_role', '') in ('PLATFORM_SUPER_ADMIN', 'COMPANY_ADMIN', 'PAYROLL_MANAGER')
+            or has_permission('payroll.manage')
+            or (getattr(g, 'employee_id', None) == id)
+        )
+
         transformed_emp = {k: float(v) if isinstance(v, Decimal) else v for k, v in emp.items()}
         transformed_emp['status'] = emp.get('effective_status') or emp.get('status') or 'Active'
         transformed_emp['role'] = emp.get('role') or emp.get('designation') or 'Employee'
-        transformed_emp['salary'] = safe_float(emp.get('basic_salary'))
-        transformed_emp['basic_salary'] = safe_float(emp.get('basic_salary'))
+        
+        # Masked values for safe UI display
+        transformed_emp['bank_account_masked'] = mask_bank_account(emp.get('bank_account'))
+        transformed_emp['bank_ifsc_masked'] = mask_ifsc(emp.get('bank_ifsc'))
+        transformed_emp['pan_masked'] = mask_pan(emp.get('pan'))
+
+        if not can_view_financials:
+            transformed_emp['bank_account'] = mask_bank_account(emp.get('bank_account'))
+            transformed_emp['bank_ifsc'] = mask_ifsc(emp.get('bank_ifsc'))
+            if 'pan' in transformed_emp:
+                transformed_emp['pan'] = mask_pan(emp.get('pan'))
+            transformed_emp['salary'] = 0.0
+            transformed_emp['basic_salary'] = 0.0
+        else:
+            transformed_emp['salary'] = safe_float(emp.get('basic_salary'))
+            transformed_emp['basic_salary'] = safe_float(emp.get('basic_salary'))
         transformed_emp['hra'] = safe_float(emp.get('hra'))
         transformed_emp['allowances'] = safe_float(emp.get('allowances'))
         transformed_emp['deductions'] = safe_float(emp.get('deductions'))
@@ -282,6 +324,25 @@ def get_employee_by_email(email):
     emp = cursor.fetchone()
     close_safely(cursor, conn)
     if emp:
+        # Decrypt sensitive fields if encrypted representation exists
+        for plain_field, enc_col in (
+            ('bank_account', 'bank_account_encrypted'),
+            ('bank_ifsc', 'bank_ifsc_encrypted'),
+            ('bank_holder', 'bank_holder_encrypted'),
+            ('pan', 'pan_encrypted'),
+            ('basic_salary', 'basic_salary_encrypted'),
+        ):
+            if emp.get(enc_col):
+                dec = crypto_service.decrypt(emp[enc_col], g.tenant_id, emp['id'], plain_field)
+                if dec is not None:
+                    emp[plain_field] = dec
+
+        can_view_financials = (
+            getattr(g, 'user_role', '') in ('PLATFORM_SUPER_ADMIN', 'COMPANY_ADMIN', 'PAYROLL_MANAGER')
+            or has_permission('payroll.manage')
+            or (getattr(g, 'employee_id', None) == emp['id'])
+        )
+
         # Helper function to convert Decimal to float
         def safe_float(value, default=0):
             if value is None:
@@ -297,8 +358,23 @@ def get_employee_by_email(email):
         transformed_emp = {k: float(v) if isinstance(v, Decimal) else v for k, v in emp.items()}
         # Ensure some defaults and mapped fields
         transformed_emp['role'] = emp.get('role') or emp.get('designation') or 'Employee'
-        transformed_emp['salary'] = safe_float(emp.get('basic_salary'))
-        transformed_emp['basic_salary'] = safe_float(emp.get('basic_salary'))
+
+        # Masked values for safe UI display
+        transformed_emp['bank_account_masked'] = mask_bank_account(emp.get('bank_account'))
+        transformed_emp['bank_ifsc_masked'] = mask_ifsc(emp.get('bank_ifsc'))
+        transformed_emp['pan_masked'] = mask_pan(emp.get('pan'))
+
+        if not can_view_financials:
+            transformed_emp['bank_account'] = mask_bank_account(emp.get('bank_account'))
+            transformed_emp['bank_ifsc'] = mask_ifsc(emp.get('bank_ifsc'))
+            if 'pan' in transformed_emp:
+                transformed_emp['pan'] = mask_pan(emp.get('pan'))
+            transformed_emp['salary'] = 0.0
+            transformed_emp['basic_salary'] = 0.0
+        else:
+            transformed_emp['salary'] = safe_float(emp.get('basic_salary'))
+            transformed_emp['basic_salary'] = safe_float(emp.get('basic_salary'))
+
         transformed_emp['hra'] = safe_float(emp.get('hra'))
         transformed_emp['allowances'] = safe_float(emp.get('allowances'))
         transformed_emp['deductions'] = safe_float(emp.get('deductions'))
@@ -385,6 +461,9 @@ def create_employee():
         
         cursor.execute(query, values)
         new_id = cursor.lastrowid
+        if basic_salary:
+            enc_salary = crypto_service.encrypt(basic_salary, tenant_id=g.tenant_id, record_id=new_id, field_name='basic_salary')
+            cursor.execute("UPDATE employees SET basic_salary_encrypted=%s WHERE id=%s AND tenant_id=%s", (enc_salary, new_id, g.tenant_id))
         base_user = generated_username(first_name, new_id)
         activation_token = secrets.token_urlsafe(32)
         hashed_pw = hash_password(secrets.token_urlsafe(32))
@@ -572,6 +651,10 @@ def update_employee(id):
             if f == 'basic_salary' and val is None:
                 val = data.get('salary')
                 
+            # Prevent overwriting real encrypted values with masked strings
+            if isinstance(val, str) and ('•' in val or '••••' in val):
+                continue
+
             # Auto-format date fields
             if val is not None and ('date' in f or f == 'dob'):
                 val = format_mysql_date(val)
@@ -588,6 +671,11 @@ def update_employee(id):
             if val is not None:
                 update_parts.append(f"{f}=%s")
                 values.append(val)
+                # Automatically maintain synchronized AES-256-GCM envelope encryption
+                if f in ('bank_account', 'bank_ifsc', 'bank_holder', 'basic_salary'):
+                    enc_val = crypto_service.encrypt(val, tenant_id=g.tenant_id, record_id=id, field_name=f)
+                    update_parts.append(f"{f}_encrypted=%s")
+                    values.append(enc_val)
         
         if update_parts:
             query = f"UPDATE employees SET {', '.join(update_parts)} WHERE id=%s AND tenant_id=%s"
@@ -898,3 +986,41 @@ def delete_profile_picture(id):
         conn.rollback(); raise
     finally:
         close_safely(cursor, conn)
+
+
+@employees_bp.route('/<int:id>/reveal-field', methods=['POST'])
+def reveal_employee_field(id):
+    """Secure, audited reveal of encrypted financial/PII fields for authorized payroll administrators."""
+    if not (getattr(g, 'user_role', '') in ('PLATFORM_SUPER_ADMIN', 'COMPANY_ADMIN', 'PAYROLL_MANAGER') or has_permission('payroll.manage')):
+        return jsonify({'success': False, 'message': 'Forbidden'}), 403
+    if not can_access_employee(id):
+        return jsonify({'success': False, 'message': 'Not found'}), 404
+
+    data = request.get_json(silent=True) or {}
+    field = str(data.get('field', '')).strip().lower()
+    reason = str(data.get('reason', '')).strip()
+
+    allowed_fields = {'bank_account', 'bank_ifsc', 'bank_holder', 'pan', 'basic_salary'}
+    if field not in allowed_fields:
+        return jsonify({'success': False, 'message': 'Invalid field requested'}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT * FROM employees WHERE id=%s AND tenant_id=%s", (id, g.tenant_id))
+        emp = cursor.fetchone()
+        if not emp:
+            return jsonify({'success': False, 'message': 'Employee not found'}), 404
+
+        enc_col = f"{field}_encrypted"
+        val = None
+        if emp.get(enc_col):
+            val = crypto_service.decrypt(emp[enc_col], g.tenant_id, id, field)
+        if val is None:
+            val = emp.get(field)
+
+        write_audit("employee.field_reveal", "employee", id, metadata={"field": field, "reason": reason})
+        return jsonify({'success': True, 'field': field, 'value': str(val) if val is not None else ""})
+    finally:
+        close_safely(cursor, conn)
+

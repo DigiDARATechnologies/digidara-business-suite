@@ -2,13 +2,14 @@ import mimetypes
 import os
 import uuid
 
-from flask import Blueprint, g, jsonify, request, send_file
+from flask import Blueprint, g, jsonify, request, send_file, redirect
 from werkzeug.utils import secure_filename
 
 from authorization import can_access_employee, has_permission
 from db import get_db_connection
 from services.audit_service import write_audit, close_safely
 from services.document_cleanup import schedule_cleanup, retry_cleanup
+from services.storage_service import storage_service, inspect_magic_bytes
 
 documents_bp = Blueprint("documents", __name__)
 PRIVATE_ROOT = os.path.abspath(os.environ.get("PRIVATE_DOCUMENT_ROOT", os.path.join(os.path.dirname(__file__), "..", "private_uploads", "documents")))
@@ -120,21 +121,37 @@ def upload_document():
         cursor.execute("SELECT id FROM employees WHERE id=%s AND tenant_id=%s FOR UPDATE", (employee_id, g.tenant_id))
         if not cursor.fetchone():
             return jsonify({"success": False, "message": "Not found"}), 404
-        cursor.execute('SELECT file_path FROM employee_documents WHERE employee_id=%s AND tenant_id=%s AND document_name=%s FOR UPDATE', (employee_id,g.tenant_id,document_name))
+        cursor.execute('SELECT file_path, storage_key FROM employee_documents WHERE employee_id=%s AND tenant_id=%s AND document_name=%s FOR UPDATE', (employee_id,g.tenant_id,document_name))
         previous = cursor.fetchone()
         old_path = previous['file_path'] if previous else None
-        file.save(path)
-        cursor.execute("""INSERT INTO employee_documents (tenant_id,employee_id,document_name,file_path)
-                          VALUES (%s,%s,%s,%s) ON DUPLICATE KEY UPDATE file_path=VALUES(file_path), uploaded_at=CURRENT_TIMESTAMP""",
-                       (g.tenant_id, employee_id, document_name, internal_name))
+        old_storage_key = previous.get('storage_key') if previous else None
+
+        # Read stream for storage service upload & checksum
+        file.stream.seek(0)
+        file_bytes = file.stream.read()
+
+        storage_key, checksum, _ = storage_service.upload(
+            g.tenant_id, employee_id, file_bytes, safe_original, detected
+        )
+
+        with open(path, "wb") as f:
+            f.write(file_bytes)
+
+        cursor.execute("""INSERT INTO employee_documents (tenant_id,employee_id,document_name,file_path,storage_backend,storage_key,file_checksum)
+                          VALUES (%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE file_path=VALUES(file_path),
+                          storage_backend=VALUES(storage_backend), storage_key=VALUES(storage_key),
+                          file_checksum=VALUES(file_checksum), uploaded_at=CURRENT_TIMESTAMP""",
+                       (g.tenant_id, employee_id, document_name, internal_name, storage_service.backend_name, storage_key, checksum))
         document_id = cursor.lastrowid
         schedule_cleanup(cursor, old_path)
         commit_started = True
         conn.commit()
         committed = True
+        if old_storage_key and old_storage_key != storage_key:
+            storage_service.delete(old_storage_key)
         write_audit("document.upload", "employee_document", document_id, metadata={"employee_id": employee_id, "mime": detected, "size": size})
         pending = bool(old_path) and not retry_cleanup(old_path)
-        return jsonify({"success": True, "message": "Document uploaded successfully", "cleanup_pending": pending}), 201
+        return jsonify({"success": True, "message": "Document uploaded successfully", "cleanup_pending": pending, "storage_key": storage_key}), 201
     except Exception:
         if not committed:
             conn.rollback()
@@ -168,9 +185,35 @@ def download_document(document_id):
         document = cursor.fetchone()
         if not document or not _authorized(document["employee_id"], "documents.read"):
             return jsonify({"success": False, "message": "Not found"}), 404
+
+        download_name = secure_filename(document["document_name"]) or "document"
+
+        if document.get("storage_key"):
+            try:
+                download_meta = storage_service.get_download_url_or_stream(
+                    document["storage_key"], expires_in=900, filename=download_name
+                )
+                if "signed_url" in download_meta and download_meta["signed_url"]:
+                    write_audit("document.download", "employee_document", document_id)
+                    if request.headers.get("Accept") == "application/json" or request.args.get("json") == "1":
+                        return jsonify({"success": True, "download_url": download_meta["signed_url"], "expires_in": 900})
+                    return redirect(download_meta["signed_url"], code=302)
+                elif "stream" in download_meta:
+                    response = send_file(
+                        download_meta["stream"],
+                        as_attachment=True,
+                        download_name=download_name,
+                        mimetype=download_meta.get("content_type") or mimetypes.guess_type(download_name)[0]
+                    )
+                    response.headers["Cache-Control"] = "no-store"
+                    write_audit("document.download", "employee_document", document_id)
+                    return response
+            except Exception as e:
+                pass  # Fall back to legacy local path if storage provider fails
+
         path = _stored_path(document["file_path"])
         if not path: return jsonify({"success": False, "message": "File not found"}), 404
-        response = send_file(path, as_attachment=True, download_name=secure_filename(document["document_name"]) or "document", mimetype=mimetypes.guess_type(path)[0])
+        response = send_file(path, as_attachment=True, download_name=download_name, mimetype=mimetypes.guess_type(path)[0])
         response.headers["Cache-Control"] = "no-store"
         write_audit("document.download", "employee_document", document_id)
         return response

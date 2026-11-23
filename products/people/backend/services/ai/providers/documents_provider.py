@@ -38,18 +38,34 @@ class DocumentsProvider(BaseProvider):
         return ""
     
     def _extract_pdf(self, file_path: str) -> str:
-        """Extract text from PDF using available libraries."""
+        """Extract text from PDF using modern pypdf or available fallback libraries."""
         try:
-            import PyPDF2
+            import pypdf
             text = []
             with open(file_path, "rb") as f:
-                reader = PyPDF2.PdfReader(f)
-                for page in reader.pages[:20]:  # Limit pages
+                reader = pypdf.PdfReader(f)
+                for page in reader.pages[:20]:
                     page_text = page.extract_text()
                     if page_text:
                         text.append(page_text)
             return "\n".join(text)[:10000]
         except ImportError:
+            pass
+        except Exception as e:
+            logger.debug("pypdf extraction skipped: %s", e)
+        try:
+            import PyPDF2
+            text = []
+            with open(file_path, "rb") as f:
+                reader = PyPDF2.PdfReader(f)
+                for page in reader.pages[:20]:
+                    page_text = page.extract_text()
+                    if page_text:
+                        text.append(page_text)
+            return "\n".join(text)[:10000]
+        except ImportError:
+            pass
+        except Exception:
             pass
         try:
             import fitz  # PyMuPDF
@@ -105,15 +121,41 @@ class DocumentsProvider(BaseProvider):
             )
             policy_docs = cursor.fetchall()
             
-            # Search employee documents
-            cursor.execute(
-                "SELECT id, employee_id, document_name, document_path, document_type "
-                "FROM employee_documents "
-                "WHERE tenant_id=%s "
-                "ORDER BY uploaded_at DESC LIMIT 20",
-                (tenant_id,)
-            )
-            emp_docs = cursor.fetchall()
+            # Search employee documents (strictly scoped by permission and employee ownership)
+            emp_docs = []
+            try:
+                from flask import g, has_request_context
+                can_view_all = False
+                caller_emp_id = None
+                if has_request_context():
+                    user_role = str(getattr(g, "user_role", "")).upper()
+                    from authorization import has_permission
+                    can_view_all = user_role in ("PLATFORM_SUPER_ADMIN", "COMPANY_ADMIN", "HR_ADMIN") or has_permission("documents.read")
+                    caller_emp_id = getattr(g, "employee_id", None)
+                else:
+                    can_view_all = True  # Background/offline tasks
+
+                if can_view_all:
+                    cursor.execute(
+                        "SELECT id, employee_id, document_name, document_path, document_type "
+                        "FROM employee_documents "
+                        "WHERE tenant_id=%s "
+                        "ORDER BY uploaded_at DESC LIMIT 20",
+                        (tenant_id,)
+                    )
+                    emp_docs = cursor.fetchall() or []
+                elif caller_emp_id:
+                    cursor.execute(
+                        "SELECT id, employee_id, document_name, document_path, document_type "
+                        "FROM employee_documents "
+                        "WHERE tenant_id=%s AND employee_id=%s "
+                        "ORDER BY uploaded_at DESC LIMIT 20",
+                        (tenant_id, caller_emp_id)
+                    )
+                    emp_docs = cursor.fetchall() or []
+            except Exception as e:
+                logger.debug("employee_documents query scoped: %s", e)
+                emp_docs = []
             
             all_docs = policy_docs + emp_docs
             if not all_docs:

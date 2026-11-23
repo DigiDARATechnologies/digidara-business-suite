@@ -99,6 +99,9 @@ class Config:
     TRUSTED_PROXY_HOPS = int(os.environ.get('TRUSTED_PROXY_HOPS', '1'))
     RATELIMIT_STORAGE_URI = os.environ.get('RATELIMIT_STORAGE_URI', 'memory://')
     APP_TIMEZONE = os.environ.get('APP_TIMEZONE', 'Asia/Kolkata')
+    FIELD_ENCRYPTION_KEY = os.environ.get('FIELD_ENCRYPTION_KEY')
+    AI_PRIVACY_POLICY = os.environ.get('AI_PRIVACY_POLICY', 'STRICT').strip().upper()
+    MFA_TOTP_ISSUER = os.environ.get('MFA_TOTP_ISSUER', 'BizDARA People')
 
     @classmethod
     def validate(cls):
@@ -111,6 +114,9 @@ class Config:
             placeholders=('replace-with','changeme','change-me','local-only')
             if any(str(value).lower().startswith(marker) for value in (cls.SECRET_KEY,cls.JWT_SECRET,cls.DB_PASSWORD) for marker in placeholders):
                 raise RuntimeError("Production configuration contains a placeholder credential")
+            if getattr(cls, 'FIELD_ENCRYPTION_KEY', None) is not None:
+                if any(str(cls.FIELD_ENCRYPTION_KEY).lower().startswith(marker) for marker in placeholders):
+                    raise RuntimeError("Production configuration contains a placeholder credential")
             if cls.RATELIMIT_STORAGE_URI.startswith('memory://'):
                 raise RuntimeError("Production requires a shared RATELIMIT_STORAGE_URI")
             if cls.TRUSTED_PROXY_HOPS != 1 or not cls.TRUSTED_PROXY_CIDRS:

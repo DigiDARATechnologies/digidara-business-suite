@@ -124,73 +124,81 @@ export default function EmployeeLeave() {
             <div className="w-full min-w-0 space-y-6 pb-16">
 
                 {/* Header */}
-                <div className="bg-white p-7 rounded-2xl border border-gray-200 shadow-sm">
-                    <h1 className="text-2xl font-bold text-gray-900">Leave & Approvals</h1>
-                    <p className="text-gray-500 mt-1 text-sm">Apply for leave and track the status of your requests.</p>
+                <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs">
+                    <h1 className="text-2xl font-bold font-display text-slate-900 tracking-tight">Time Off & Leaves</h1>
+                    <p className="text-slate-500 mt-1 text-xs font-medium">Submit leave applications and monitor approval workflows.</p>
                 </div>
 
                 {/* Leave Balance Summary */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {[
-                        { label: "Casual Leave", emoji: "🌴", color: "bg-indigo-50 border-indigo-200", text: "text-indigo-900", labelColor: "text-indigo-600/70" },
-                        { label: "Sick Leave", emoji: "🤒", color: "bg-blue-50 border-blue-200", text: "text-blue-900", labelColor: "text-blue-600/70" },
-                    ].map((card) => (
-                        <Card key={card.label} className={cn("rounded-2xl border transition-all hover:-translate-y-1 hover:shadow-md", card.color)}>
-                            <CardContent className="p-6 flex items-center gap-5">
-                                <div className="text-4xl drop-shadow-sm bg-white p-3 rounded-xl border border-black/5">{card.emoji}</div>
-                                <div>
-                                    <p className={cn("text-[11px] font-black uppercase tracking-[0.2em] mb-1", card.labelColor)}>Leave Type</p>
-                                    <p className={cn("font-black text-2xl tracking-tight font-display", card.text)}>{card.label}</p>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    ))}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs">
+                        <CardContent className="p-4 sm:p-5 flex items-center justify-between">
+                            <div>
+                                <p className="text-xs font-medium text-slate-500">Casual Leave</p>
+                                <p className="font-bold text-xl text-slate-900 font-display mt-0.5">Available Balance</p>
+                            </div>
+                            <div className="h-10 w-10 rounded-lg bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+                                <Plane className="h-5 w-5" />
+                            </div>
+                        </CardContent>
+                    </Card>
+                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs">
+                        <CardContent className="p-4 sm:p-5 flex items-center justify-between">
+                            <div>
+                                <p className="text-xs font-medium text-slate-500">Medical / Sick Leave</p>
+                                <p className="font-bold text-xl text-slate-900 font-display mt-0.5">Available Balance</p>
+                            </div>
+                            <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
+                                <Stethoscope className="h-5 w-5" />
+                            </div>
+                        </CardContent>
+                    </Card>
                 </div>
 
                 {/* Apply for Leave Form */}
-                <Card className="bg-white border-gray-200 rounded-2xl shadow-sm">
-                    <div className="p-6 border-b border-gray-100 flex items-center gap-3">
-                        <div className="p-2 bg-indigo-50 rounded-lg border border-indigo-100">
-                            <Clock className="h-5 w-5 text-indigo-600" />
+                <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
+                    <div className="p-4 sm:p-5 border-b border-slate-200/80 flex items-center gap-2.5">
+                        <div className="p-1.5 bg-blue-50 rounded-lg border border-blue-100 text-blue-600">
+                            <Clock className="h-4 w-4" />
                         </div>
                         <div>
-                            <h2 className="text-base font-bold text-gray-900">Apply for Leave</h2>
-                            <p className="text-xs text-gray-500 mt-0.5">Fill in the details below to submit your leave request.</p>
+                            <h2 className="text-sm font-bold text-slate-900">Submit Leave Request</h2>
+                            <p className="text-xs text-slate-500">Select dates and provide a brief justification.</p>
                         </div>
                     </div>
-                    <CardContent className="p-6">
-                        <form onSubmit={handleApplyLeave} className="space-y-6">
+                    <CardContent className="p-4 sm:p-5">
+                        <form onSubmit={handleApplyLeave} className="space-y-4">
 
                             {/* Leave Type & Duration */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div className="space-y-2">
-                                    <Label className="text-sm font-semibold text-gray-700">Leave Type <span className="text-red-500">*</span></Label>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-semibold text-slate-700">Leave Category <span className="text-rose-500">*</span></Label>
                                     <Select value={leaveType} onValueChange={setLeaveType}>
-                                        <SelectTrigger className="w-full h-11 bg-gray-50 text-gray-800 border-gray-200 rounded-lg focus:ring-indigo-500 focus:border-indigo-400">
+                                        <SelectTrigger className="w-full h-9 bg-white text-slate-900 border-slate-200 rounded-lg text-xs">
                                             <SelectValue />
                                         </SelectTrigger>
-                                        <SelectContent className="bg-white border-gray-200 text-gray-800">
-                                            <SelectItem value="Casual Leave">🌴 Casual Leave</SelectItem>
-                                            <SelectItem value="Sick Leave">🤒 Sick Leave</SelectItem>
+                                        <SelectContent className="bg-white border-slate-200 text-xs">
+                                            <SelectItem value="Casual Leave">Casual Leave</SelectItem>
+                                            <SelectItem value="Sick Leave">Sick Leave</SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </div>
 
-                                <div className="space-y-2">
-                                    <Label className="text-sm font-semibold text-gray-700">Duration <span className="text-red-500">*</span></Label>
-                                    <RadioGroup value={leaveDuration} onValueChange={setLeaveDuration} className="flex gap-3">
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-semibold text-slate-700">Day Duration <span className="text-rose-500">*</span></Label>
+                                    <RadioGroup value={leaveDuration} onValueChange={setLeaveDuration} className="flex gap-2">
                                         {[{ value: "full", label: "Full Day" }, { value: "half", label: "Half Day" }].map((opt) => (
                                             <div
                                                 key={opt.value}
                                                 className={cn(
-                                                    "flex items-center gap-2.5 px-4 py-3 rounded-lg border cursor-pointer flex-1 transition-all",
+                                                    "flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer flex-1 transition-colors text-xs",
                                                     leaveDuration === opt.value
-                                                        ? "bg-indigo-50 border-indigo-300 text-indigo-700"
-                                                        : "bg-gray-50 border-gray-200 text-gray-600 hover:border-gray-300"
+                                                        ? "bg-blue-50 border-blue-200 text-blue-700 font-semibold"
+                                                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
                                                 )}
                                             >
-                                                <RadioGroupItem value={opt.value} id={`dur-${opt.value}`} className="text-indigo-600" />
-                                                <Label htmlFor={`dur-${opt.value}`} className="cursor-pointer font-semibold text-sm">{opt.label}</Label>
+                                                <RadioGroupItem value={opt.value} id={`dur-${opt.value}`} className="text-blue-600" />
+                                                <Label htmlFor={`dur-${opt.value}`} className="cursor-pointer text-xs">{opt.label}</Label>
                                             </div>
                                         ))}
                                     </RadioGroup>
@@ -199,21 +207,21 @@ export default function EmployeeLeave() {
 
                             {/* Half Day Session Picker */}
                             {leaveDuration === "half" && (
-                                <div className="space-y-2 animate-in fade-in slide-in-from-top-1 duration-300 p-4 bg-amber-50 border border-amber-200 rounded-xl">
-                                    <Label className="text-sm font-semibold text-amber-900">Which half? <span className="text-red-500">*</span></Label>
-                                    <RadioGroup value={halfSession} onValueChange={setHalfSession} className="flex gap-6">
+                                <div className="space-y-1.5 p-3 bg-amber-50/70 border border-amber-200 rounded-lg">
+                                    <Label className="text-xs font-semibold text-amber-900">Session Window <span className="text-rose-500">*</span></Label>
+                                    <RadioGroup value={halfSession} onValueChange={setHalfSession} className="flex gap-4">
                                         {[{ v: "first", label: "First Half (Morning)" }, { v: "second", label: "Second Half (Afternoon)" }].map((opt) => (
                                             <div
                                                 key={opt.v}
                                                 className={cn(
-                                                    "flex items-center gap-2 rounded-lg border px-3 py-2 transition-all",
+                                                    "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors",
                                                     halfSession === opt.v
-                                                        ? "border-amber-500 bg-amber-200 text-amber-950 ring-2 ring-amber-300"
-                                                        : "border-amber-200 bg-amber-50 text-amber-800"
+                                                        ? "border-amber-300 bg-amber-100 text-amber-950 font-medium"
+                                                        : "border-amber-200 bg-white text-amber-800"
                                                 )}
                                             >
                                                 <RadioGroupItem value={opt.v} id={`half-${opt.v}`} className="text-amber-600" />
-                                                <Label htmlFor={`half-${opt.v}`} className="cursor-pointer text-sm font-medium text-current">{opt.label}</Label>
+                                                <Label htmlFor={`half-${opt.v}`} className="cursor-pointer text-xs">{opt.label}</Label>
                                             </div>
                                         ))}
                                     </RadioGroup>
@@ -285,11 +293,11 @@ export default function EmployeeLeave() {
                             </div>
 
                             {/* Actions */}
-                            <div className="flex justify-end gap-3 pt-2 border-t border-gray-100">
+                            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                                 <Button
                                     type="button"
                                     variant="outline"
-                                    className="border-gray-200 text-gray-600 hover:bg-gray-50 rounded-lg px-6 h-11"
+                                    className="border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg px-4 h-9 text-xs font-medium"
                                     onClick={() => { setReason(""); setFromDate(new Date()); setToDate(new Date()); }}
                                 >
                                     Clear
@@ -297,10 +305,10 @@ export default function EmployeeLeave() {
                                 <Button
                                     type="submit"
                                     disabled={createLeave.isPending}
-                                    className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-8 h-11 font-semibold shadow-sm transition-all"
+                                    className="bg-blue-600 hover:bg-blue-700 text-white rounded-lg px-5 h-9 text-xs font-medium shadow-xs"
                                 >
                                     {createLeave.isPending ? (
-                                        <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Submitting...</>
+                                        <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Submitting...</>
                                     ) : "Submit Request"}
                                 </Button>
                             </div>
@@ -309,95 +317,96 @@ export default function EmployeeLeave() {
                 </Card>
 
                 {/* Leave History */}
-                <Card className="bg-white border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-                    <div className="p-6 border-b border-gray-100 flex items-center gap-3">
-                        <div className="p-2 bg-emerald-50 rounded-lg border border-emerald-100">
-                            <FileText className="h-5 w-5 text-emerald-600" />
+                <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
+                    <div className="p-4 sm:p-5 border-b border-slate-200/80 flex items-center gap-2.5">
+                        <div className="p-1.5 bg-blue-50 rounded-lg border border-blue-100 text-blue-600">
+                            <FileText className="h-4 w-4" />
                         </div>
                         <div>
-                            <h2 className="text-base font-bold text-gray-900">My Leave History</h2>
-                            <p className="text-xs text-gray-500 mt-0.5">All your past and current leave applications.</p>
+                            <h2 className="text-sm font-bold text-slate-900">My Leave Applications</h2>
+                            <p className="text-xs text-slate-500">History of your time off submissions and manager review statuses.</p>
                         </div>
                     </div>
 
                     <div className="w-full overflow-x-auto">
-                        <table className="w-full min-w-[980px] table-fixed border-collapse text-left">
+                        <table className="w-full min-w-[900px] table-fixed border-collapse text-left text-sm">
                             <colgroup>
-                                <col className="w-[15%]" />
                                 <col className="w-[16%]" />
-                                <col className="w-[7%]" />
-                                <col className="w-[22%]" />
-                                <col className="w-[14%]" />
+                                <col className="w-[18%]" />
+                                <col className="w-[8%]" />
+                                <col className="w-[24%]" />
                                 <col className="w-[14%]" />
                                 <col className="w-[12%]" />
+                                <col className="w-[8%]" />
                             </colgroup>
                             <thead>
-                                <tr className="border-b border-gray-100 bg-gray-50">
-                                    {["Leave Type", "Date Range", "Days", "Reason", "Applied On", "Status", "Action"].map((h) => (
-                                        <th key={h} className={cn("py-3.5 px-5 text-xs font-semibold uppercase tracking-wider text-gray-500", h === "Action" && "text-right")}>
+                                <tr className="border-b border-slate-200 bg-slate-50/80">
+                                    {["Leave Category", "Date Range", "Days", "Reason", "Applied On", "Status", "Action"].map((h) => (
+                                        <th key={h} className={cn("py-2.5 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500", h === "Action" && "text-right")}>
                                             {h}
                                         </th>
                                     ))}
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-gray-100">
+                            <tbody className="divide-y divide-slate-100">
                                 {loading ? (
                                     <tr>
-                                        <td colSpan={7} className="py-16 text-center">
-                                            <Loader2 className="h-7 w-7 animate-spin mx-auto text-indigo-400 mb-3" />
-                                            <p className="text-sm text-gray-500 font-medium">Loading your leave records...</p>
+                                        <td colSpan={7} className="py-12 text-center">
+                                            <Loader2 className="h-6 w-6 animate-spin mx-auto text-blue-600 mb-2" />
+                                            <p className="text-xs text-slate-500 font-medium">Loading your leave records...</p>
                                         </td>
                                     </tr>
                                 ) : history.length === 0 ? (
                                     <tr>
-                                        <td colSpan={7} className="py-16 text-center">
-                                            <div className="flex flex-col items-center opacity-50">
-                                                <Plane className="h-12 w-12 text-gray-300 mb-3" />
-                                                <p className="text-sm font-semibold text-gray-500">No leave requests found.</p>
-                                                <p className="text-xs text-gray-400 mt-1">Your leave applications will appear here once submitted.</p>
+                                        <td colSpan={7} className="py-12 text-center">
+                                            <div className="flex flex-col items-center opacity-60">
+                                                <Plane className="h-8 w-8 text-slate-400 mb-2" />
+                                                <p className="text-xs font-semibold text-slate-600">No leave requests found.</p>
+                                                <p className="text-[11px] text-slate-400 mt-0.5">Your submitted applications will appear here.</p>
                                             </div>
                                         </td>
                                     </tr>
                                 ) : (
                                     (history as any[]).map((log) => (
-                                        <tr key={log.id} className="hover:bg-gray-50">
-                                            <td className="py-4 px-5">
-                                                <div className="flex items-center gap-2 font-semibold text-gray-800 text-sm">
+                                        <tr key={log.id} className="hover:bg-slate-50/60 transition-colors">
+                                            <td className="py-3 px-4">
+                                                <div className="flex items-center gap-2 font-medium text-slate-900 text-xs">
                                                     {leaveTypeIcon(log.leaveType)}
                                                     {log.leaveType}
                                                 </div>
                                             </td>
-                                            <td className="py-4 px-5 text-sm text-gray-600 whitespace-nowrap">
+                                            <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
                                                 {format(new Date(log.startDate), "dd MMM")} – {format(new Date(log.endDate), "dd MMM yyyy")}
                                             </td>
-                                            <td className="py-4 px-5 text-sm font-medium text-gray-700">
+                                            <td className="py-3 px-4 text-xs font-semibold text-slate-900">
                                                 {log.totalDays ?? differenceInDays(new Date(log.endDate), new Date(log.startDate)) + 1}d
                                             </td>
-                                            <td className="truncate py-4 px-5 text-sm text-gray-500" title={log.reason || "No reason provided"}>
+                                            <td className="truncate py-3 px-4 text-xs text-slate-500" title={log.reason || "No reason provided"}>
                                                 {log.reason || "—"}
                                             </td>
-                                            <td className="py-4 px-5 text-sm text-gray-500 whitespace-nowrap">
+                                            <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
                                                 {format(new Date(log.appliedDate), "dd MMM yyyy")}
                                             </td>
-                                            <td className="py-4 px-5">
+                                            <td className="py-3 px-4">
                                                 {getStatusBadge(log.status)}
                                                 {log.status === "rejected" && (log as any).admin_remark && (
-                                                    <div className="mt-2 text-[10px] bg-red-50 text-red-600 p-2 rounded-lg border border-red-100 italic font-medium">
-                                                        Reason: {(log as any).admin_remark}
+                                                    <div className="mt-1 text-[11px] bg-rose-50 text-rose-700 p-1.5 rounded-md border border-rose-100 italic">
+                                                        {(log as any).admin_remark}
                                                     </div>
                                                 )}
                                             </td>
-                                            <td className="py-4 px-5 text-right">
+                                            <td className="py-3 px-4 text-right">
                                                 {log.status === "pending" ? (
                                                     <Button
                                                         onClick={() => handleCancelRequest(log.id)}
                                                         variant="ghost"
-                                                        className="h-8 px-3 text-xs font-semibold text-red-600 hover:bg-red-50 hover:text-red-700 rounded-lg border border-transparent hover:border-red-100"
+                                                        size="sm"
+                                                        className="h-7 px-2.5 text-xs font-medium text-rose-600 hover:bg-rose-50 rounded-md"
                                                     >
                                                         Cancel
                                                     </Button>
                                                 ) : (
-                                                    <span className="text-gray-300 px-3">—</span>
+                                                    <span className="text-slate-300 px-2">—</span>
                                                 )}
                                             </td>
                                         </tr>

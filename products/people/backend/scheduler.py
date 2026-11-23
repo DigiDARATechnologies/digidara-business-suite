@@ -71,8 +71,20 @@ def whatsapp_job(conn, tenant_id, scheduled_for):
     raise RuntimeError('unexpected_outbound_result')
 
 
-HANDLERS = {'resignation_daily': resignation_job, 'whatsapp_daily': whatsapp_job,
-            'hikcentral_sync': hikcentral_job}
+def morning_briefing_job(conn, tenant_id, scheduled_for):
+    if not tenant_active(conn, tenant_id):
+        return 'skipped'
+    from services.ai_briefing_service import generate_executive_briefing
+    generate_executive_briefing(tenant_id, force_refresh=False)
+    return 'succeeded'
+
+
+HANDLERS = {
+    'resignation_daily': resignation_job,
+    'whatsapp_daily': whatsapp_job,
+    'hikcentral_sync': hikcentral_job,
+    'morning_briefing_daily': morning_briefing_job,
+}
 
 
 def scheduled_occurrence(job_key, now=None):
@@ -81,8 +93,12 @@ def scheduled_occurrence(job_key, now=None):
         seconds = max(1, int(os.environ.get('HIKCENTRAL_SYNC_INTERVAL_MINUTES', '30'))) * 60
         return datetime.fromtimestamp(int(now.timestamp()) // seconds * seconds, timezone.utc)
     local = now.astimezone(ZoneInfo(APP_TIMEZONE))
-    due = local.replace(hour=11 if job_key == 'whatsapp_daily' else 0,
-                        minute=30 if job_key == 'whatsapp_daily' else 0, second=0, microsecond=0)
+    if job_key == 'morning_briefing_daily':
+        due = local.replace(hour=9, minute=30, second=0, microsecond=0)
+    elif job_key == 'whatsapp_daily':
+        due = local.replace(hour=11, minute=30, second=0, microsecond=0)
+    else:
+        due = local.replace(hour=0, minute=0, second=0, microsecond=0)
     if due > local:
         due -= timedelta(days=1)
     return due.astimezone(timezone.utc)

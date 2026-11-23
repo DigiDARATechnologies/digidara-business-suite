@@ -235,63 +235,63 @@ export default function EmployeeCredentials() {
 
         {/* ── KPI Summary Cards ──────────────────────────────────────────── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-5 flex items-center gap-4">
-            <div className="p-3 rounded-xl bg-blue-600 text-white shadow-md flex-shrink-0">
-              <Users className="w-5 h-5" />
+          <div className="bg-white border border-slate-200/90 rounded-xl p-4 flex items-center gap-3.5 shadow-xs">
+            <div className="h-9 w-9 rounded-lg bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-blue-500 uppercase tracking-wider">Total Accounts</p>
-              <p className="text-3xl font-black text-blue-900">{totalAccounts}</p>
-              <p className="text-xs text-blue-400 mt-0.5">All registered users</p>
+              <p className="text-[11px] font-medium text-slate-500">Total Accounts</p>
+              <p className="text-xl font-bold text-slate-900 tabular-nums">{totalAccounts}</p>
+              <p className="text-[10px] text-slate-400">All registered users</p>
             </div>
           </div>
-          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 flex items-center gap-4">
-            <div className="p-3 rounded-xl bg-emerald-600 text-white shadow-md flex-shrink-0">
-              <Shield className="w-5 h-5" />
+          <div className="bg-white border border-slate-200/90 rounded-xl p-4 flex items-center gap-3.5 shadow-xs">
+            <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
+              <Shield className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Active Accounts</p>
-              <p className="text-3xl font-black text-emerald-900">{activeAccounts}</p>
-              <p className="text-xs text-emerald-400 mt-0.5">Can log in now</p>
+              <p className="text-[11px] font-medium text-slate-500">Active Accounts</p>
+              <p className="text-xl font-bold text-slate-900 tabular-nums">{activeAccounts}</p>
+              <p className="text-[10px] text-slate-400">Can log in now</p>
             </div>
           </div>
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-center gap-4">
-            <div className="p-3 rounded-xl bg-amber-500 text-white shadow-md flex-shrink-0">
-              <LogIn className="w-5 h-5" />
+          <div className="bg-white border border-slate-200/90 rounded-xl p-4 flex items-center gap-3.5 shadow-xs">
+            <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center shrink-0">
+              <LogIn className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-amber-600 uppercase tracking-wider">Checked In Today</p>
-              <p className="text-3xl font-black text-amber-900">{checkedInToday}</p>
-              <p className="text-xs text-amber-400 mt-0.5">Currently at work</p>
+              <p className="text-[11px] font-medium text-slate-500">Checked In Today</p>
+              <p className="text-xl font-bold text-slate-900 tabular-nums">{checkedInToday}</p>
+              <p className="text-[10px] text-slate-400">Currently at work</p>
             </div>
           </div>
-          <div className="bg-red-50 border border-red-200 rounded-2xl p-5 flex items-center gap-4">
-            <div className="p-3 rounded-xl bg-red-500 text-white shadow-md flex-shrink-0">
-              <UserX className="w-5 h-5" />
+          <div className="bg-white border border-slate-200/90 rounded-xl p-4 flex items-center gap-3.5 shadow-xs">
+            <div className="h-9 w-9 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0">
+              <UserX className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-red-500 uppercase tracking-wider">Suspended</p>
-              <p className="text-3xl font-black text-red-900">{suspendedAccounts}</p>
-              <p className="text-xs text-red-400 mt-0.5">Access blocked</p>
+              <p className="text-[11px] font-medium text-slate-500">Suspended</p>
+              <p className="text-xl font-bold text-slate-900 tabular-nums">{suspendedAccounts}</p>
+              <p className="text-[10px] text-slate-400">Access blocked</p>
             </div>
           </div>
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-center gap-4">
-            <div className="p-3 rounded-xl bg-amber-500 text-white shadow-md flex-shrink-0">
-              <Key className="w-5 h-5" />
+          <div className="bg-white border border-slate-200/90 rounded-xl p-4 flex items-center gap-3.5 shadow-xs">
+            <div className="h-9 w-9 rounded-lg bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center shrink-0">
+              <Key className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-amber-600 uppercase tracking-wider">Pending Activation</p>
-              <p className="text-3xl font-black text-amber-900">{pendingActivationAccounts}</p>
-              <p className="text-xs text-amber-500 mt-0.5">Invite not accepted</p>
+              <p className="text-[11px] font-medium text-slate-500">Pending Activation</p>
+              <p className="text-xl font-bold text-slate-900 tabular-nums">{pendingActivationAccounts}</p>
+              <p className="text-[10px] text-slate-400">Invite not accepted</p>
             </div>
           </div>
         </div>
 
         {/* ── Search & Filter Bar ────────────────────────────────────────── */}
-        <Card className="bg-white border-[#E5E7EB] shadow-sm rounded-2xl overflow-hidden">
-          <CardHeader className="p-5 border-b border-[#F3F4F6]">
+        <Card className="bg-white border-slate-200/90 shadow-xs rounded-xl overflow-hidden">
+          <CardHeader className="p-4 sm:p-5 border-b border-slate-200/80">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <CardTitle className="text-base font-bold text-[#1F2937]">
+              <CardTitle className="text-base font-bold text-slate-900">
                 Credentials Directory
                 <span className="ml-2 text-sm text-[#6B7280] font-normal">({filteredCredentials.length} records)</span>
               </CardTitle>
