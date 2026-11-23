@@ -77,8 +77,8 @@
     {
       "type": "library",
       "name": "pypdf",
-      "version": "5.1.0",
-      "purl": "pkg:pypi/pypdf@5.1.0",
+      "version": "6.21.4",
+      "purl": "pkg:pypi/pypdf@6.21.4",
       "description": "Secure PDF parsing for resume and policy ingestion",
       "scope": "required"
     },
