@@ -94,7 +94,6 @@ async def _render_gemini(name,language,key):
     import os
     import httpx
     from app.services import gemini_engine, gemini_service
-    from app.api.gemini_live import DEFAULT_VOICE
     instruction=build_greeting_instruction(language,{"name":""},0,name)
     spoken=(await asyncio.to_thread(
         gemini_engine.chat_text,key,
@@ -103,7 +102,8 @@ async def _render_gemini(name,language,key):
     )).strip()
     if not spoken:raise RuntimeError("No greeting text")
     if len(spoken)>2400:raise RuntimeError("Greeting text too long")
-    voice=(os.getenv("GEMINI_LIVE_VOICE") or DEFAULT_VOICE).split("#",1)[0].strip() or DEFAULT_VOICE
+    from app.api.gemini_live import gemini_live_voice
+    voice=gemini_live_voice()  # same female-only voice as the calls
     payload={"contents":[{"role":"user","parts":[{"text":f"Say this warmly, as a phone call greeting: {spoken}"}]}],
              "generationConfig":{"responseModalities":["AUDIO"],"speechConfig":{"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":voice}}}}}
     async with httpx.AsyncClient(timeout=40) as http:

@@ -85,11 +85,11 @@ def _cache_key(text: str, language_code: str, speaker: str) -> str:
 
 
 def _gemini_voice(speaker: Optional[str]) -> str:
+    """Only female Gemini voices are ever used (see gemini_voices.py)."""
+    from app.services.gemini_voices import female_voice
+
     requested = (speaker or os.getenv("TAMIL_TTS_SPEAKER") or os.getenv("GEMINI_TAMIL_VOICE") or DEFAULT_TAMIL_VOICE or "Kore").strip()
-    if requested in VALID_GEMINI_VOICES:
-        return requested
-    print(f"[Gemini TTS] Voice '{requested}' is not a Gemini voice; using Kore.")
-    return "Kore"
+    return female_voice(requested)
 
 
 def _spoken_tamil_text(text: str) -> str:

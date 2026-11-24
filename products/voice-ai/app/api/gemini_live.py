@@ -35,7 +35,7 @@ import websockets
 from fastapi import APIRouter, WebSocket
 
 from app.database.db import get_db_connection
-from app.services import call_log_service, campaign_service, gemini_engine, suppression_service
+from app.services import call_log_service, campaign_service, gemini_engine, gemini_voices, suppression_service
 from app.services.audio_utils import pcm2ulaw, ulaw2pcm
 from app.services.conversation_service import save_conversation
 from app.services.plivo_stream import (
@@ -102,6 +102,11 @@ def gemini_live_model() -> str:
     return model if model.startswith("models/") else f"models/{model}"
 
 
+def gemini_live_voice() -> str:
+    """GEMINI_LIVE_VOICE, but only ever a female voice (male/unknown -> Kore)."""
+    return gemini_voices.female_voice(_env("GEMINI_LIVE_VOICE", DEFAULT_VOICE))
+
+
 def _int_env(name: str, default: int, low: int, high: int) -> int:
     try:
         return max(low, min(high, int(_env(name, str(default)))))
@@ -154,7 +159,10 @@ GEMINI_SPEAKING_RULES = (
     "You are on a live phone call. Speak naturally and briefly: one or two short sentences per "
     "reply, then let the customer talk. Speak Tamil unless the customer clearly asks for English. "
     "Never read out lists, links or long numbers digit by digit unless asked. If you could not "
-    "hear the customer clearly, ask them to repeat in one short sentence."
+    "hear the customer clearly, ask them to repeat in one short sentence. "
+    "You are a woman: from the first word to the last, speak as the same warm female "
+    "representative in the same voice. Never switch to a male voice, never imitate another "
+    "person's voice, and keep your own voice even when repeating what someone else said."
 )
 
 # On the production path these rules reach the model with EVERY reply
@@ -193,11 +201,13 @@ def input_transcription_config() -> dict:
 
 def build_setup_message(instructions: str, *, model: str, voice: str) -> dict:
     """The first message on the Live socket (see module docstring)."""
-    generation_config: dict[str, Any] = {"responseModalities": ["AUDIO"]}
-    if voice:
-        generation_config["speechConfig"] = {
-            "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}},
-        }
+    generation_config: dict[str, Any] = {
+        "responseModalities": ["AUDIO"],
+        # Always set, always female: without a voice the model picks its own.
+        "speechConfig": {
+            "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": gemini_voices.female_voice(voice)}},
+        },
+    }
     return {
         "setup": {
             "model": model,
@@ -519,7 +529,7 @@ async def gemini_live_call(
         return
     customer = {**customer, "id": customer_id}
     instructions, greeting = _build_instructions(db, customer, campaign_id, correlation_id)
-    model, voice = gemini_live_model(), _env("GEMINI_LIVE_VOICE", DEFAULT_VOICE)
+    model, voice = gemini_live_model(), gemini_live_voice()
     print(f"[GeminiLive] call starting | model={model} voice={voice} tenant={tenant_id} "
           f"instructions_chars={len(instructions)}")
 
