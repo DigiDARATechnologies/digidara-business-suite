@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconDownload, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPhoneCall, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconDownload, IconEdit, IconEye, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPhoneCall, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
 import api from "../api/client";
 import { pollAutomationSync } from "../utils/automationSync.js";
 import Badge from "../components/UI/Badge.jsx";
@@ -967,6 +967,7 @@ export default function Leads() {
     ...(canBulkLead ? [{ label: "", key: "select", render: (r) => <input type="checkbox" aria-label={`Select ${r.name}`} checked={selectedIds.includes(r.id)} onChange={(e) => { e.stopPropagation(); toggleSelected(r.id); }} onClick={(e) => e.stopPropagation()} /> }] : []),
     ...configuredColumns,
     { label: "Actions", key: "actions", render: (r) => <div className="row-actions icon-actions">
+      <button type="button" title="View lead details" aria-label={`View details for ${r.name}`} onClick={(e) => { e.stopPropagation(); openLead(r); }}><IconEye size={16} /></button>
       {canUpdateLead && <button title="Edit lead" onClick={(e) => { e.stopPropagation(); openEdit(r); }}><IconEdit size={16} /></button>}
       {can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(e) => { e.stopPropagation(); openMessage(r, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}
       {can(user, "communication", "send") && <button title="Send Email" onClick={(e) => { e.stopPropagation(); openMessage(r, "Email"); }}><IconMail size={16} /></button>}
@@ -1089,13 +1090,13 @@ export default function Leads() {
       {view === "table" ? (
         <section className="lead-results">
           <div className="lead-results-head"><div><strong>{resultTotal} matching lead{resultTotal === 1 ? "" : "s"}</strong><span>{categoryTabs.find((item) => item.value === categoryFilter)?.label || "All Leads"} · {filter === "all" ? "All statuses" : filter === "open" ? "Open leads" : (statusLabels[filter] || sentenceCase(filter))}</span></div><small>Page {page} of {totalPages}</small></div>
-          <div className="desktop-lead-table"><DataTable columns={columns} data={leads} onRow={openLead} empty="No leads match these filters." /></div>
+          <div className="desktop-lead-table"><DataTable columns={columns} data={leads} empty="No leads match these filters." /></div>
           <div className="mobile-lead-list">
-            {leads.map((lead) => <article className="mobile-lead-card" onClick={() => openLead(lead)} key={lead.id}>
+            {leads.map((lead) => <article className="mobile-lead-card" key={lead.id}>
               <header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || lead.status}</Badge></header>
               <div className="mobile-lead-badges"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><LeadPriorityBadge lead={lead} /></div>
               <dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</dd></div><div><dt>Assigned Staff</dt><dd>{assignedStaffName(lead, assignees)}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl>
-              <footer>{canBulkLead && <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label>}<div className="row-actions icon-actions">{canUpdateLead && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer>
+              <footer>{canBulkLead && <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label>}<div className="row-actions icon-actions"><button type="button" title="View lead details" aria-label={`View details for ${lead.name}`} onClick={(event) => { event.stopPropagation(); openLead(lead); }}><IconEye size={16} /></button>{canUpdateLead && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer>
             </article>)}
             {!leads.length && <div className="empty">No leads match these filters.</div>}
           </div>
