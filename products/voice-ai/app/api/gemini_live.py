@@ -60,6 +60,7 @@ HANGUP_GRACE_SECONDS = 1.5
 HANGUP_MAX_WAIT_SECONDS = 10.0
 INACTIVITY_HANGUP_SECONDS = 45.0
 PCMU_BYTES_PER_MS = 8  # 8 kHz, 1 byte per sample
+CALLER_SAMPLE_RATE = 8000  # Plivo caller audio, as sent to Gemini
 
 
 # ---------------------------------------------------------------- settings
@@ -180,6 +181,16 @@ GEMINI_ANSWER_RULES = "\n".join((
 ))
 
 
+def input_transcription_config() -> dict:
+    """Optional language hint for the caller's transcription, e.g.
+    GEMINI_LIVE_INPUT_LANGUAGE_CODES=ta,en. Unset (default) = Gemini's
+    automatic language detection, as before. The API documents languageCodes
+    on AudioTranscriptionConfig but does not confirm the native-audio models
+    honour it, so it stays opt-in until checked on a live call."""
+    codes = [c for c in _env("GEMINI_LIVE_INPUT_LANGUAGE_CODES").replace(" ", "").split(",") if c]
+    return {"languageCodes": codes} if codes else {}
+
+
 def build_setup_message(instructions: str, *, model: str, voice: str) -> dict:
     """The first message on the Live socket (see module docstring)."""
     generation_config: dict[str, Any] = {"responseModalities": ["AUDIO"]}
@@ -209,7 +220,7 @@ def build_setup_message(instructions: str, *, model: str, voice: str) -> dict:
                     "silenceDurationMs": _int_env("GEMINI_LIVE_SILENCE_MS", 600, 300, 2000),
                 },
             },
-            "inputAudioTranscription": {},
+            "inputAudioTranscription": input_transcription_config(),
             "outputAudioTranscription": {},
         }
     }
@@ -230,6 +241,101 @@ def speak_first_message(text: str) -> dict:
 
 def tool_response_message(call_id: str, name: str, result: str) -> dict:
     return {"toolResponse": {"functionResponses": [{"id": call_id, "name": name, "response": {"result": result}}]}}
+
+
+class TranscriptAssembler:
+    """Builds the call transcript from Gemini's transcription stream.
+
+    Gemini sends the caller's transcription (inputTranscription) "independently
+    of the other server messages" with "no guaranteed ordering" (Live API
+    reference), so the end of what the caller said can arrive AFTER the
+    model's turnComplete. Saving the caller's line at turnComplete cut those
+    words off and glued them onto the start of the caller's NEXT line.
+
+    A finished turn is therefore held, and caller words arriving while it is
+    held are placed by the best signal available:
+    1. the chunk's startOffset (where in the caller audio it was spoken):
+       before the turn finished -> late words of the held turn; after -> new;
+    2. otherwise a server voiceActivity ACTIVITY_START (caller began a new
+       sentence) closes the held turn at once;
+    3. otherwise the held turn is saved after a short grace period.
+    """
+
+    def __init__(self, grace_seconds: float) -> None:
+        self.grace_seconds = grace_seconds
+        self.user_text = ""
+        self.assistant_text = ""
+        self._pending_assistant: Optional[str] = None
+        self._pending_deadline = 0.0
+        self._pending_cut: Optional[float] = None
+        self._offsets_seen = False
+
+    def add_user(self, text: str, start_offset: Optional[float] = None) -> list[tuple[str, str]]:
+        """Adds caller words; returns the held turn's lines if these words
+        are proven to start a new turn (spoken after the held turn ended)."""
+        lines: list[tuple[str, str]] = []
+        if start_offset is not None:
+            self._offsets_seen = True
+            if self._pending_cut is not None and start_offset >= self._pending_cut:
+                lines = self._flush_pending()
+        self.user_text += text or ""
+        return lines
+
+    def add_assistant(self, text: str) -> None:
+        self.assistant_text += text or ""
+
+    def caller_started_speaking(self) -> list[tuple[str, str]]:
+        """Server voiceActivity ACTIVITY_START. Offsets, when the model sends
+        them, are more exact (a late tail can still arrive after this)."""
+        return [] if self._offsets_seen else self._flush_pending()
+
+    def turn_complete(self, now: float, caller_audio_seconds: Optional[float] = None) -> list[tuple[str, str]]:
+        """Holds this turn; returns the previous held turn's lines, if any."""
+        lines = self._flush_pending()
+        self._pending_assistant, self.assistant_text = self.assistant_text, ""
+        self._pending_deadline = now + self.grace_seconds
+        self._pending_cut = caller_audio_seconds
+        return lines
+
+    def due(self, now: float) -> list[tuple[str, str]]:
+        """The held turn's lines once its grace period is over."""
+        if self._pending_assistant is not None and now >= self._pending_deadline:
+            return self._flush_pending()
+        return []
+
+    def flush_all(self) -> list[tuple[str, str]]:
+        """Everything still unsaved, in order (call ending)."""
+        lines = self._flush_pending()
+        lines += self._lines(self.user_text, self.assistant_text)
+        self.user_text = self.assistant_text = ""
+        return lines
+
+    def _flush_pending(self) -> list[tuple[str, str]]:
+        if self._pending_assistant is None:
+            return []
+        lines = self._lines(self.user_text, self._pending_assistant)
+        self.user_text, self._pending_assistant, self._pending_cut = "", None, None
+        return lines
+
+    @staticmethod
+    def _lines(user: str, assistant: str) -> list[tuple[str, str]]:
+        return [(who, text.strip()) for who, text in (("user", user), ("assistant", assistant)) if text.strip()]
+
+
+def duration_seconds(value: Any) -> Optional[float]:
+    """Protobuf Duration as JSON ("1.250s") or {"seconds", "nanos"} -> seconds."""
+    try:
+        if isinstance(value, str) and value.endswith("s"):
+            return float(value[:-1])
+        if isinstance(value, dict):
+            return float(value.get("seconds") or 0) + float(value.get("nanos") or 0) / 1e9
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def transcript_grace_seconds() -> float:
+    return _int_env("GEMINI_LIVE_TRANSCRIPT_GRACE_MS", 1000, 0, 5000) / 1000
 
 
 class Downsampler24kTo8k:
@@ -421,10 +527,11 @@ async def gemini_live_call(
         "call_sid": None, "stream_sid": None, "ending": False, "end_reason": None,
         "ending_since": None, "hangup_done": False, "audio_sent_bytes": 0,
         "first_audio_at": None, "last_caller_activity": time.monotonic(),
-        "user_text": "", "assistant_text": "", "greeted": False,
+        "greeted": False, "caller_audio_samples": 0,
     }
     usage = {"input_audio": 0, "input_text": 0, "output_audio": 0, "output_text": 0}
     transcript: list[str] = []
+    lines_in = TranscriptAssembler(transcript_grace_seconds())
     downsampler = Downsampler24kTo8k()
 
     def save_line(speaker: str, text: str) -> None:
@@ -437,6 +544,18 @@ async def gemini_live_call(
                 save_conversation(db, customer_id, speaker, text, call_sid=state["call_sid"])
             except Exception as exc:
                 print(f"[GeminiLive] conversation save failed: {exc}")
+
+    def save_lines(lines: list[tuple[str, str]]) -> None:
+        for speaker, text in lines:
+            save_line(speaker, text)
+            # Checked on the caller's complete line, late words included.
+            if speaker == "user" and state["call_sid"] and is_do_not_call_intent(text):
+                record_opt_out(db, tenant_id=tenant_id, customer_id=customer_id,
+                               phone=str(customer.get("phone") or ""), call_sid=state["call_sid"])
+
+    async def save_held_turn() -> None:
+        await asyncio.sleep(lines_in.grace_seconds)
+        save_lines(lines_in.due(time.monotonic()))
 
     async def hang_up(reason: str) -> None:
         if state["hangup_done"] or not state["call_sid"]:
@@ -498,7 +617,9 @@ async def gemini_live_call(
                     elif kind == "media":
                         payload = media_payload(event)
                         if payload:
-                            await gemini.send(json.dumps(audio_input_message(base64.b64decode(payload))))
+                            mulaw = base64.b64decode(payload)
+                            state["caller_audio_samples"] += len(mulaw)  # 1 byte per 8 kHz sample
+                            await gemini.send(json.dumps(audio_input_message(mulaw)))
                     elif kind == "stop":
                         return
 
@@ -519,14 +640,19 @@ async def gemini_live_call(
                                 )))
                     if "goAway" in msg:
                         print(f"[GeminiLive] server goAway: {msg['goAway']}")
+                    if (msg.get("voiceActivity") or {}).get("type") == "ACTIVITY_START":
+                        save_lines(lines_in.caller_started_speaking())
                     content = msg.get("serverContent")
                     if not content:
                         continue
                     if content.get("inputTranscription"):
-                        state["user_text"] += content["inputTranscription"].get("text") or ""
+                        heard = content["inputTranscription"]
+                        save_lines(lines_in.add_user(
+                            heard.get("text") or "", duration_seconds(heard.get("startOffset")),
+                        ))
                         state["last_caller_activity"] = time.monotonic()
                     if content.get("outputTranscription"):
-                        state["assistant_text"] += content["outputTranscription"].get("text") or ""
+                        lines_in.add_assistant(content["outputTranscription"].get("text") or "")
                     if content.get("interrupted") and state["stream_sid"]:
                         await websocket.send_json(clear_audio(state["stream_sid"]))
                         state["audio_sent_bytes"] = 0
@@ -543,13 +669,10 @@ async def gemini_live_call(
                         await websocket.send_json(play_audio(base64.b64encode(mulaw).decode("ascii")))
                         state["audio_sent_bytes"] += len(mulaw)
                     if content.get("turnComplete"):
-                        user_text, state["user_text"] = state["user_text"], ""
-                        assistant_text, state["assistant_text"] = state["assistant_text"], ""
-                        save_line("user", user_text)
-                        save_line("assistant", assistant_text)
-                        if user_text and is_do_not_call_intent(user_text) and state["call_sid"]:
-                            record_opt_out(db, tenant_id=tenant_id, customer_id=customer_id,
-                                           phone=str(customer.get("phone") or ""), call_sid=state["call_sid"])
+                        save_lines(lines_in.turn_complete(
+                            time.monotonic(), state["caller_audio_samples"] / CALLER_SAMPLE_RATE,
+                        ))
+                        asyncio.create_task(save_held_turn())
                         if state["stream_sid"]:
                             await websocket.send_json(checkpoint(state["stream_sid"], f"gemini_turn_{len(transcript)}"))
                         if state["ending"]:
@@ -574,8 +697,10 @@ async def gemini_live_call(
     except Exception as exc:
         print(f"[GeminiLive] call error: {type(exc).__name__}: {exc}")
     finally:
-        save_line("user", state["user_text"])
-        save_line("assistant", state["assistant_text"])
+        try:
+            save_lines(lines_in.flush_all())
+        except Exception as exc:
+            print(f"[GeminiLive] final transcript save failed: {type(exc).__name__}: {exc}")
         await asyncio.to_thread(_finalize, state["call_sid"], customer_id, tenant_id, model, voice,
                                 transcript, usage, int(time.monotonic() - started_at), record_shared_service_usage)
         db.close()

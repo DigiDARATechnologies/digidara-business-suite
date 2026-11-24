@@ -4002,3 +4002,11 @@ Screenshot showed the form and Google button clipped at the right edge. Fixed in
 ## 2026-11-18 -- Campaign setup guide
 
 - Added `docs/CAMPAIGN_SETUP_GUIDE.md` for people creating campaigns: where the AI gets information (objective first sentence = opening line, AI prompt, campaign-scoped Knowledge Base, Q&A bank rebuilt on save), built-in behaviour not to repeat, field-by-field guidance, Q&A-format knowledge rules, question coverage checklist, full GIA Goa example with [fill in] placeholders, lead file columns, test steps, problems/fixes, templates. Verified against current code; omitted `{customer_name}` because only the English prompt path substitutes it.
+
+## 2026-11-24 -- Gemini Live: caller words saved in the wrong turn
+
+- Report: call transcripts on the Gemini Live path (every workspace since 21 Nov) were wrong.
+- Cause (code + Google's Live API reference): `inputTranscription` "is sent independently of the other server messages and there is no guaranteed ordering". `gemini_live.py` saved the caller's line at the model's `turnComplete`, so caller words arriving after it were cut from that line and glued onto the start of the caller's next line. The do-not-call check also ran on the cut-off text.
+- Fix: `TranscriptAssembler` holds each finished turn and places late caller words by (1) the chunk's `startOffset` against the caller audio sent when the turn finished, else (2) a server `voiceActivity` `ACTIVITY_START`, else (3) a grace period (`GEMINI_LIVE_TRANSCRIPT_GRACE_MS`, default 1000). The do-not-call check runs on the complete caller line, including at call end. Optional `GEMINI_LIVE_INPUT_LANGUAGE_CODES` sends a `languageCodes` hint (default off: Google does not confirm native-audio models honour it).
+- Not verified: whether gemini-3.8-live actually sends `startOffset` or `voiceActivity` (documented, optional); recognition accuracy itself (wrong words) is the model's and is not changed by this fix. No real call was placed or recording reviewed.
+- Tests: `tests/test_gemini_live.py` +13, including two that run the real call handler against fake Plivo/Gemini sockets (both fail on the old code). Full suite 1541 OK, 1 skipped (Python 3.11, as CI).

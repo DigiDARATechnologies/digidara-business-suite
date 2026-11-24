@@ -121,6 +121,79 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual((resp["id"], resp["name"], resp["response"]), ("id1", "end_call", {"result": "ok"}))
 
 
+class TranscriptLanguageHintTests(unittest.TestCase):
+    def test_no_hint_by_default(self):
+        with patch.dict(os.environ, {"GEMINI_LIVE_INPUT_LANGUAGE_CODES": ""}):
+            setup = gl.build_setup_message("R", model="models/m", voice="")["setup"]
+        self.assertEqual(setup["inputAudioTranscription"], {})
+
+    def test_opt_in_language_codes(self):
+        with patch.dict(os.environ, {"GEMINI_LIVE_INPUT_LANGUAGE_CODES": " ta, en ,"}):
+            setup = gl.build_setup_message("R", model="models/m", voice="")["setup"]
+        self.assertEqual(setup["inputAudioTranscription"], {"languageCodes": ["ta", "en"]})
+
+
+class TranscriptAssemblerTests(unittest.TestCase):
+    """Gemini's caller transcription has no guaranteed order: its tail can
+    arrive after turnComplete. Those words must stay in their own turn."""
+
+    def test_late_caller_words_stay_in_their_turn(self):
+        t = gl.TranscriptAssembler(grace_seconds=1.0)
+        t.add_user("எனக்கு Goa tour ")
+        t.add_assistant("சரி, Goa tour விவரம் சொல்றேன்.")
+        self.assertEqual(t.turn_complete(now=10.0), [])       # held, not cut off
+        t.add_user("price வேணும்")                             # late tail of the same turn
+        self.assertEqual(t.due(now=10.5), [])                  # still in grace
+        self.assertEqual(t.due(now=11.0), [
+            ("user", "எனக்கு Goa tour price வேணும்"),
+            ("assistant", "சரி, Goa tour விவரம் சொல்றேன்."),
+        ])
+        t.add_user("next question")
+        t.add_assistant("answer")
+        t.turn_complete(now=20.0)
+        self.assertEqual(t.flush_all(), [("user", "next question"), ("assistant", "answer")])
+
+    def test_greeting_turn_has_no_empty_caller_line(self):
+        t = gl.TranscriptAssembler(grace_seconds=1.0)
+        t.add_assistant("வணக்கம்!")
+        t.turn_complete(now=0.0)
+        self.assertEqual(t.due(now=1.0), [("assistant", "வணக்கம்!")])
+
+    def test_next_turn_completing_saves_the_held_one_first_in_order(self):
+        t = gl.TranscriptAssembler(grace_seconds=5.0)
+        t.add_user("one")
+        t.add_assistant("reply one")
+        t.turn_complete(now=0.0)
+        t.add_assistant("reply two")
+        self.assertEqual(t.turn_complete(now=1.0), [("user", "one"), ("assistant", "reply one")])
+        self.assertEqual(t.flush_all(), [("assistant", "reply two")])
+
+    def test_call_end_saves_everything_in_order(self):
+        t = gl.TranscriptAssembler(grace_seconds=5.0)
+        t.add_user("bye")
+        t.add_assistant("goodbye")
+        t.turn_complete(now=0.0)
+        t.add_user(" hello?")
+        t.add_assistant("partial")
+        self.assertEqual(t.flush_all(), [("user", "bye hello?"), ("assistant", "goodbye"),
+                                         ("assistant", "partial")])
+        self.assertEqual(t.flush_all(), [])
+        self.assertEqual(t.due(now=99.0), [])
+
+    def test_grace_setting_is_clamped(self):
+        with patch.dict(os.environ, {"GEMINI_LIVE_TRANSCRIPT_GRACE_MS": "99999"}):
+            self.assertEqual(gl.transcript_grace_seconds(), 5.0)
+        with patch.dict(os.environ, {"GEMINI_LIVE_TRANSCRIPT_GRACE_MS": ""}):
+            self.assertEqual(gl.transcript_grace_seconds(), 1.0)
+
+    def test_call_handler_uses_the_assembler_not_turn_complete_cutoff(self):
+        import inspect
+        src = inspect.getsource(gl.gemini_live_call)
+        self.assertIn("lines_in.turn_complete(", src)
+        self.assertIn("lines_in.flush_all()", src)
+        self.assertNotIn('state["user_text"]', src)
+
+
 class DownsamplerTests(unittest.TestCase):
     def test_averages_triples_and_carries_leftovers(self):
         d = gl.Downsampler24kTo8k()
@@ -262,6 +335,173 @@ class AnswerQualityTests(unittest.TestCase):
              patch.dict(os.environ, {"FULL_KNOWLEDGE_MAX_TOKENS": "1000"}):
             self.assertIsNone(memory_kb.get_full_knowledge("ta", tenant_id=1, db=None))            # production unchanged
             self.assertIsNotNone(memory_kb.get_full_knowledge("ta", tenant_id=1, db=None, max_tokens=60000))
+
+
+
+def run_fake_call(gemini_script, grace_ms="100", media_bytes=16000):
+    """Runs the real call handler with a fake Plivo socket and a fake Gemini
+    socket. gemini_script(gates) is an async generator of Gemini messages;
+    once it sets gates["greeted"], Plivo sends media_bytes of caller audio
+    (8000 bytes = 1 s) and sets gates["media"]."""
+    import asyncio
+    import json
+
+    saved, opt_outs, finalized = [], [], {}
+
+    class FakeGemini:
+        def __init__(self, gates):
+            self.gates = gates
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def send(self, data):
+            json.loads(data)
+
+        async def recv(self):
+            return json.dumps({"setupComplete": {}})
+
+        def __aiter__(self):
+            async def gen():
+                async for message in gemini_script(self.gates):
+                    yield json.dumps(message)
+                self.gates["finished"].set()
+                await asyncio.sleep(3600)
+            return gen()
+
+    class FakePlivo:
+        def __init__(self, gates):
+            self.gates = gates
+            self.url = type("U", (), {"path": "/ws/plivo/gemini", "query": ""})()
+            self.headers, self.query_params = {}, {}
+
+        async def accept(self):
+            pass
+
+        async def close(self, code=None, reason=None):
+            raise AssertionError(f"call closed early: {reason}")
+
+        async def send_json(self, data):
+            pass
+
+        async def iter_text(self):
+            yield json.dumps({"event": "start"})
+            await self.gates["greeted"].wait()
+            payload = base64.b64encode(b"\xff" * media_bytes).decode()
+            yield json.dumps({"event": "media", "media": {"payload": payload}})
+            await asyncio.sleep(0)
+            self.gates["media"].set()
+            await self.gates["finished"].wait()
+            await asyncio.sleep(0.25)
+            yield json.dumps({"event": "stop"})
+
+    class DbStub(Db):
+        def close(self):
+            pass
+
+    async def run():
+        gates = {name: asyncio.Event() for name in ("greeted", "media", "finished")}
+        env = {"PLIVO_VALIDATE_WEBSOCKET_SIGNATURES": "false", "GEMINI_LIVE_TRANSCRIPT_GRACE_MS": grace_ms}
+        with patch.dict(os.environ, env), \
+             patch.object(gl, "validate_stream_token", return_value=True), \
+             patch.object(gl, "_validate_context", return_value=5), \
+             patch.object(gl, "get_db_connection", return_value=DbStub()), \
+             patch.object(gl, "gemini_key_for_call", return_value="k"), \
+             patch.object(gl, "_build_instructions", return_value=("RULES", "greet")), \
+             patch.object(gl, "parse_start", return_value=("CALL1", "S1")), \
+             patch.object(gl, "media_payload", side_effect=lambda e: e["media"]["payload"]), \
+             patch.object(gl.websockets, "connect", return_value=FakeGemini(gates)), \
+             patch.object(gl, "save_conversation",
+                          side_effect=lambda db, cid, who, text, call_sid: saved.append((who, text))), \
+             patch.object(gl, "record_opt_out", side_effect=lambda db, **kw: opt_outs.append(kw)), \
+             patch.object(gl, "_finalize", side_effect=lambda *a: finalized.setdefault("transcript", a[5])), \
+             patch("app.api.openai_realtime._load_stream_customer",
+                   return_value={"tenant_id": 5, "phone": "+919800000000"}):
+            await gl.gemini_live_call(FakePlivo(gates), customer_id=7, campaign_id=3,
+                                      correlation_id="c1", token="t")
+
+    asyncio.run(run())
+    return saved, opt_outs, finalized.get("transcript")
+
+
+def said(**content):
+    return {"serverContent": content}
+
+
+class LiveCallTranscriptTests(unittest.TestCase):
+    """The real call handler, with caller words arriving AFTER turnComplete."""
+
+    EXPECTED = [
+        ("assistant", "Hello, this is DigiDARA."),
+        ("user", "please do not call me again"),
+        ("assistant", "Sorry to bother you."),
+    ]
+
+    def test_audio_offsets_place_late_and_new_caller_words(self):
+        async def script(gates):
+            yield said(outputTranscription={"text": "Hello, this is DigiDARA."})
+            yield said(turnComplete=True)                 # caller audio so far: 0 s
+            gates["greeted"].set()
+            await gates["media"].wait()                   # caller audio now: 2 s
+            yield said(inputTranscription={"text": "please do not ", "startOffset": "0.400s"})
+            yield said(outputTranscription={"text": "Sorry to bother you."})
+            yield said(turnComplete=True)                 # held turn ends at 2 s of audio
+            yield said(inputTranscription={"text": "call me again", "startOffset": "1.500s"})  # late
+            yield {"voiceActivity": {"type": "ACTIVITY_START"}}   # offsets win over this
+            yield said(inputTranscription={"text": "hello?",
+                                           "startOffset": {"seconds": 2, "nanos": 600000000}})
+
+        # A 5 s grace proves the offsets, not the timer, split the turns.
+        saved, opt_outs, transcript = run_fake_call(script, grace_ms="5000")
+        self.assertEqual(saved, self.EXPECTED + [("user", "hello?")])
+        self.assertEqual(transcript, [f"{w}: {t}" for w, t in self.EXPECTED] + ["user: hello?"])
+        self.assertEqual([o["call_sid"] for o in opt_outs], ["CALL1"])
+
+    def test_without_offsets_voice_activity_and_grace_place_caller_words(self):
+        async def script(gates):
+            yield said(outputTranscription={"text": "Hello, this is DigiDARA."})
+            yield said(turnComplete=True)
+            gates["greeted"].set()
+            await gates["media"].wait()
+            yield {"voiceActivity": {"type": "ACTIVITY_START"}}   # caller starts a new sentence
+            yield said(inputTranscription={"text": "please do not "})
+            yield said(outputTranscription={"text": "Sorry to bother you."})
+            yield said(turnComplete=True)
+            yield said(inputTranscription={"text": "call me again"})   # late tail, inside grace
+
+        saved, opt_outs, transcript = run_fake_call(script)
+        self.assertEqual(saved, self.EXPECTED)
+        self.assertEqual(transcript, [f"{w}: {t}" for w, t in self.EXPECTED])
+        self.assertEqual(len(opt_outs), 1)
+
+
+class OffsetParsingTests(unittest.TestCase):
+    def test_duration_forms(self):
+        self.assertEqual(gl.duration_seconds("1.250s"), 1.25)
+        self.assertEqual(gl.duration_seconds({"seconds": "3", "nanos": 500000000}), 3.5)
+        self.assertIsNone(gl.duration_seconds(None))
+        self.assertIsNone(gl.duration_seconds("garbage"))
+
+    def test_assembler_offsets(self):
+        t = gl.TranscriptAssembler(grace_seconds=60)
+        t.add_user("a ", 0.1)
+        t.add_assistant("A")
+        t.turn_complete(now=0, caller_audio_seconds=2.0)
+        self.assertEqual(t.add_user("tail", 1.9), [])
+        self.assertEqual(t.caller_started_speaking(), [])          # offsets known: not trusted
+        self.assertEqual(t.add_user("new", 2.1), [("user", "a tail"), ("assistant", "A")])
+        self.assertEqual(t.flush_all(), [("user", "new")])
+
+    def test_voice_activity_closes_held_turn_without_offsets(self):
+        t = gl.TranscriptAssembler(grace_seconds=60)
+        t.add_user("a")
+        t.add_assistant("A")
+        t.turn_complete(now=0)
+        self.assertEqual(t.caller_started_speaking(), [("user", "a"), ("assistant", "A")])
+        self.assertEqual(t.caller_started_speaking(), [])
 
 
 if __name__ == "__main__":
