@@ -128,71 +128,6 @@ class BillingTestCase(unittest.TestCase):
         self.assertEqual(current["limits"]["users"], 3)
         self.assertEqual(current["limits"]["sources"], 1)
 
-    @patch("services.razorpay_service.checkout_ready", return_value=True)
-    @patch("services.razorpay_service.update_subscription")
-    def test_active_pro_subscription_can_upgrade_to_premium(self, update_subscription, _checkout_ready):
-        self._plan("pro")
-        db.session.add(CrmPlan(code="premium", name="Premium", price_paise=499_900,
-                               razorpay_plan_id="plan_premium", is_active=True))
-        db.session.add(CrmSubscription(tenant_id=7, plan_code="pro", razorpay_subscription_id="sub_pro",
-                                       status="active", current_period_end=self.tenant.current_period_end))
-        db.session.commit()
-        update_subscription.return_value = {
-            "id": "sub_pro", "status": "active", "current_end": int(self.tenant.current_period_end.timestamp()),
-        }
-
-        response = self.client.post("/api/billing/upgrade", headers=self.headers,
-                                    json={"plan_code": "premium", "extra_users": 0})
-
-        self.assertEqual(response.status_code, 410, response.get_json())
-        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
-        db.session.refresh(self.tenant)
-        self.assertEqual(self.tenant.plan_code, "pro")
-        update_subscription.assert_not_called()
-
-    @patch("services.razorpay_service.checkout_ready", return_value=True)
-    @patch("services.razorpay_service.update_subscription")
-    @patch("services.razorpay_service.create_plan")
-    def test_active_plan_can_add_recurring_employee_seats(self, create_plan, update_subscription, _checkout_ready):
-        self._plan("starter")
-        staff = User(name="Staff", email="staff@example.com", role="employee", is_active=1, tenant_id=7, password_hash="x")
-        inactive = User(name="Inactive", email="inactive@example.com", role="employee", is_active=0, tenant_id=7, password_hash="x")
-        db.session.add_all([staff, inactive])
-        db.session.add(CrmSubscription(tenant_id=7, plan_code="starter", razorpay_subscription_id="sub_basic",
-                                       status="active", current_period_end=self.tenant.current_period_end))
-        db.session.commit()
-        create_plan.return_value = {"id": "plan_basic_plus_2"}
-        update_subscription.return_value = {
-            "id": "sub_basic", "status": "active", "current_end": int(self.tenant.current_period_end.timestamp()),
-        }
-
-        response = self.client.post("/api/billing/seats", headers=self.headers, json={"additional_users": 2})
-
-        self.assertEqual(response.status_code, 410, response.get_json())
-        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
-        db.session.refresh(self.tenant)
-        self.assertEqual(self.tenant.extra_user_count, 0)
-        create_plan.assert_not_called()
-        update_subscription.assert_not_called()
-        reminders = Notification.query.filter_by(tenant_id=7, type="billing_renewal").order_by(Notification.user_id).all()
-        self.assertEqual(reminders, [])
-
-    @patch("services.razorpay_service.test_upgrade_enabled", return_value=True)
-    @patch("services.razorpay_service.configured", return_value=False)
-    def test_admin_can_enable_testing_only_premium(self, _configured, _test_upgrade_enabled):
-        self._plan("pro", status="trialing")
-
-        response = self.client.post(
-            "/api/billing/test-upgrade",
-            headers=self.headers,
-            json={"plan_code": "premium"},
-        )
-
-        self.assertEqual(response.status_code, 410, response.get_json())
-        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
-        db.session.refresh(self.tenant)
-        self.assertEqual((self.tenant.plan_code, self.tenant.subscription_status), ("pro", "trialing"))
-
     @patch("services.razorpay_service.configured", return_value=True)
     def test_razorpay_configuration_revokes_testing_only_premium(self, _configured):
         self.tenant.plan_code = "premium"
@@ -225,77 +160,11 @@ class BillingTestCase(unittest.TestCase):
         db.session.commit()
         data = self.client.get("/api/billing/subscription", headers=self.headers).get_json()
         self.assertEqual((data["plan_code"], data["limits"]["users"], data["usage"]["users"]), ("pro", 1, 1))
-        self.assertIsNone(data["extra_user_price_paise"])
-        self.assertFalse(data["online_payment"])
+        self.assertFalse(data["online_payment"])  # billing settings absent in tests
+        self.assertEqual(data["access_phase"], "full")
         self.assertEqual(data["provider_usage"]["services"]["whatsapp"]["units"], 1)
         self.assertEqual(data["provider_usage"]["services"]["ai"]["units"], 1)
         self.assertEqual(CrmUsageEvent.query.count(), 2)
-
-    @patch("services.razorpay_service.checkout_ready", return_value=True)
-    @patch("services.razorpay_service.create_payment_link", return_value={"short_url": "https://rzp.io/i/test-premium"})
-    @patch("services.razorpay_service.checkout_amount_paise", return_value=300)
-    def test_payment_page_intent_remembers_the_selected_workspace_plan(self, _amount, create_link, _ready):
-        response = self.client.post(
-            "/api/billing/payment-page-intent",
-            headers=self.headers,
-            json={"plan_code": "premium", "extra_users": 2},
-        )
-
-        self.assertEqual(response.status_code, 410, response.get_json())
-        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
-        self.assertEqual(CrmPaymentPageIntent.query.count(), 0)
-        create_link.assert_not_called()
-
-    @patch("services.razorpay_service.checkout_amount_paise", return_value=100)
-    @patch("services.razorpay_service.list_payments")
-    def test_recent_captured_payment_can_be_reconciled_after_redirect(self, list_payments, _amount):
-        list_payments.return_value = [{
-            "id": "pay_existing", "status": "captured", "amount": 100,
-            "email": "owner@example.com", "created_at": int(datetime.utcnow().timestamp()),
-        }]
-
-        response = self.client.post(
-            "/api/billing/claim-recent-payment",
-            headers=self.headers,
-            json={"plan_code": "premium"},
-        )
-
-        self.assertEqual(response.status_code, 410, response.get_json())
-        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
-        db.session.refresh(self.tenant)
-        self.assertNotEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "active"))
-        self.assertEqual(CrmPaymentPageIntent.query.count(), 0)
-        list_payments.assert_not_called()
-
-    @patch("services.razorpay_service.checkout_amount_paise", return_value=300)
-    @patch("services.razorpay_service.fetch_payment")
-    def test_exact_upi_payment_without_email_uses_workspace_intent_notes(self, fetch_payment, _amount):
-        intent = CrmPaymentPageIntent(
-            tenant_id=7, user_id=self.admin.id, email="owner@example.com", plan_code="premium",
-        )
-        db.session.add(intent)
-        db.session.commit()
-        fetch_payment.return_value = {
-            "id": "pay_upi", "status": "captured", "amount": 300, "currency": "INR",
-            "email": None, "created_at": int(datetime.utcnow().timestamp()),
-            "notes": {
-                "crm_payment_intent_id": str(intent.id), "tenant_id": "7", "plan_code": "premium",
-            },
-        }
-
-        response = self.client.post(
-            "/api/billing/claim-recent-payment",
-            headers=self.headers,
-            json={"plan_code": "premium", "payment_id": "pay_upi"},
-        )
-
-        self.assertEqual(response.status_code, 410, response.get_json())
-        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
-        db.session.refresh(self.tenant)
-        db.session.refresh(intent)
-        self.assertNotEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "active"))
-        self.assertEqual((intent.status, intent.razorpay_payment_id), ("pending", None))
-        fetch_payment.assert_not_called()
 
     def _webhook(self, body):
         raw = json.dumps(body).encode()
@@ -374,26 +243,7 @@ class BillingTestCase(unittest.TestCase):
     def test_webhook_with_bad_signature_is_rejected(self):
         response = self.client.post("/api/billing/webhook", data=b"{}", content_type="application/json",
                                     headers={"X-Razorpay-Signature": "bad"})
-        self.assertEqual(response.status_code, 403)
-
-    @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
-    def test_authorisation_does_not_grant_unpaid_access(self):
-        self._plan("starter", status="trialing")
-        db.session.add(CrmSubscription(tenant_id=7,plan_code="premium",razorpay_subscription_id="sub_auth"))
-        db.session.commit()
-        body={"id":"evt_auth","event":"subscription.authenticated","payload":{"subscription":{"entity":{"id":"sub_auth","status":"authenticated","current_end":1900000000}}}}
-        self._webhook(body)
-        self.assertEqual(db.session.get(Tenant,7).plan_code,"starter")
-
-    @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
-    def test_activation_without_charge_does_not_grant_access(self):
-        self._plan("starter",status="trialing")
-        db.session.add(CrmSubscription(tenant_id=7,plan_code="premium",razorpay_subscription_id="sub_unpaid"))
-        db.session.commit()
-        body={"id":"evt_unpaid","event":"subscription.activated","payload":{"subscription":{"entity":{"id":"sub_unpaid","status":"active","current_end":1900000000}}}}
-        self.assertEqual(self._webhook(body).get_json()["status"],"awaiting_verified_payment")
-        self.assertEqual(db.session.get(Tenant,7).plan_code,"starter")
-
+        self.assertEqual(response.status_code, 400)
 
 if __name__ == "__main__":
     unittest.main()

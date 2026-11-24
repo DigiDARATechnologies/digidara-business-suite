@@ -4,8 +4,9 @@ from extensions import db
 
 
 class CrmPlan(db.Model):
-    """Sellable plans. Rows mirror services/plan_service.PLAN_CATALOG; only
-    razorpay_plan_id is account-specific (scripts/sync_razorpay_plans.py)."""
+    """Sellable plans. Rows mirror services/plan_service.PLAN_CATALOG.
+    razorpay_plan_id is historical only: autopay plan IDs now come from the
+    RZP_CRM_PLAN_* server settings and this app never creates Razorpay plans."""
 
     __tablename__ = "crm_plans"
 
@@ -33,8 +34,53 @@ class CrmSubscription(db.Model):
     status = db.Column(db.String(30), nullable=False, default="created")
     current_period_end = db.Column(db.DateTime, nullable=True)
     extra_user_count = db.Column(db.Integer, nullable=False, default=0)
+    # Razorpay autopay (migrations/20261125_razorpay_autopay.sql). Legacy rows
+    # (everything created before autopay) are priced from their own stored
+    # values and are never patched or repriced by this application.
+    razorpay_plan_id = db.Column(db.String(64), nullable=True)
+    cycle = db.Column(db.String(20), nullable=False, default="monthly")
+    payment_method = db.Column(db.String(20), nullable=True)
+    amount_paise = db.Column(db.Integer, nullable=True)
+    current_start = db.Column(db.DateTime, nullable=True)
+    start_at = db.Column(db.DateTime, nullable=True)
+    cancel_at_cycle_end = db.Column(db.Boolean, nullable=False, default=False)
+    replaces_subscription_id = db.Column(db.String(64), nullable=True)
+    pending_since = db.Column(db.DateTime, nullable=True)
+    is_legacy = db.Column(db.Boolean, nullable=False, default=False)
+    scheduled_plan_code = db.Column(db.String(40), nullable=True)
+    scheduled_change_at = db.Column(db.DateTime, nullable=True)
+    last_payment_error = db.Column(db.String(255), nullable=True)
+    last_payment_failed_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    __table_args__ = (
+        db.Index("idx_crm_subscriptions_tenant_status", "tenant_id", "status"),
+    )
+
+
+class CrmBillingPayment(db.Model):
+    """One captured autopay charge (subscription.charged), unique per payment."""
+
+    __tablename__ = "crm_billing_payments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
+    razorpay_subscription_id = db.Column(db.String(64), nullable=True)
+    razorpay_payment_id = db.Column(db.String(80), nullable=False, unique=True)
+    razorpay_invoice_id = db.Column(db.String(80), nullable=True)
+    amount_paise = db.Column(db.Integer, nullable=False)
+    plan_code = db.Column(db.String(40), nullable=True)
+    period_start = db.Column(db.DateTime, nullable=True)
+    period_end = db.Column(db.DateTime, nullable=True)
+    invoice_url = db.Column(db.String(500), nullable=True)
+    paid_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.Index("idx_crm_billing_payments_tenant", "tenant_id", "paid_at"),
+        db.Index("idx_crm_billing_payments_invoice", "razorpay_invoice_id"),
+    )
 
 
 class CrmFeature(db.Model):
@@ -156,6 +202,9 @@ class CrmPaymentEvent(db.Model):
     event_id = db.Column(db.String(80), nullable=False, unique=True)
     event_type = db.Column(db.String(80), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    payload = db.Column(db.Text().with_variant(db.Text(length=4294967295), "mysql"), nullable=True)
+    processed_at = db.Column(db.DateTime, nullable=True)
+    error = db.Column(db.String(255), nullable=True)
 
 
 class CrmPaymentPageIntent(db.Model):
@@ -182,7 +231,8 @@ class CrmPaymentPageIntent(db.Model):
 
 
 class CrmPlanVariant(db.Model):
-    """Cached Razorpay plan for a base plan plus recurring extra seats."""
+    """Historical: Razorpay plans once created for base plan + extra seats.
+    The extra-seat add-on is retired; rows are kept for reconciliation."""
 
     __tablename__ = "crm_plan_variants"
 

@@ -19,4 +19,4 @@ Razorpay credentials and webhook secrets are server-only settings and are never 
 
 ## Recurring billing on the approved account
 
-Production uses BILLING_GST_INCLUSIVE=true, BILLING_LIVE_VALIDATION_ENABLED=false and BILLING_CHECKOUT_ENABLED=true. Configure the approved account API credentials and a product-specific RAZORPAY_WEBHOOK_SECRET privately. Base catalog prices exclude GST; the recurring provider plans include 18% GST. Store the new account plan IDs in crm_plans; retain existing paid allowances and review old unfinished checkouts before account migration.
+CRM subscriptions use Razorpay monthly autopay with plan IDs from server settings (RZP_CRM_PLAN_*); the CRM never creates Razorpay plans. Deploy steps, settings and the live test are in docs/RAZORPAY_AUTOPAY.md. Base catalogue prices exclude GST; the Razorpay plans include 18% GST. Pre-autopay subscriptions are kept as legacy at their original price.

@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS tenants (
     extra_user_count INT NOT NULL DEFAULT 0,
     entitlement_version VARCHAR(30) NOT NULL DEFAULT 'legacy_v1',
     subscription_started_at DATETIME NULL,
+    trial_ends_at DATETIME NULL,
+    billing_issue_since DATETIME NULL,
+    billing_gstin VARCHAR(15) NULL,
+    billing_legal_name VARCHAR(190) NULL,
+    billing_state VARCHAR(60) NULL,
     deleted_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1376,12 +1381,27 @@ CREATE TABLE IF NOT EXISTS crm_subscriptions (
     status                   VARCHAR(30) NOT NULL DEFAULT 'created',
     current_period_end       DATETIME NULL,
     extra_user_count         INT NOT NULL DEFAULT 0,
+    razorpay_plan_id         VARCHAR(64) NULL,
+    cycle                    VARCHAR(20) NOT NULL DEFAULT 'monthly',
+    payment_method           VARCHAR(20) NULL,
+    amount_paise             INT NULL,
+    current_start            DATETIME NULL,
+    start_at                 DATETIME NULL,
+    cancel_at_cycle_end      TINYINT(1) NOT NULL DEFAULT 0,
+    replaces_subscription_id VARCHAR(64) NULL,
+    pending_since            DATETIME NULL,
+    is_legacy                TINYINT(1) NOT NULL DEFAULT 0,
+    scheduled_plan_code      VARCHAR(40) NULL,
+    scheduled_change_at      DATETIME NULL,
+    last_payment_error       VARCHAR(255) NULL,
+    last_payment_failed_at   DATETIME NULL,
     created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_crm_subscriptions_rzp (razorpay_subscription_id),
     KEY idx_crm_subscriptions_tenant (tenant_id),
+    KEY idx_crm_subscriptions_tenant_status (tenant_id, status),
     CONSTRAINT fk_crm_subscriptions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1402,9 +1422,33 @@ CREATE TABLE IF NOT EXISTS crm_payment_events (
     event_id   VARCHAR(80) NOT NULL,
     event_type VARCHAR(80) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    payload    LONGTEXT NULL,
+    processed_at DATETIME NULL,
+    error      VARCHAR(255) NULL,
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_crm_payment_events (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_billing_payments (
+    id                       INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id                INT UNSIGNED NOT NULL,
+    razorpay_subscription_id VARCHAR(64) NULL,
+    razorpay_payment_id      VARCHAR(80) NOT NULL,
+    razorpay_invoice_id      VARCHAR(80) NULL,
+    amount_paise             INT NOT NULL,
+    plan_code                VARCHAR(40) NULL,
+    period_start             DATETIME NULL,
+    period_end               DATETIME NULL,
+    invoice_url              VARCHAR(500) NULL,
+    paid_at                  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_crm_billing_payments_payment (razorpay_payment_id),
+    KEY idx_crm_billing_payments_tenant (tenant_id, paid_at),
+    KEY idx_crm_billing_payments_invoice (razorpay_invoice_id),
+    CONSTRAINT fk_crm_billing_payments_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS crm_payment_page_intents (

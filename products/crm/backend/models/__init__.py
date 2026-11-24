@@ -4,6 +4,7 @@ from .tenant import Tenant
 from .tenant_sync_source import IntegrationConnectCode, TenantSyncSource
 from .inbound_webhook import InboundWebhook
 from .billing import (
+    CrmBillingPayment,
     CrmFeature,
     CrmPaymentEvent,
     CrmPaymentPageIntent,
@@ -63,6 +64,7 @@ __all__ = [
     "CrmUsageTransaction",
     "CrmSubscriptionHistory",
     "CrmPaymentEvent",
+    "CrmBillingPayment",
     "CrmPaymentPageIntent",
     "CrmPlanVariant",
     "CrmUsageEvent",

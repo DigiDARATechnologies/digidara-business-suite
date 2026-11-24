@@ -39,13 +39,28 @@ function PrivateRoute({ children, page, superAdmin = false }) {
   if (superAdmin && !user.is_super_admin) return <Navigate to="/dashboard" replace />;
   if (page && !can(user, page)) return <Shell><div className="access-denied"><strong>Access denied</strong><span>You do not have permission to open this page.</span><Link to="/dashboard">Back to dashboard</Link></div></Shell>;
   if (!superAdmin && planLoading) return <div className="boot">Checking your CRM plan...</div>;
-  if (!superAdmin && subscription?.read_only && page !== "settings") {
-    return <Navigate to="/settings?tab=billing&trial=ended" replace />;
+  if (!superAdmin && !user.is_super_admin && subscription?.locked) {
+    // Locked workspace: Admins can only reach billing; Employees see a notice.
+    if (user.role !== "admin") return <SubscriptionInactive />;
+    if (page !== "settings") return <Navigate to="/settings?tab=billing&locked=1" replace />;
   }
+  // Read-only workspaces can still view data; the server rejects changes and
+  // the shell shows the billing banner.
   if (pageRequiresPlan(page) && !planAllowsPage(subscription, page)) {
     return <Navigate to={`/settings?tab=billing&upgrade=${encodeURIComponent(page)}`} replace />;
   }
   return <Shell>{children}</Shell>;
+}
+
+function SubscriptionInactive() {
+  const { logout } = useAuth();
+  return <div className="subscription-inactive" role="alert">
+    <div>
+      <h1>Subscription inactive</h1>
+      <p>Your workspace subscription is inactive. Please contact your admin.</p>
+      <button className="btn secondary" type="button" onClick={() => logout()}>Sign out</button>
+    </div>
+  </div>;
 }
 
 // 10 Oct 2026: /login in a new or duplicated tab showed the form although the

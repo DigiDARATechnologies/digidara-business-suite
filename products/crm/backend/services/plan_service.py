@@ -95,7 +95,11 @@ BLUEPRINT_RULES: dict[str, tuple[str, str]] = {
 }
 
 # Still allowed while a workspace is read-only (ended trial / no paid plan).
-READ_ONLY_ALLOWED_PREFIXES = ("/api/auth", "/api/account", "/api/billing", "/api/settings", "/api/health")
+READ_ONLY_ALLOWED_PREFIXES = ("/api/auth", "/api/account", "/api/billing", "/api/razorpay", "/api/settings", "/api/health")
+# Still allowed once a workspace is locked: sign-in/out, billing and webhooks,
+# plus read-only company settings so the billing page can render its shell.
+LOCKED_ALLOWED_PREFIXES = ("/api/auth", "/api/account", "/api/billing", "/api/razorpay", "/api/health")
+LOCKED_ALLOWED_GET_PREFIXES = ("/api/settings",)
 
 
 class PlanLimitError(Exception):
@@ -118,6 +122,8 @@ def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
             "status": current["status"],
             "plan_code": current["plan_code"],
             "read_only": current["read_only"],
+            "locked": current["locked"],
+            "access": current["access"],
             "period_end": current["period_end"],
             "limits": {
                 "users": plan["limits"]["active_users"],
@@ -140,15 +146,19 @@ def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
         from services import razorpay_service
         if razorpay_service.configured():
             status, code = "trialing", "premium"
+    from services.billing_access import evaluate, is_read_only
+
     if bool(getattr(tenant, "billing_exempt", False)):
-        return {"status": "exempt", "plan_code": "premium", "read_only": False,
+        return {"status": "exempt", "plan_code": "premium", "read_only": False, "locked": False,
+                "access": evaluate(tenant, now, status="exempt"),
                 "limits": dict(UNLIMITED), "period_end": None}
     if status == "legacy":
         status, code = "trialing", "premium"
     if status == "trialing" and period_end is None:
         created_at = getattr(tenant, "created_at", None) or now
         period_end = created_at + timedelta(days=TRIAL_DAYS)
-    expired = status in {"cancelled", "halted", "expired"} or (period_end is not None and now >= period_end)
+    access = evaluate(tenant, now, status=status, period_end=period_end)
+    expired = is_read_only(access)
     if status == "trialing":
         limits = {key: PLANS["premium"][key] for key in UNLIMITED}
     else:
@@ -157,9 +167,11 @@ def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
         if limits["users"] is not None:
             limits["users"] += max(0, int(getattr(tenant, "extra_user_count", 0) or 0))
     return {
-        "status": "expired" if expired else status,
+        "status": "expired" if expired and status not in {"cancelled", "halted", "suspended"} else status,
         "plan_code": code,
         "read_only": expired,
+        "locked": access["phase"] == "locked",
+        "access": access,
         "limits": limits,
         "period_end": period_end,
     }
@@ -174,6 +186,7 @@ def start_trial(tenant: Any, now: Optional[datetime] = None) -> None:
     tenant.subscription_status = "trialing"
     tenant.subscription_started_at = now
     tenant.current_period_end = now + timedelta(days=V2_TRIAL_DAYS)
+    tenant.trial_ends_at = tenant.current_period_end
     tenant.extra_user_count = 0
 
 
@@ -281,6 +294,13 @@ def enforce_request(request: Any, tenant: Any) -> Optional[PlanLimitError]:
     if tenant is None:
         return None
     current = state(tenant)
+    if current.get("locked") and request.method != "OPTIONS" \
+            and not request.path.startswith(LOCKED_ALLOWED_PREFIXES) \
+            and not (request.method in {"GET", "HEAD"} and request.path.startswith(LOCKED_ALLOWED_GET_PREFIXES)):
+        return PlanLimitError(
+            "This workspace subscription is inactive. An administrator can restore access from Plan & Billing.",
+            "SUBSCRIPTION_LOCKED",
+        )
     if current["read_only"] and request.method not in {"GET", "HEAD", "OPTIONS"} \
             and not request.path.startswith(READ_ONLY_ALLOWED_PREFIXES):
         if getattr(tenant, "entitlement_version", None) == "catalog_v2":

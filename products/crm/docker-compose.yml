@@ -168,6 +168,25 @@ services:
       - crm-net
       - digidara-shared-net
 
+  # Hourly Razorpay autopay reconciliation (missed-webhook safety net). Never
+  # creates or changes subscriptions; idles with a logged error until billing
+  # settings are configured.
+  billing-reconcile-worker:
+    <<: *app-security
+    build:
+      context: ./backend
+      target: prod
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DB_HOST: shared-mysql
+      DB_PORT: "3306"
+      DB_NAME: digidara_crm12
+    command: ["python", "run_billing_reconcile.py"]
+    networks:
+      - crm-net
+      - digidara-shared-net
+
 networks:
   crm-net:
     driver: bridge

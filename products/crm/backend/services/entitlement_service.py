@@ -22,7 +22,7 @@ from services.subscription_catalog import (
 )
 
 
-ACTIVE_STATUSES = {"active", "trialing", "exempt", "testing"}
+ACTIVE_STATUSES = {"active", "trialing", "authenticated", "exempt", "testing"}
 ENDED_STATUSES = {"cancelled", "expired", "halted", "suspended", "unpaid"}
 
 
@@ -66,9 +66,13 @@ def get_active_subscription(tenant_or_id: Tenant | int, now: datetime | None = N
         if version == CATALOGUE_VERSION:
             plan_code = "business"
 
-    expired_by_date = period_end is not None and now >= period_end
-    read_only = status in ENDED_STATUSES or expired_by_date
-    effective_status = "expired" if expired_by_date and status not in {"suspended"} else status
+    from services.billing_access import evaluate, is_read_only
+
+    access = evaluate(tenant, now, status=status, period_end=period_end)
+    read_only = is_read_only(access)
+    effective_status = status
+    if read_only and status not in ENDED_STATUSES and status != "suspended":
+        effective_status = "expired"
     return {
         "tenant_id": tenant.id,
         "catalogue_version": version,
@@ -77,6 +81,8 @@ def get_active_subscription(tenant_or_id: Tenant | int, now: datetime | None = N
         "period_start": getattr(tenant, "subscription_started_at", None),
         "period_end": period_end,
         "read_only": read_only,
+        "locked": access["phase"] == "locked",
+        "access": access,
         "is_legacy": version != CATALOGUE_VERSION,
     }
 

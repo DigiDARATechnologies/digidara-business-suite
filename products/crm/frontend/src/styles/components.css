@@ -6519,3 +6519,35 @@ input[type="radio"]:focus {
   .super-admin-kpis { grid-template-columns: 1fr 1fr; }
   .tenant-drawer dl > div { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* Razorpay monthly autopay (Plan & Billing) */
+.billing-banner { padding: 12px 16px; border-radius: 10px; border: 1px solid var(--border, #e5e7eb); background: var(--primary-light); color: var(--text); font-weight: 600; line-height: 1.5; }
+.billing-banner.red { border-color: #f3b4b4; background: #fff1f1; color: #9b1c1c; }
+.billing-banner.amber { border-color: #f1d18a; background: #fff8e6; color: #7a4d00; }
+.billing-banner.info { border-color: color-mix(in srgb, var(--primary) 30%, var(--border)); }
+[data-theme="dark"] .billing-banner.red { background: #3a1414; color: #ffb4b4; border-color: #6b2525; }
+[data-theme="dark"] .billing-banner.amber { background: #3a2c0d; color: #ffd98a; border-color: #6b5220; }
+.app-billing-banner { margin: 0 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.app-billing-banner a { font-weight: 800; color: inherit; text-decoration: underline; }
+.billing-status-card .eyebrow { color: var(--primary); font-size: 12px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+.billing-status-card h2 { margin: 4px 0 0; }
+.billing-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.billing-note { margin: 8px 0 0; color: var(--text2); font-size: 14px; line-height: 1.55; }
+.billing-plans.autopay-plans { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.autopay-plans .billing-plan { min-height: 0; }
+.autopay-plans .billing-price { font-size: 30px; margin: 10px 0 2px; }
+.autopay-plans .billing-price small { margin-left: 4px; font-size: 14px; }
+.billing-total { margin: 0 0 6px; color: var(--text2); font-size: 13px; font-weight: 700; }
+.billing-payments { width: 100%; border-collapse: collapse; }
+.billing-payments th, .billing-payments td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border, #e5e7eb); white-space: nowrap; }
+.billing-details-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: end; }
+.billing-details-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: var(--text2); }
+.billing-details-form input, .billing-details-form select { width: 100%; }
+.billing-confirm { display: grid; gap: 10px; padding: 4px 2px; }
+.billing-confirm p { margin: 0; line-height: 1.55; }
+.subscription-inactive { display: grid; place-items: center; min-height: 70vh; padding: 24px; }
+.subscription-inactive > div { max-width: 520px; display: grid; gap: 12px; text-align: center; padding: 32px; border: 1px solid var(--border, #e5e7eb); border-radius: 16px; background: var(--surface); }
+.subscription-inactive h1 { margin: 0; font-size: 24px; }
+.subscription-inactive p { margin: 0; color: var(--text2); line-height: 1.6; }
+@media (max-width: 1200px) { .billing-plans.autopay-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .billing-plans.autopay-plans, .billing-details-form { grid-template-columns: 1fr; } }
