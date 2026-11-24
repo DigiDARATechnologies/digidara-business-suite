@@ -26,6 +26,7 @@ services:
       RATELIMIT_STORAGE_URI: redis://shared-redis:6379/0
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-${SECRET_KEY}}
       DB_HOST: shared-mysql
       DB_PORT: "3306"
       DB_USER: ${DB_USER:-digidara}
@@ -111,6 +112,7 @@ services:
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-${SECRET_KEY}}
       DB_HOST: shared-mysql
       DB_PORT: "3306"
       DB_USER: ${DB_USER:-digidara}
