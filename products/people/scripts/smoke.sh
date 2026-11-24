@@ -1,8 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-base_url="${PEOPLE_SMOKE_BASE_URL:-http://127.0.0.1:8080}"
+base_url="${PEOPLE_SMOKE_BASE_URL:-}"
 attempts="${PEOPLE_SMOKE_ATTEMPTS:-90}"
+
+# The self-hosted deploy script uses an isolated Compose project whose
+# frontend port can be published dynamically.  Discover its port when the
+# caller did not provide a target URL.  For a normal local stack there is no
+# people-test container, so the documented localhost:8080 default remains.
+if [[ -z "$base_url" ]]; then
+  deploy_project="${PEOPLE_DEPLOY_PROJECT:-people-test}"
+  if command -v docker >/dev/null 2>&1; then
+    frontend_id="$(docker ps -q --filter "name=${deploy_project}-frontend" | head -n 1)"
+    if [[ -n "$frontend_id" ]]; then
+      frontend_port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' "$frontend_id" 2>/dev/null || true)"
+      if [[ -n "$frontend_port" ]]; then
+        base_url="http://127.0.0.1:${frontend_port}"
+      fi
+    fi
+  fi
+  base_url="${base_url:-http://127.0.0.1:8080}"
+fi
 
 request() {
   curl --fail --silent --show-error --max-time 10 "$1"
