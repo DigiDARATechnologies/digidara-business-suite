@@ -5,21 +5,44 @@ base_url="${PEOPLE_SMOKE_BASE_URL:-}"
 attempts="${PEOPLE_SMOKE_ATTEMPTS:-90}"
 
 # The self-hosted deploy script uses an isolated Compose project whose
-# frontend port can be published dynamically.  Discover its port when the
-# caller did not provide a target URL.  For a normal local stack there is no
-# people-test container, so the documented localhost:8080 default remains.
+# frontend port can be published dynamically. Discover its port when the
+# caller did not provide a target URL.
 if [[ -z "$base_url" ]]; then
   deploy_project="${PEOPLE_DEPLOY_PROJECT:-people-test}"
+  discovered_port=""
   if command -v docker >/dev/null 2>&1; then
     frontend_id="$(docker ps -q --filter "name=${deploy_project}-frontend" | head -n 1)"
     if [[ -n "$frontend_id" ]]; then
-      frontend_port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' "$frontend_id" 2>/dev/null || true)"
-      if [[ -n "$frontend_port" ]]; then
-        base_url="http://127.0.0.1:${frontend_port}"
+      discovered_port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' "$frontend_id" 2>/dev/null || true)"
+      if [[ -z "$discovered_port" ]]; then
+        discovered_port="$(docker port "$frontend_id" 80 2>/dev/null | awk -F: '{print $NF}' | head -n 1 || true)"
       fi
     fi
   fi
-  base_url="${base_url:-http://127.0.0.1:8080}"
+
+  # Probe candidate ports to find which one responds to People backend health
+  candidates=()
+  [[ -n "$discovered_port" ]] && candidates+=("$discovered_port")
+  [[ -n "${FRONTEND_PORT:-}" ]] && candidates+=("${FRONTEND_PORT}")
+  candidates+=(8081 8080)
+
+  for port in "${candidates[@]}"; do
+    if curl --fail --silent --max-time 2 "http://127.0.0.1:${port}/api/health" >/dev/null 2>&1; then
+      base_url="http://127.0.0.1:${port}"
+      break
+    fi
+  done
+
+  # Fallback when services are still starting up
+  if [[ -z "$base_url" ]]; then
+    if [[ -n "$discovered_port" ]]; then
+      base_url="http://127.0.0.1:${discovered_port}"
+    elif [[ -n "${FRONTEND_PORT:-}" ]]; then
+      base_url="http://127.0.0.1:${FRONTEND_PORT}"
+    else
+      base_url="http://127.0.0.1:8080"
+    fi
+  fi
 fi
 
 request() {
