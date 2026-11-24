@@ -38,6 +38,7 @@ from app.database.db import get_db_connection
 from app.services import call_log_service, campaign_service, gemini_engine, gemini_voices, suppression_service
 from app.services.audio_utils import pcm2ulaw, ulaw2pcm
 from app.services.conversation_service import save_conversation
+from app.services.spoken_prices import spoken_prices
 from app.services.plivo_stream import (
     checkpoint, clear_audio, media_payload, parse_start, play_audio,
     validate_stream_token, websocket_signature_url,
@@ -162,7 +163,12 @@ GEMINI_SPEAKING_RULES = (
     "hear the customer clearly, ask them to repeat in one short sentence. "
     "You are a woman: from the first word to the last, speak as the same warm female "
     "representative in the same voice. Never switch to a male voice, never imitate another "
-    "person's voice, and keep your own voice even when repeating what someone else said."
+    "person's voice, and keep your own voice even when repeating what someone else said. "
+    "PRICES: say every price in English number words exactly as written in the knowledge, "
+    "for example 'forty-five thousand rupees', even in a Tamil sentence. Say it slowly and "
+    "clearly in its own short sentence, one price at a time. Never say a currency symbol, "
+    "commas, '/-' or the digits one by one. If the caller asks the price again, repeat the "
+    "same words more slowly."
 )
 
 # On the production path these rules reach the model with EVERY reply
@@ -456,7 +462,8 @@ def _build_instructions(db, customer: dict, campaign_id: int, correlation_id: st
     greeting =rt._greeting_instruction(
         customer, language, tenant_name, str(receptionist.get("greeting") or "").strip(), campaign,
     )
-    return instructions, greeting
+    # Gemini speaks this text directly: prices must already be in spoken words.
+    return spoken_prices(instructions), spoken_prices(greeting)
 
 
 def record_opt_out(db, *, tenant_id: int, customer_id: int, phone: str, call_sid: str) -> None:
