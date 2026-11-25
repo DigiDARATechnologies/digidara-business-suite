@@ -3,7 +3,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Download, CalendarDays, FileText, Plane, ArrowRight, IndianRupee, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { downloadPayslip } from "@/lib/payslip-download";
+import { downloadPayslip, payslipFromRecord } from "@/lib/payslip-download";
 import { useAuth } from "@/hooks/use-auth-hook";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { toast } from "sonner";
@@ -15,6 +15,10 @@ interface PayslipRecord {
     month: string;
     basic_salary: number;
     allowances: number;
+    hra?: number;
+    pf_deduction?: number;
+    tds?: number;
+    register?: any;
     allowance_type?: string | null;
     allowance_reason?: string | null;
     allowance_manually_updated?: boolean;
@@ -170,17 +174,7 @@ export default function EmployeeReports() {
 
         setDownloadingPayslipId(record.id);
         try {
-            await downloadPayslip({
-                employeeName: user?.name || "",
-                department: user?.department || "Staff",
-                month: record.month,
-                basicSalary: record.basic_salary,
-                allowances: record.allowances,
-                allowanceType: record.allowance_type,
-                allowanceReason: record.allowance_reason,
-                netSalary: record.net_salary,
-                paymentDate: record.payment_date,
-            });
+            await downloadPayslip(payslipFromRecord(record, user?.name || "", user?.department || "Staff"));
             toast.success("Payslip prepared", {
                 description: "Select Save as PDF in the print window to download your payslip.",
             });
@@ -202,7 +196,7 @@ export default function EmployeeReports() {
 
                 {/* Header */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-[#00BCD4]/10 rounded-full blur-[100px] -z-10 pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-[#06B6D4]/10 rounded-full blur-[100px] -z-10 pointer-events-none" />
                     <div>
                         <h1 className="text-3xl font-display font-bold text-[#1F2937] tracking-tight">My Reports</h1>
                         <p className="text-[#6B7280] mt-1 text-sm leading-relaxed">Generate and download official reports and payslips for your personal records.</p>
@@ -295,7 +289,7 @@ export default function EmployeeReports() {
                                                 onClick={() => handlePayslipDownload(p)}
                                                 disabled={downloadingPayslipId !== null}
                                                 aria-label={`Download payslip for ${monthLabel}`}
-                                                className="w-full h-10 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs gap-2 shadow-sm transition-all hover:shadow-md disabled:cursor-wait"
+                                                className="w-full h-10 rounded-xl bg-[#2456E5] hover:bg-[#1C44C2] text-white font-bold text-xs gap-2 shadow-sm transition-all hover:shadow-md disabled:cursor-wait"
                                             >
                                                 {downloadingPayslipId === p.id ? (
                                                     <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Preparing PDF...</>

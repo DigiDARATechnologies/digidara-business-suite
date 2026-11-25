@@ -65,6 +65,34 @@ def settlement_moment(now,value,today=None):
     return datetime.datetime.combine(payment_day(value,today),now.time())
 
 
+PF_RATE = Decimal('0.12')
+PF_WAGE_SHARE = Decimal('0.70')   # EPF wages = Basic + DA = 70% of fixed pay (same rule as the salary register)
+
+
+def auto_pf(basic, hra=0):
+    """Employee EPF at 12% of EPF wages, rounded to the whole rupee."""
+    fixed = money(basic) + money(hra)
+    return money((fixed * PF_WAGE_SHARE * PF_RATE).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+
+
+MESSAGES = {
+    'INVALID_AMOUNT': 'Enter valid amounts (numbers of zero or more).',
+    'INVALID_NET_AMOUNT': 'Deductions are higher than the earnings, so the net salary would be negative.',
+    'INVALID_PERIOD': 'Choose a valid month.',
+    'NOT_FOUND': 'This salary record was not found. Refresh the page and try again.',
+    'PAYROLL_IMMUTABLE': 'This salary is already paid, so the payroll record is locked. Use the payslip editor to change what the payslip shows.',
+    'INVALID_PAYROLL': 'Some of the values sent are not allowed.',
+    'ALLOWANCE_REASON_REQUIRED': 'Choose an allowance type and enter a reason when an allowance is added.',
+    'INVALID_PAYROLL_TRANSITION': 'This payment cannot be moved to its next step from its current status.',
+    'PAYROLL_NOT_SETTLEABLE': 'This salary cannot be paid in its current status.',
+    'INVALID_PAYABLE': 'The adjustments make the payable amount negative.',
+}
+
+
+def message(code):
+    return MESSAGES.get(code, 'The payroll action could not be completed.')
+
+
 def totals(basic,hra,allowances,pf,tds):
     values=[money(value) for value in (basic,hra,allowances,pf,tds)]
     deductions=(values[3]+values[4]).quantize(MONEY)
@@ -86,7 +114,7 @@ def payroll(conn, tenant_id, payroll_id, lock=False):
         cursor.close()
 
 
-def generate(conn,tenant_id,period):
+def generate(conn,tenant_id,period,refresh_pf=False):
     period=month(period)
     cursor=dict_cursor(conn)
     count=0
@@ -97,13 +125,26 @@ def generate(conn,tenant_id,period):
                           AND (COALESCE(e.basic_salary,0) + COALESCE(e.hra,0) + COALESCE(e.allowances,0)) > 0
                           AND (u.role IS NULL OR u.role NOT IN ('Admin','Administrator'))""",(tenant_id,))
         for employee in cursor.fetchall():
+            pf=employee['pf_deduction'] or auto_pf(employee['basic_salary'] or 0,employee['hra'] or 0)
             values=totals(employee['basic_salary'] or 0,employee['hra'] or 0,employee['allowances'] or 0,
-                          employee['pf_deduction'] or 0,employee['tds'] or 0)
+                          pf,employee['tds'] or 0)
             cursor.execute("""INSERT IGNORE INTO payroll
                            (tenant_id,employee_id,month,basic_salary,hra,allowances,pf_deduction,tds,deductions,net_salary,status)
                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending')""",
                            (tenant_id,employee['id'],period,*values))
             count += cursor.rowcount
+        if refresh_pf:
+            # Fill the automatic PF on pending records that were created before PF was automatic.
+            cursor.execute("""SELECT id,basic_salary,hra,allowances,tds FROM payroll
+                              WHERE tenant_id=%s AND month=%s AND status='Pending' AND COALESCE(pf_deduction,0)=0""",(tenant_id,period))
+            for row in cursor.fetchall():
+                pf=auto_pf(row['basic_salary'] or 0,row['hra'] or 0)
+                try:
+                    v=totals(row['basic_salary'] or 0,row['hra'] or 0,row['allowances'] or 0,pf,row['tds'] or 0)
+                except PayrollError:
+                    continue
+                cursor.execute("UPDATE payroll SET pf_deduction=%s,deductions=%s,net_salary=%s WHERE id=%s AND tenant_id=%s AND status='Pending'",
+                               (v[3],v[5],v[6],row['id'],tenant_id))
         return count
     finally:
         cursor.close()
@@ -113,9 +154,12 @@ def update_draft(conn,tenant_id,payroll_id,data):
     row=payroll(conn,tenant_id,payroll_id,True)
     if row['status'] not in ('Pending','Paid'):
         raise PayrollError('PAYROLL_IMMUTABLE',409)
-    allowed={'basic_salary','hra','allowances','pf_deduction','tds','allowance_type','allowance_reason'}
+    allowed={'basic_salary','hra','allowances','pf_deduction','tds','allowance_type','allowance_reason','auto_pf'}
     if not isinstance(data,dict) or set(data)-allowed:
         raise PayrollError('INVALID_PAYROLL')
+    data=dict(data)
+    if data.pop('auto_pf',False):
+        data['pf_deduction']=auto_pf(data.get('basic_salary',row['basic_salary']),data.get('hra',row['hra']))
     values=totals(*(data.get(key,row[key]) for key in ('basic_salary','hra','allowances','pf_deduction','tds')))
     allowance_type=str(data.get('allowance_type',row.get('allowance_type')) or '').strip()[:100] or None
     reason=str(data.get('allowance_reason',row.get('allowance_reason')) or '').strip()[:500] or None
@@ -127,7 +171,9 @@ def update_draft(conn,tenant_id,payroll_id,data):
                        deductions=%s,net_salary=%s,allowance_type=%s,allowance_reason=%s,
                        allowance_manually_updated=%s WHERE id=%s AND tenant_id=%s AND status=%s""",
                        (*values,allowance_type,reason,bool(allowance_type or reason),payroll_id,tenant_id,row['status']))
-        if cursor.rowcount!=1:
+        # The row was read FOR UPDATE and its status verified above. MySQL reports 0 affected rows when the
+        # new values equal the old ones, so only an unexpected multi-row update is an error.
+        if cursor.rowcount>1:
             raise PayrollError('PAYROLL_IMMUTABLE',409)
         net=values[-1]
         if row['status']=='Paid':

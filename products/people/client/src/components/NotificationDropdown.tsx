@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Bell, CheckCircle, Clock, Edit, CheckSquare, UserPlus, Trash2, LogOut, RefreshCw } from "lucide-react";
+import { Bell, CheckCircle, Clock, Edit, CheckSquare, UserPlus, Briefcase, Trash2, LogOut, RefreshCw, Cake } from "lucide-react";
 import { useLocation } from "wouter";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 
@@ -22,10 +22,13 @@ const READ_KEY = "digidara_read_notifications";
 const getIconForType = (type: string) => {
     switch (type) {
         case "Leave": return Edit;
+        case "WorkRequest": return Briefcase;
         case "Resignation": return LogOut;
         case "Payroll": return Clock;
         case "Attendance": return CheckSquare;
         case "Employee": return UserPlus;
+        case "FamilyEvent":
+        case "Birthday": return Cake;
         default: return Bell;
     }
 };
@@ -33,10 +36,13 @@ const getIconForType = (type: string) => {
 const getColorForType = (type: string): string => {
     switch (type) {
         case "Leave": return "text-amber-600 bg-amber-100";
+        case "WorkRequest": return "text-violet-600 bg-violet-100";
         case "Resignation": return "text-red-600 bg-red-100";
         case "Payroll": return "text-emerald-600 bg-emerald-100";
         case "Attendance": return "text-orange-600 bg-orange-100";
         case "Employee": return "text-blue-600 bg-blue-100";
+        case "FamilyEvent":
+        case "Birthday": return "text-pink-600 bg-pink-100";
         default: return "text-gray-600 bg-gray-100";
     }
 };
@@ -90,7 +96,7 @@ const saveReadIds = (ids: Set<string>) => {
     } catch { }
 };
 
-export function NotificationDropdown() {
+export function NotificationDropdown({ isAdmin = false }: { isAdmin?: boolean }) {
     const [allNotifications, setAllNotifications] = useState<Notification[]>([]);
     const [readIds, setReadIds] = useState<Set<string>>(loadReadIds);
     const [clearedIds, setClearedIds] = useState<Set<string>>(loadClearedIds);
@@ -106,24 +112,32 @@ export function NotificationDropdown() {
     const fetchNotifications = useCallback(async () => {
         setIsLoading(true);
         try {
-            const res = await fetchWithAuth("/api/notifications/");
-            const data = await res.json();
-            if (data.success && Array.isArray(data.data)) {
-                const mapped: Notification[] = data.data.map((n: any) => ({
-                    ...n,
-                    id: String(n.id),
-                    icon: getIconForType(n.type),
-                    color: n.color || getColorForType(n.type),
-                    time: getRelativeTime(n.created_at),
-                }));
-                setAllNotifications(mapped);
-            }
-        } catch {
-            setAllNotifications([]);
+            const load = async (url: string): Promise<any[]> => {
+                try {
+                    const res = await fetchWithAuth(url);
+                    const json = await res.json();
+                    return json.success && Array.isArray(json.data) ? json.data : [];
+                } catch {
+                    return [];
+                }
+            };
+            // Everyone gets co-worker birthday reminders; admins also get action items.
+            const [adminItems, birthdays] = await Promise.all([
+                isAdmin ? load("/api/notifications/") : Promise.resolve([]),
+                load("/api/notifications/birthdays"),
+            ]);
+            const mapped: Notification[] = [...birthdays, ...adminItems].map((n: any) => ({
+                ...n,
+                id: String(n.id),
+                icon: getIconForType(n.type),
+                color: n.color || getColorForType(n.type),
+                time: n.countdown || getRelativeTime(n.created_at),
+            }));
+            setAllNotifications(mapped);
         } finally {
             setIsLoading(false);
         }
-    }, []);
+    }, [isAdmin]);
 
     useEffect(() => {
         fetchNotifications();
@@ -157,10 +171,14 @@ export function NotificationDropdown() {
         setIsOpen(false);
         fetchWithAuth(`/api/notifications/${notif.id}/read`, { method: "PUT" }).catch(() => { });
         if (notif.type === "Leave") setLocation("/approvals/monitor");
+        else if (notif.type === "WorkRequest") setLocation("/approvals/work-requests");
         else if (notif.type === "Resignation") setLocation("/admin/resignation-management");
         else if (notif.type === "Payroll") setLocation("/payroll-run/history");
         else if (notif.type === "Attendance") setLocation("/attendance/summary");
         else if (notif.type === "Employee") setLocation("/employees/profiles");
+        else if (notif.type === "FamilyEvent") {
+            setLocation(notif.reference_id ? `/employees/profile/${notif.reference_id}` : "/dashboard");
+        }
     };
 
     const dismissOne = (e: React.MouseEvent, notif: Notification) => {
@@ -197,25 +215,25 @@ export function NotificationDropdown() {
                     setIsOpen(nextOpen);
                     if (nextOpen) fetchNotifications();
                 }}
-                aria-label={`Admin notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
-                className="h-9 w-9 rounded-xl flex items-center justify-center relative text-slate-500 hover:text-blue-600 transition-all hover:bg-slate-50 border border-slate-200/90 bg-white shadow-2xs"
+                aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
+                className="p-2.5 rounded-2xl relative text-[#6B7280] hover:text-[#2456E5] transition-all duration-300 ease-in-out hover:bg-[#2456E5]/5 border border-[#E5E7EB] hover:border-[#2456E5]/20 bg-white shadow-sm"
             >
-                <Bell className="h-4 w-4" />
+                <Bell className="h-5 w-5" />
                 {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-rose-500 flex items-center justify-center text-[9px] font-bold text-white shadow-2xs border-2 border-white animate-pulse">
+                    <span className="absolute top-1.5 right-1.5 h-4 w-4 rounded-full bg-[#EF4444] flex items-center justify-center text-[10px] font-bold text-white shadow-sm border border-white animate-pulse">
                         {unreadCount > 9 ? "9+" : unreadCount}
                     </span>
                 )}
             </button>
 
             {isOpen && (
-                <div className="absolute right-0 mt-4 w-[420px] max-w-[calc(100vw-32px)] rounded-2xl bg-surface-elevated border border-border shadow-xl z-[100] overflow-hidden flex flex-col max-h-[560px]">
+                <div className="absolute right-0 mt-4 w-[420px] rounded-[24px] bg-white border border-[#E5E7EB] shadow-[0_20px_60px_rgba(0,0,0,0.12)] z-[100] overflow-hidden flex flex-col max-h-[560px]">
 
                     {/* Header */}
-                    <div className="px-5 py-4 border-b border-border bg-surface-secondary/40 flex justify-between items-center gap-2 shrink-0">
+                    <div className="px-5 py-4 border-b border-[#E5E7EB] bg-white flex justify-between items-center gap-2 shrink-0">
                         <div>
-                            <h3 className="text-base font-bold text-text-primary">Notifications</h3>
-                            <p className="text-xs text-text-muted mt-0.5">
+                            <h3 className="text-base font-bold text-[#1F2937]">Notifications</h3>
+                            <p className="text-xs text-[#6B7280] mt-0.5">
                                 {isLoading ? "Refreshing…" : `${unreadCount} unread · ${notifications.length} total`}
                             </p>
                         </div>
@@ -225,7 +243,7 @@ export function NotificationDropdown() {
                                 disabled={isLoading}
                                 title="Refresh notifications"
                                 aria-label="Refresh notifications"
-                                className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-subtle text-primary transition-colors hover:bg-primary-subtle/80 disabled:opacity-50"
+                                className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#2456E5] transition-colors hover:bg-blue-100 disabled:opacity-50"
                             >
                                 <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
                             </button>
@@ -233,7 +251,7 @@ export function NotificationDropdown() {
                                 <button
                                     onClick={markAllAsRead}
                                     title="Mark all as read"
-                                    className="whitespace-nowrap rounded-lg bg-status-success-subtle px-3 py-1.5 text-[11px] font-semibold text-status-success-fg transition-colors hover:opacity-90"
+                                    className="whitespace-nowrap rounded-lg bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
                                 >
                                     Mark read
                                 </button>
@@ -242,7 +260,7 @@ export function NotificationDropdown() {
                                 <button
                                     onClick={clearAll}
                                     title="Clear all notifications"
-                                    className="text-[11px] font-semibold text-status-danger hover:opacity-90 transition-colors bg-status-danger-subtle px-3 py-1.5 rounded-lg flex items-center gap-1 whitespace-nowrap"
+                                    className="text-[11px] font-semibold text-[#EF4444] hover:text-[#DC2626] transition-colors bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-lg flex items-center gap-1 whitespace-nowrap"
                                 >
                                     <Trash2 className="h-3 w-3" />
                                     Clear All
@@ -274,7 +292,7 @@ export function NotificationDropdown() {
                                         >
                                             {/* Unread indicator */}
                                             {!read && (
-                                                <div className="absolute left-0 top-0 bottom-0 w-[4px] bg-[#2563EB] rounded-r-full" />
+                                                <div className="absolute left-0 top-0 bottom-0 w-[4px] bg-[#2456E5] rounded-r-full" />
                                             )}
 
                                             {/* Type Icon */}
@@ -322,14 +340,16 @@ export function NotificationDropdown() {
                     </div>
 
                     {/* Footer */}
-                    <div className="p-3 border-t border-border bg-surface-secondary/40 shrink-0">
-                        <button
-                            onClick={() => { setIsOpen(false); setLocation("/approvals/monitor"); }}
-                            className="w-full bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold py-2.5 rounded-xl transition-all shadow-xs"
-                        >
-                            Review Leave Approvals
-                        </button>
-                    </div>
+                    {isAdmin && (
+                        <div className="p-3 border-t border-[#E5E7EB] bg-gray-50 shrink-0">
+                            <button
+                                onClick={() => { setIsOpen(false); setLocation("/approvals/monitor"); }}
+                                className="w-full bg-[#2456E5] hover:bg-[#1C44C2] text-white text-xs font-semibold py-2.5 rounded-xl transition-all"
+                            >
+                                Review Leave Approvals
+                            </button>
+                        </div>
+                    )}
                 </div>
             )}
         </div>

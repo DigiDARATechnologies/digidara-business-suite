@@ -1,14 +1,11 @@
-import { useState } from "react";
 import { Layout } from "@/components/layout";
 import { usePayroll } from "@/hooks/use-payroll";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Download, FileText, ArrowRight, Sparkles } from "lucide-react";
+import { Download, FileText, ArrowRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { PayslipAiExplainerModal } from "@/components/PayslipAiExplainerModal";
 
 export default function Payroll() {
-  const [showAiExplainer, setShowAiExplainer] = useState(false);
   // Hardcoding admin employeeId = 1 for demonstration as per implementation notes
   const { data: payroll, isLoading } = usePayroll(1);
 
@@ -19,113 +16,98 @@ export default function Payroll() {
 
   return (
     <Layout>
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="space-y-10">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
-            <h1 className="text-2xl font-bold font-display text-slate-900 tracking-tight">Payroll Summary</h1>
-            <p className="text-slate-500 mt-1 text-xs font-medium">View and download your salary statements</p>
+            <h1 className="text-4xl font-black font-display text-[#1F2937] tracking-tight uppercase">Payroll Summary</h1>
+            <p className="text-[#6B7280] mt-2 text-sm font-bold tracking-[0.2em] uppercase opacity-80">View and download your salary statements</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              onClick={() => setShowAiExplainer(true)}
-              variant="outline"
-              className="border-indigo-200 text-indigo-700 bg-indigo-50/60 hover:bg-indigo-100 text-xs font-medium px-3.5 h-9 rounded-lg shadow-2xs"
-            >
-              <Sparkles className="h-4 w-4 mr-1.5 text-indigo-600" />
-              Explain with AI
-            </Button>
-            <Button
-              className="bg-blue-600 text-white hover:bg-blue-700 text-xs font-medium px-4 h-9 rounded-lg shadow-xs"
-            >
-              <Download className="h-4 w-4 mr-1.5" />
-              Download Payslip
-            </Button>
-          </div>
+          <Button
+            className="bg-[#2456E5] text-white font-black text-[10px] uppercase tracking-[0.3em] px-8 py-7 rounded-2xl hover:bg-[#1C44C2] shadow-lg transition-all duration-300 border-none"
+          >
+            <Download className="h-4 w-4 mr-3" />
+            Download Payslip
+          </Button>
         </div>
 
-        <PayslipAiExplainerModal
-          isOpen={showAiExplainer}
-          onClose={() => setShowAiExplainer(false)}
-          employeeId={1}
-          month="2023-10"
-        />
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
-            <Card className="bg-white border-slate-200/90 shadow-xs rounded-xl overflow-hidden">
-              <div className="p-5 sm:p-6 border-b border-slate-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50/50">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
+          <div className="lg:col-span-2 space-y-8">
+            <Card className="bg-white border-[#E5E7EB] shadow-sm overflow-hidden relative group">
+              <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-[#2456E5]/5 rounded-full blur-[100px] -z-0 pointer-events-none opacity-50"></div>
+              
+              <div className="bg-transparent p-10 border-b border-[#E5E7EB] backdrop-blur-md flex flex-col md:flex-row justify-between items-start md:items-center gap-6 relative z-10">
                 <div>
-                  <p className="text-xs font-medium text-blue-600 uppercase tracking-wider mb-0.5">Payment Cycle</p>
-                  <h2 className="text-xl font-bold text-slate-900">October 2023</h2>
+                  <p className="text-[10px] font-black text-[#2456E5] uppercase tracking-[0.4em] mb-3">Payment Cycle</p>
+                  <h2 className="text-4xl font-black text-[#1F2937] font-display uppercase tracking-tighter">October <span className="text-[#F59E0B]">2023</span></h2>
                 </div>
-                <div className="sm:text-right">
-                  <p className="text-xs font-medium text-slate-500 mb-0.5">Net Salary</p>
+                <div className="text-left md:text-right">
+                  <p className="text-[10px] font-black text-[#6B7280] uppercase tracking-[0.4em] mb-2 opacity-80">Net Salary</p>
                   {isLoading ? (
-                    <Skeleton className="h-8 w-32 ml-auto" />
+                    <Skeleton className="h-10 w-48 ml-auto bg-white" />
                   ) : (
-                    <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tabular-nums">
+                    <h2 className="text-5xl font-black text-[#2456E5] font-display tracking-tight drop-shadow-[0_0_15px_rgba(36, 86, 229,0.15)]">
                       {formatCurrency(payroll?.netSalary)}
                     </h2>
                   )}
                 </div>
               </div>
 
-              <CardContent className="p-0">
-                <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-100">
-                  {/* Earnings */}
-                  <div className="p-5 sm:p-6">
-                    <div className="flex items-center gap-2.5 mb-5">
-                      <div className="w-1.5 h-5 bg-emerald-600 rounded-full"></div>
+              <CardContent className="p-0 relative z-10">
+                <div className="grid grid-cols-1 md:grid-cols-2">
+                  {/* Earnings Node */}
+                  <div className="p-10 border-b border-[#E5E7EB] md:border-b-0 md:border-r">
+                    <div className="flex items-center gap-3 mb-10">
+                      <div className="w-2 h-10 bg-[#16A34A] rounded-full shadow-[0_0_15px_rgba(22,163,74,0.2)]"></div>
                       <div>
-                        <h3 className="text-sm font-bold text-slate-900">Earnings</h3>
-                        <p className="text-xs text-slate-500">Fixed & variable components</p>
+                        <h3 className="text-lg font-black text-[#1F2937] uppercase tracking-wider">Earnings</h3>
+                        <p className="text-[9px] font-bold text-[#6B7280] uppercase tracking-widest opacity-80">Monthly Allowances</p>
                       </div>
                     </div>
-                    <div className="space-y-3.5">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-600">Basic Salary</span>
-                        <span className="font-semibold text-slate-900">{formatCurrency(payroll?.basicSalary)}</span>
+                    <div className="space-y-6">
+                      <div className="flex justify-between items-center group">
+                        <span className="text-xs font-black text-[#6B7280] uppercase tracking-widest group-hover:text-[#1F2937] transition-colors">Basic Salary</span>
+                        <span className="text-sm font-bold text-[#1F2937]">{formatCurrency(payroll?.basicSalary)}</span>
                       </div>
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-600">HRA</span>
-                        <span className="font-semibold text-slate-900">{formatCurrency(payroll?.hra)}</span>
+                      <div className="flex justify-between items-center group">
+                        <span className="text-xs font-black text-[#6B7280] uppercase tracking-widest group-hover:text-[#1F2937] transition-colors">HRA</span>
+                        <span className="text-sm font-bold text-[#1F2937]">{formatCurrency(payroll?.hra)}</span>
                       </div>
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-600">Allowances</span>
-                        <span className="font-semibold text-slate-900">{formatCurrency(payroll?.allowances)}</span>
+                      <div className="flex justify-between items-center group">
+                        <span className="text-xs font-black text-[#6B7280] uppercase tracking-widest group-hover:text-[#1F2937] transition-colors">Allowances</span>
+                        <span className="text-sm font-bold text-[#1F2937]">{formatCurrency(payroll?.allowances)}</span>
                       </div>
-                      <div className="pt-3.5 mt-2 border-t border-slate-100 flex justify-between items-center">
-                        <span className="text-xs font-bold text-slate-900">Gross Salary</span>
-                        <span className="font-bold text-base text-slate-900">{formatCurrency(payroll?.grossSalary)}</span>
+                      <div className="pt-8 mt-4 border-t border-[#E5E7EB] flex justify-between items-center">
+                        <span className="text-xs font-black text-[#D97706] uppercase tracking-[0.3em]">Gross Salary</span>
+                        <span className="font-black text-2xl text-[#1F2937]">{formatCurrency(payroll?.grossSalary)}</span>
                       </div>
                     </div>
                   </div>
 
-                  {/* Deductions */}
-                  <div className="p-5 sm:p-6 bg-slate-50/40">
-                    <div className="flex items-center gap-2.5 mb-5">
-                      <div className="w-1.5 h-5 bg-rose-600 rounded-full"></div>
+                  {/* External Drains */}
+                  <div className="p-10 bg-[#F8F6F1]/40">
+                    <div className="flex items-center gap-3 mb-10">
+                      <div className="w-2 h-10 bg-[#DC2626] rounded-full shadow-[0_0_15px_rgba(220,38,38,0.2)]"></div>
                       <div>
-                        <h3 className="text-sm font-bold text-slate-900">Deductions</h3>
-                        <p className="text-xs text-slate-500">Tax & statutory funds</p>
+                        <h3 className="text-lg font-black text-[#1F2937] uppercase tracking-wider">Deductions</h3>
+                        <p className="text-[9px] font-bold text-[#6B7280] uppercase tracking-widest opacity-80">Tax and Provident Fund</p>
                       </div>
                     </div>
-                    <div className="space-y-3.5">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-600">PF Deduction</span>
-                        <span className="font-semibold text-rose-600">{formatCurrency(payroll?.deductions)}</span>
+                    <div className="space-y-6">
+                      <div className="flex justify-between items-center group">
+                        <span className="text-xs font-black text-[#6B7280] uppercase tracking-widest group-hover:text-[#1F2937] transition-colors">PF Deduction</span>
+                        <span className="text-sm font-bold text-[#DC2626]">{formatCurrency(payroll?.deductions)}</span>
                       </div>
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-600">Income Tax</span>
-                        <span className="font-semibold text-slate-500">₹0.00</span>
+                      <div className="flex justify-between items-center group">
+                        <span className="text-xs font-black text-[#6B7280] uppercase tracking-widest group-hover:text-[#1F2937] transition-colors">Income Tax</span>
+                        <span className="text-sm font-bold text-[#DC2626]">₹0.00</span>
                       </div>
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-600">Professional Tax</span>
-                        <span className="font-semibold text-slate-500">₹0.00</span>
+                      <div className="flex justify-between items-center group">
+                        <span className="text-xs font-black text-[#6B7280] uppercase tracking-widest group-hover:text-[#1F2937] transition-colors">Professional Tax</span>
+                        <span className="text-sm font-bold text-[#DC2626]">₹0.00</span>
                       </div>
-                      <div className="pt-3.5 mt-2 border-t border-slate-100 flex justify-between items-center">
-                        <span className="text-xs font-bold text-slate-900">Total Deductions</span>
-                        <span className="font-bold text-base text-rose-600">{formatCurrency(payroll?.deductions)}</span>
+                      <div className="pt-8 mt-4 border-t border-[#E5E7EB] flex justify-between items-center">
+                        <span className="text-xs font-black text-[#DC2626] uppercase tracking-[0.3em]">Total Deductions</span>
+                        <span className="font-black text-2xl text-[#1F2937]">{formatCurrency(payroll?.deductions)}</span>
                       </div>
                     </div>
                   </div>
@@ -134,24 +116,24 @@ export default function Payroll() {
             </Card>
           </div>
 
-          <div className="space-y-6">
-            <Card className="bg-white border-slate-200/90 shadow-xs rounded-xl overflow-hidden">
-              <CardHeader className="p-4 sm:p-5 border-b border-slate-200/80">
-                <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-blue-600" />
-                  Payslip History
+          <div className="space-y-8">
+            <Card className="bg-white border-[#E5E7EB] shadow-sm overflow-hidden">
+              <CardHeader className="p-8 border-b border-[#E5E7EB]">
+                <CardTitle className="text-lg font-black text-[#1F2937] font-display uppercase tracking-widest flex items-center gap-3">
+                  <FileText className="h-5 w-5 text-[#2456E5]" />
+                  Previous Payslips
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-white/5">
                   {['September 2023', 'August 2023', 'July 2023'].map((month, i) => (
-                    <div key={i} className="p-3.5 px-4 flex items-center justify-between hover:bg-slate-50 cursor-pointer transition-colors group">
+                    <div key={i} className="p-6 flex items-center justify-between hover:bg-[#2456E5]/5 cursor-pointer transition-all group border-l-4 border-transparent hover:border-[#2456E5]">
                       <div>
-                        <p className="font-medium text-slate-900 text-xs">{month}</p>
-                        <p className="text-[11px] text-emerald-600 font-medium mt-0.5">Disbursed</p>
+                        <p className="font-bold text-[#1F2937] uppercase tracking-wider text-xs">{month}</p>
+                        <p className="text-[9px] font-black text-[#6B7280] uppercase tracking-[0.2em] mt-1 opacity-80 italic">Processed</p>
                       </div>
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-400 group-hover:text-blue-600">
-                        <ArrowRight className="h-3.5 w-3.5" />
+                      <Button variant="ghost" size="icon" className="text-[#6B7280] group-hover:text-[#2456E5] group-hover:scale-125 transition-all outline-none border-none">
+                        <ArrowRight className="h-4 w-4" />
                       </Button>
                     </div>
                   ))}
@@ -159,14 +141,14 @@ export default function Payroll() {
               </CardContent>
             </Card>
 
-            <Card className="bg-white border-slate-200/90 p-5 rounded-xl flex flex-col items-center text-center shadow-xs">
-              <div className="p-3 bg-blue-50 text-blue-600 rounded-full mb-3 border border-blue-100">
-                <Download className="w-5 h-5" />
+            <Card className="bg-white border-[#E5E7EB] p-8 flex flex-col items-center text-center shadow-sm">
+              <div className="p-4 bg-[#2456E5]/10 rounded-full mb-6 border border-[#2456E5]/20">
+                <Download className="w-8 h-8 text-[#2456E5]" />
               </div>
-              <h4 className="text-sm font-bold text-slate-900 mb-1">Annual Tax Statement</h4>
-              <p className="text-xs text-slate-500 mb-4 leading-normal">Download consolidated Form 16 and annual statement for tax filing.</p>
-              <Button variant="outline" className="w-full text-xs font-medium h-9 rounded-lg border-slate-200 text-slate-700 hover:bg-slate-50">
-                Download Annual Summary
+              <h4 className="text-md font-black text-[#1F2937] uppercase tracking-widest mb-2">Annual Report</h4>
+              <p className="text-xs text-[#6B7280] font-medium leading-relaxed mb-6 opacity-80 italic">"Download your annual salary statement for tax purposes."</p>
+              <Button className="w-full bg-white text-[#1F2937] hover:bg-[#E2E8F0] border border-[#E5E7EB] transition-all font-black text-[10px] uppercase tracking-[0.3em] py-6 rounded-2xl">
+                Download Annual Statement
               </Button>
             </Card>
           </div>

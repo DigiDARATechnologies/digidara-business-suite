@@ -1,40 +1,41 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Mail, Phone, MapPin, Globe, Clock, MessageSquare, Info, ShieldAlert } from "lucide-react";
+
 import { Layout } from "@/components/layout";
 
 export default function HelpSupport() {
     return (
         <Layout>
-            <div className="space-y-6 pb-12">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center">
-                    <div>
-                        <h1 className="text-2xl font-bold font-display text-slate-900 tracking-tight">Help & Support</h1>
-                        <p className="text-slate-500 mt-1 text-xs font-medium">
-                            Get in touch with human resources or technical support teams for assistance.
+            <div className="min-w-0 space-y-8 animate-in fade-in duration-500">
+                <div className="flex min-w-0 justify-between items-center mb-10">
+                    <div className="min-w-0">
+                        <h2 className="text-3xl sm:text-4xl font-black font-display tracking-tight text-[#1F2937] capitalize [overflow-wrap:anywhere]">Help & Support</h2>
+                        <p className="text-[#6B7280] mt-2 text-sm font-semibold tracking-wide">
+                            Get in touch with our HR and technical support teams for assistance.
                         </p>
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                <div className="grid min-w-0 grid-cols-1 xl:grid-cols-3 gap-6">
                     {/* Contact Information */}
-                    <Card className="col-span-1 xl:col-span-2 border-slate-200/90 bg-white shadow-xs rounded-xl overflow-hidden">
-                        <CardHeader className="bg-slate-50/60 border-b border-slate-200/80 p-4 sm:p-5">
-                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2.5">
-                                <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg border border-blue-100"><Info className="h-4 w-4" /></span>
+                    <Card className="min-w-0 col-span-1 xl:col-span-2 border-[#E5E7EB] bg-white shadow-sm rounded-3xl overflow-hidden">
+                        <CardHeader className="bg-[#F3F4F6] border-b border-[#E5E7EB] p-5 sm:p-8">
+                            <CardTitle className="min-w-0 text-lg sm:text-xl font-bold text-[#1F2937] flex items-center gap-3 sm:gap-4 capitalize tracking-wide font-display [overflow-wrap:anywhere]">
+                                <span className="shrink-0 p-3 bg-[#4A7BF0]/10 rounded-xl border border-[#4A7BF0]/20"><Info className="h-6 w-6 text-[#4A7BF0]" /></span>
                                 Contact Information
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="p-5 sm:p-6">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        <CardContent className="min-w-0 p-5 sm:p-6 lg:p-8 2xl:p-10">
+                            <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-8 2xl:gap-10">
 
-                                <div className="flex items-start gap-3.5">
-                                    <div className="h-10 w-10 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0 text-blue-600">
-                                        <MapPin className="h-5 w-5" />
+                                <div className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-start gap-4 sm:gap-5">
+                                    <div className="h-12 w-12 rounded-2xl bg-[#F8F6F1] border border-[#E5E7EB] flex items-center justify-center shrink-0">
+                                        <MapPin className="h-6 w-6 text-[#4A7BF0]" />
                                     </div>
-                                    <div>
-                                        <p className="text-xs font-semibold text-slate-500 mb-1">Corporate Office</p>
-                                        <p className="text-xs font-medium text-slate-800 leading-relaxed">
+                                    <div className="min-w-0">
+                                        <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-2 opacity-80">Office Address</p>
+                                        <p className="max-w-full text-sm font-bold text-[#1F2937] leading-relaxed [overflow-wrap:anywhere]">
                                             Periyasamy Tower, Teppakulam,<br />
                                             Tiruchirappalli, Tamil Nadu<br />
                                             India 620002.
@@ -42,38 +43,38 @@ export default function HelpSupport() {
                                     </div>
                                 </div>
 
-                                <div className="flex items-start gap-3.5">
-                                    <div className="h-10 w-10 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center shrink-0 text-emerald-600">
-                                        <Phone className="h-5 w-5" />
+                                <div className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-start gap-4 sm:gap-5">
+                                    <div className="h-12 w-12 rounded-2xl bg-[#F8F6F1] border border-[#E5E7EB] flex items-center justify-center shrink-0">
+                                        <Phone className="h-6 w-6 text-[#4A7BF0]" />
                                     </div>
-                                    <div>
-                                        <p className="text-xs font-semibold text-slate-500 mb-1">Direct Phone</p>
-                                        <p className="text-xs font-semibold text-slate-900">+91 95004 06945</p>
-                                        <Button variant="ghost" size="sm" className="!p-0 !h-auto text-blue-600 hover:text-blue-700 hover:bg-transparent text-xs font-medium mt-1.5" onClick={() => window.open('https://api.whatsapp.com/send/?phone=919500406945', '_blank')}>
-                                            Chat on WhatsApp →
+                                    <div className="min-w-0">
+                                        <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-2 opacity-80">Phone Number</p>
+                                        <p className="max-w-full text-sm font-bold text-[#1F2937] whitespace-nowrap">+91 95004 06945</p>
+                                        <Button variant="ghost" className="!p-0 !h-auto min-w-0 max-w-full justify-start text-left whitespace-normal font-bold text-[#4A7BF0] mt-2 hover:bg-transparent text-xs" onClick={() => window.open('https://api.whatsapp.com/send/?phone=919500406945', '_blank')}>
+                                            Message on WhatsApp →
                                         </Button>
                                     </div>
                                 </div>
 
-                                <div className="flex items-start gap-3.5">
-                                    <div className="h-10 w-10 rounded-lg bg-purple-50 border border-purple-100 flex items-center justify-center shrink-0 text-purple-600">
-                                        <Globe className="h-5 w-5" />
+                                <div className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-start gap-4 sm:gap-5">
+                                    <div className="h-12 w-12 rounded-2xl bg-[#F8F6F1] border border-[#E5E7EB] flex items-center justify-center shrink-0">
+                                        <Globe className="h-6 w-6 text-[#4A7BF0]" />
                                     </div>
-                                    <div>
-                                        <p className="text-xs font-semibold text-slate-500 mb-1">Corporate Portal</p>
-                                        <a href="https://www.digidaratechnologies.com/" target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-blue-600 hover:underline">
+                                    <div className="min-w-0">
+                                        <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-2 opacity-80">Website</p>
+                                        <a href="https://www.digidaratechnologies.com/" target="_blank" rel="noopener noreferrer" className="block min-w-0 max-w-full text-sm font-bold text-[#1F2937] hover:text-[#4A7BF0] transition-colors [overflow-wrap:anywhere]">
                                             digidaratechnologies.com
                                         </a>
                                     </div>
                                 </div>
 
-                                <div className="flex items-start gap-3.5">
-                                    <div className="h-10 w-10 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center shrink-0 text-amber-600">
-                                        <Mail className="h-5 w-5" />
+                                <div className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-start gap-4 sm:gap-5">
+                                    <div className="h-12 w-12 rounded-2xl bg-[#F8F6F1] border border-[#E5E7EB] flex items-center justify-center shrink-0">
+                                        <Mail className="h-6 w-6 text-[#4A7BF0]" />
                                     </div>
-                                    <div>
-                                        <p className="text-xs font-semibold text-slate-500 mb-1">Support Email</p>
-                                        <a href="mailto:info@digidaratechnologies.com" className="text-xs font-medium text-blue-600 hover:underline">
+                                    <div className="min-w-0">
+                                        <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-2 opacity-80">Email Address</p>
+                                        <a href="mailto:info@digidaratechnologies.com" className="block min-w-0 max-w-full text-sm font-bold text-[#1F2937] hover:text-[#4A7BF0] transition-colors [overflow-wrap:anywhere]">
                                             info@digidaratechnologies.com
                                         </a>
                                     </div>
@@ -84,37 +85,38 @@ export default function HelpSupport() {
                     </Card>
 
                     {/* Business Hours */}
-                    <Card className="col-span-1 border-slate-200/90 bg-white shadow-xs rounded-xl overflow-hidden">
-                        <CardHeader className="bg-slate-50/60 border-b border-slate-200/80 p-4 sm:p-5">
-                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2.5">
-                                <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg border border-blue-100"><Clock className="h-4 w-4" /></span>
-                                Support Availability
+                    <Card className="col-span-1 border-[#E5E7EB] bg-white shadow-sm rounded-3xl overflow-hidden">
+                        <CardHeader className="bg-[#F3F4F6] border-b border-[#E5E7EB] p-8">
+                            <CardTitle className="text-xl font-bold text-[#1F2937] flex items-center gap-4 capitalize tracking-wide font-display">
+                                <span className="p-3 bg-[#4A7BF0]/10 rounded-xl border border-[#4A7BF0]/20"><Clock className="h-6 w-6 text-[#4A7BF0]" /></span>
+                                Business Hours
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="p-5">
-                            <ul className="space-y-3 text-xs">
-                                <li className="flex justify-between items-center text-slate-600">
-                                    <span className="font-medium">Monday – Saturday</span>
-                                    <span className="text-slate-900 font-semibold tabular-nums">09:30 – 19:30 IST</span>
+                        <CardContent className="p-8">
+                            <ul className="space-y-4 text-xs font-bold uppercase tracking-wider">
+                                <li className="flex justify-between items-center text-[#6B7280]">
+                                    <span>Mon - Sat</span>
+                                    <span className="text-[#1F2937] font-black">09:30 - 19:30</span>
                                 </li>
-                                <li className="flex justify-between items-center text-slate-600">
-                                    <span className="font-medium">Sunday</span>
-                                    <span className="text-rose-600 font-semibold">Closed</span>
+                                <li className="flex justify-between items-center text-[#6B7280]">
+                                    <span>Sun</span>
+                                    <span className="text-[#EF4444] font-bold opacity-80">Closed</span>
                                 </li>
                             </ul>
 
-                            <div className="mt-6 pt-5 border-t border-slate-100">
-                                <p className="text-xs text-slate-500 leading-relaxed mb-4">
-                                    For urgent internal escalation, notify your department manager directly before opening a ticket.
+                            <div className="mt-10 pt-8 border-t border-[#E5E7EB]">
+                                <p className="text-xs text-[#6B7280] font-medium leading-relaxed mb-6">
+                                    For immediate HR-related queries, please contact your reporting manager before reaching out to support.
                                 </p>
-                                <Button className="w-full h-9 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg shadow-xs" onClick={() => window.open('https://www.digidaratechnologies.com/contact', '_blank')}>
-                                    <MessageSquare className="h-3.5 w-3.5 mr-1.5" />
-                                    Open Support Ticket
+                                <Button className="w-full h-12 bg-[#4A7BF0] hover:bg-[#2456E5] text-white font-bold tracking-wide rounded-xl shadow-md" onClick={() => window.open('https://www.digidaratechnologies.com/contact', '_blank')}>
+                                    <MessageSquare className="h-4 w-4 mr-2" />
+                                    Contact Support
                                 </Button>
                             </div>
                         </CardContent>
                     </Card>
                 </div>
+
             </div>
         </Layout>
     );

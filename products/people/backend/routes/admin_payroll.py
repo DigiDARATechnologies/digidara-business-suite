@@ -1,7 +1,8 @@
 from authorization import require_permission
-from flask import Blueprint, jsonify, request, g
+from flask import Blueprint, jsonify, request, g, current_app
 import logging
 import pymysql
+import json
 from datetime import datetime, timedelta, timezone, date
 from config import Config
 from authorization import can_access_employee
@@ -55,12 +56,20 @@ def get_payroll():
             """
             cursor.execute(query, (month, g.tenant_id))
             results = cursor.fetchall()
+            cursor.execute("SELECT employee_id, data FROM salary_register WHERE tenant_id=%s AND month=%s", (g.tenant_id, month))
+            register = {}
+            for row in cursor.fetchall():
+                try:
+                    register[row['employee_id']] = json.loads(row['data'])
+                except (TypeError, ValueError):
+                    continue
             for r in results:
                 if hasattr(r.get('payment_date'), 'isoformat'):
                     r['payment_date'] = r['payment_date'].isoformat()
                 for key in ('basic_salary', 'hra', 'allowances', 'pf_deduction', 'tds', 'deductions', 'net_salary'):
                     if r.get(key) is not None:
                         r[key] = float(r[key])
+                r['register'] = register.get(r['employee_id'])
             return jsonify({"success": True, "data": results}), 200
     except Exception:
         logger.exception("Failed to fetch payroll")
@@ -86,12 +95,21 @@ def get_payroll_history():
                 ORDER BY p.month DESC, e.id ASC
             """, (g.tenant_id,))
             results = cursor.fetchall()
+            # Attach the salary-register sheet (days worked, EPF/ESI, overrides) saved for each month.
+            cursor.execute("SELECT employee_id, month, data FROM salary_register WHERE tenant_id=%s", (g.tenant_id,))
+            register = {}
+            for row in cursor.fetchall():
+                try:
+                    register[(row['employee_id'], row['month'])] = json.loads(row['data'])
+                except (TypeError, ValueError):
+                    continue
             for r in results:
                 if hasattr(r.get('payment_date'), 'isoformat'):
                     r['payment_date'] = r['payment_date'].isoformat()
                 for key in ('basic_salary', 'hra', 'allowances', 'pf_deduction', 'tds', 'deductions', 'net_salary'):
                     if r.get(key) is not None:
                         r[key] = float(r[key])
+                r['register'] = register.get((r['employee_id'], r['month']))
             return jsonify({"success": True, "data": results}), 200
     except Exception:
         logger.exception("Failed to fetch payroll history")
@@ -118,12 +136,21 @@ def get_employee_payroll(employee_id):
                 ORDER BY p.month DESC
             """, (employee_id, g.tenant_id))
             results = cursor.fetchall()
+            cursor.execute("SELECT month, data FROM salary_register WHERE tenant_id=%s AND employee_id=%s",
+                           (g.tenant_id, employee_id))
+            register = {}
+            for row in cursor.fetchall():
+                try:
+                    register[row['month']] = json.loads(row['data'])
+                except (TypeError, ValueError):
+                    continue
             for r in results:
                 if hasattr(r.get('payment_date'), 'isoformat'):
                     r['payment_date'] = r['payment_date'].isoformat()
                 for key in ('basic_salary', 'hra', 'allowances', 'pf_deduction', 'tds', 'deductions', 'net_salary'):
                     if r.get(key) is not None:
                         r[key] = float(r[key])
+                r['register'] = register.get(r['month'])
             return jsonify({"success": True, "data": results}), 200
     except Exception:
         logger.exception("Failed to fetch employee payroll")
@@ -155,7 +182,7 @@ def generate_payroll():
                 AND (u.role IS NULL OR u.role NOT IN ('Admin', 'Administrator'))
             """, (g.tenant_id,))
             candidates = cursor.fetchone() or {}
-            generated_count = integrity.generate(conn,g.tenant_id,month)
+            generated_count = integrity.generate(conn,g.tenant_id,month,refresh_pf=True)
 
             conn.commit()
             active_count = int(candidates.get('active_count') or 0)
@@ -177,10 +204,11 @@ def generate_payroll():
             }), 200
     except integrity.PayrollError as error:
         conn.rollback()
-        return jsonify({"success":False,"code":error.code}),error.status
+        return jsonify({"success":False,"code":error.code,"message":integrity.message(error.code)}),error.status
     except Exception:
         conn.rollback()
-        return jsonify({"success": False, "message": "Payroll unavailable"}), 500
+        current_app.logger.exception("payroll_action_failed")
+        return jsonify({"success": False, "message": "Payroll is temporarily unavailable. Please try again."}), 500
     finally:
         conn.close()
 
@@ -198,10 +226,11 @@ def set_salary(id):
         write_audit("payroll.update", "payroll", id)
         return jsonify({"success":True,"message":"Salary updated","data":{"net_salary":float(net)}}),200
     except integrity.PayrollError as error:
-        conn.rollback(); return jsonify({"success":False,"code":error.code}),error.status
+        conn.rollback(); return jsonify({"success":False,"code":error.code,"message":integrity.message(error.code)}),error.status
     except Exception:
         conn.rollback()
-        return jsonify({"success":False,"message":"Payroll unavailable"}),500
+        current_app.logger.exception("payroll_action_failed")
+        return jsonify({"success":False,"message":"Payroll is temporarily unavailable. Please try again."}),500
     finally:
         conn.close()
 
@@ -238,10 +267,11 @@ def process_payroll_single(id):
                 "payment_date": payment_date
             }), 200
     except integrity.PayrollError as error:
-        conn.rollback(); return jsonify({"success":False,"code":error.code}),error.status
+        conn.rollback(); return jsonify({"success":False,"code":error.code,"message":integrity.message(error.code)}),error.status
     except Exception:
         conn.rollback()
-        return jsonify({"success": False, "message": "Payroll unavailable"}), 500
+        current_app.logger.exception("payroll_action_failed")
+        return jsonify({"success": False, "message": "Payroll is temporarily unavailable. Please try again."}), 500
     finally:
         conn.close()
 
@@ -290,10 +320,11 @@ def process_all_payroll():
             write_audit("payroll.finalize.bulk", "payroll", metadata={"month": month, "count": count})
             return jsonify({"success": True, "message": f"{count} payments processed", "count": count}), 200
     except integrity.PayrollError as error:
-        conn.rollback(); return jsonify({"success":False,"code":error.code}),error.status
+        conn.rollback(); return jsonify({"success":False,"code":error.code,"message":integrity.message(error.code)}),error.status
     except Exception:
         conn.rollback()
-        return jsonify({"success": False, "message": "Payroll unavailable"}), 500
+        current_app.logger.exception("payroll_action_failed")
+        return jsonify({"success": False, "message": "Payroll is temporarily unavailable. Please try again."}), 500
     finally:
         conn.close()
 
@@ -307,7 +338,7 @@ def finalize_payroll(id):
         conn.commit()
         return jsonify(success=True,data={'id':id,'status':row['status']}),200
     except integrity.PayrollError as error:
-        conn.rollback(); return jsonify(success=False,code=error.code),error.status
+        conn.rollback(); return jsonify(success=False,code=error.code,message=integrity.message(error.code)),error.status
     finally: conn.close()
 
 
@@ -328,7 +359,7 @@ def payroll_adjustments(id):
         for row in rows: row['amount']=float(row['amount'])
         return jsonify(success=True,data=rows),200
     except integrity.PayrollError as error:
-        conn.rollback(); return jsonify(success=False,code=error.code),error.status
+        conn.rollback(); return jsonify(success=False,code=error.code,message=integrity.message(error.code)),error.status
     finally: conn.close()
 
 

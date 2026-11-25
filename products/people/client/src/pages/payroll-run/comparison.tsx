@@ -46,17 +46,17 @@ export default function PayrollComparison() {
             <div className="space-y-6 pb-10 animate-in fade-in duration-500">
                 {/* Header Section */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden gap-4">
-                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2563EB]/5 rounded-full blur-[60px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2456E5]/5 rounded-full blur-[60px] pointer-events-none" />
                     <div className="flex items-center gap-4">
-                        <div className="p-3 bg-[#2563EB]/10 rounded-2xl border border-[#2563EB]/10 group-hover:bg-[#2563EB]/20 transition-all">
-                            <GitCompare className="h-6 w-6 text-[#2563EB]" />
+                        <div className="p-3 bg-[#2456E5]/10 rounded-2xl border border-[#2456E5]/10 group-hover:bg-[#2456E5]/20 transition-all">
+                            <GitCompare className="h-6 w-6 text-[#2456E5]" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-black text-[#1F2937] tracking-tight uppercase">Budget Variance Analysis</h1>
                             <p className="text-[#6B7280] mt-0.5 text-sm font-medium">Cross-period payroll audit and fiscal comparison logs</p>
                         </div>
                     </div>
-                    <Button onClick={handleExport} className="bg-[#2563EB] hover:bg-[#1D4ED8] text-[#1F2937] rounded-xl h-11 px-6 font-black text-xs uppercase tracking-widest shadow-lg shadow-[#2563EB]/20 transition-all">
+                    <Button onClick={handleExport} className="bg-[#2456E5] hover:bg-[#1C44C2] text-[#1F2937] rounded-xl h-11 px-6 font-black text-xs uppercase tracking-widest shadow-lg shadow-[#2456E5]/20 transition-all">
                         <FileSpreadsheet className="mr-2 h-4 w-4" /> Export Variance Log
                     </Button>
                 </div>
@@ -73,7 +73,7 @@ export default function PayrollComparison() {
                             </SelectContent>
                         </Select>
                         <div className="h-11 flex items-center px-4">
-                            <TrendingUp className="h-5 w-5 text-[#2563EB] opacity-50" />
+                            <TrendingUp className="h-5 w-5 text-[#2456E5] opacity-50" />
                         </div>
                         <Select defaultValue="feb2026">
                             <SelectTrigger className="w-[180px] rounded-xl bg-[#F8F6F1] border-[#E5E7EB] text-xs font-bold text-[#1F2937] h-11">
@@ -92,7 +92,7 @@ export default function PayrollComparison() {
                                 <SelectItem value="se">Engineering</SelectItem>
                             </SelectContent>
                         </Select>
-                        <Button className="rounded-xl h-11 bg-white border border-[#2563EB] text-[#2563EB] hover:bg-[#2563EB]/5 font-black text-xs uppercase tracking-widest px-8 transition-all">
+                        <Button className="rounded-xl h-11 bg-white border border-[#2456E5] text-[#2456E5] hover:bg-[#2456E5]/5 font-black text-xs uppercase tracking-widest px-8 transition-all">
                             Refresh Audit
                         </Button>
                     </div>
@@ -138,7 +138,7 @@ export default function PayrollComparison() {
                                         </TableCell>
                                         <TableCell className="py-5 px-5 text-center">
                                             <Button variant="ghost" size="sm"
-                                                className="text-[#6B7280] hover:text-[#2563EB] hover:bg-[#2563EB]/5 rounded-xl font-black text-[10px] uppercase tracking-widest h-9 px-4 transition-all">
+                                                className="text-[#6B7280] hover:text-[#2456E5] hover:bg-[#2456E5]/5 rounded-xl font-black text-[10px] uppercase tracking-widest h-9 px-4 transition-all">
                                                 <Eye className="w-3.5 h-3.5 mr-2" /> Audit
                                             </Button>
                                         </TableCell>

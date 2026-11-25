@@ -165,13 +165,13 @@ export default function EmployeeAnalytics() {
                     <CardContent className="p-10">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                             {/* Monthly Attendance */}
-                            <div className="flex flex-col items-center justify-center p-6 bg-[#3B82F6]/10 rounded-3xl border border-[#3B82F6]/25 shadow-lg shadow-[#3B82F6]/5">
-                                <p className="text-[10px] font-black text-[#3B82F6]/80 uppercase tracking-widest mb-3">Attendance</p>
-                                <h3 className="text-3xl font-black text-[#3B82F6] font-display tracking-tighter mb-2">{avgAttendance}%</h3>
-                                <p className="text-[9px] font-bold text-[#3B82F6]/60 uppercase tracking-wider">Target: 95%</p>
+                            <div className="flex flex-col items-center justify-center p-6 bg-[#4A7BF0]/10 rounded-3xl border border-[#4A7BF0]/25 shadow-lg shadow-[#4A7BF0]/5">
+                                <p className="text-[10px] font-black text-[#4A7BF0]/80 uppercase tracking-widest mb-3">Attendance</p>
+                                <h3 className="text-3xl font-black text-[#4A7BF0] font-display tracking-tighter mb-2">{avgAttendance}%</h3>
+                                <p className="text-[9px] font-bold text-[#4A7BF0]/60 uppercase tracking-wider">Target: 95%</p>
                                 <div className="w-full mt-4 h-1.5 rounded-full bg-[var(--bg-main)]/10 overflow-hidden">
                                     <div
-                                        className="h-full rounded-full bg-gradient-to-r from-[#3B82F6] to-[#2563EB] transition-all duration-700"
+                                        className="h-full rounded-full bg-gradient-to-r from-[#4A7BF0] to-[#2456E5] transition-all duration-700"
                                         style={{ width: `${Math.min(parseFloat(avgAttendance), 100)}%` }}
                                     />
                                 </div>
@@ -220,19 +220,19 @@ export default function EmployeeAnalytics() {
                                 </div>
                             </div>
                             {/* Current Strength */}
-                            <div className="p-6 bg-[#3B82F6]/10 rounded-3xl border border-[#3B82F6]/25 hover:border-[#3B82F6]/40 transition-all duration-300">
+                            <div className="p-6 bg-[#4A7BF0]/10 rounded-3xl border border-[#4A7BF0]/25 hover:border-[#4A7BF0]/40 transition-all duration-300">
                                 <div className="flex justify-between items-center">
                                     <div>
-                                        <p className="text-[10px] font-black text-[#3B82F6]/80 uppercase tracking-[0.3em] mb-2">Current Strength</p>
-                                        <h3 className="text-3xl font-black text-[#3B82F6] font-display tracking-tighter">{activeEmployees}</h3>
+                                        <p className="text-[10px] font-black text-[#4A7BF0]/80 uppercase tracking-[0.3em] mb-2">Current Strength</p>
+                                        <h3 className="text-3xl font-black text-[#4A7BF0] font-display tracking-tighter">{activeEmployees}</h3>
                                     </div>
-                                    <div className="p-4 bg-[#3B82F6]/20 rounded-2xl">
-                                        <Users className="w-8 h-8 text-[#3B82F6]" />
+                                    <div className="p-4 bg-[#4A7BF0]/20 rounded-2xl">
+                                        <Users className="w-8 h-8 text-[#4A7BF0]" />
                                     </div>
                                 </div>
                                 <div className="mt-4 h-1.5 rounded-full bg-[#F8F6F1] overflow-hidden">
                                     <div
-                                        className="h-full rounded-full bg-gradient-to-r from-[#3B82F6] to-[#2563EB] transition-all duration-700"
+                                        className="h-full rounded-full bg-gradient-to-r from-[#4A7BF0] to-[#2456E5] transition-all duration-700"
                                         style={{ width: totalEmployees > 0 ? `${Math.round((activeEmployees / totalEmployees) * 100)}%` : '0%' }}
                                     />
                                 </div>
@@ -256,13 +256,13 @@ export default function EmployeeAnalytics() {
                                     <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6B7280', fontWeight: '700' }} dy={10} />
                                     <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6B7280', fontWeight: '700' }} />
                                     <Tooltip
-                                        cursor={{ stroke: '#2563EB', strokeWidth: 1, strokeDasharray: '4 4' }}
+                                        cursor={{ stroke: '#2456E5', strokeWidth: 1, strokeDasharray: '4 4' }}
                                         contentStyle={{ backgroundColor: 'white', border: '1px solid #E5E7EB', borderRadius: '16px', padding: '16px', boxShadow: '0 10px 30px rgba(0,0,0,0.05)' }}
                                         labelStyle={{ color: '#1F2937', fontWeight: '700', fontSize: '12px' }}
                                         itemStyle={{ fontSize: '12px', fontWeight: '700' }}
                                     />
                                     <Legend wrapperStyle={{ paddingTop: '20px', fontSize: '11px', fontWeight: '700', letterSpacing: '1px', color: '#6B7280' }} iconType="circle" />
-                                    <Line type="monotone" dataKey="total" name="Workforce Strength" stroke="#3B82F6" strokeWidth={3} dot={{ r: 5, fill: '#3B82F6', strokeWidth: 0 }} activeDot={{ r: 7 }} />
+                                    <Line type="monotone" dataKey="total" name="Workforce Strength" stroke="#4A7BF0" strokeWidth={3} dot={{ r: 5, fill: '#4A7BF0', strokeWidth: 0 }} activeDot={{ r: 7 }} />
                                     <Line type="monotone" dataKey="hires" name="Hiring Velocity" stroke="#22C55E" strokeWidth={2} dot={{ r: 4, fill: '#22C55E', strokeWidth: 0 }} />
                                     <Line type="monotone" dataKey="exits" name="Exit Velocity" stroke="#EF4444" strokeWidth={2} dot={{ r: 4, fill: '#EF4444', strokeWidth: 0 }} />
                                 </LineChart>

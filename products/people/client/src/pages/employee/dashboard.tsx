@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import { motion } from "framer-motion";
 import { Layout } from "@/components/layout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,33 +11,15 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
-import {
-    CheckCircle,
-    Clock,
-    Calendar,
-    Loader2,
-    LogOut,
-    Plane,
-    House,
-    XCircle,
-    CalendarDays,
-    FileText,
-    BarChart3,
-    ArrowRight,
-    Sparkles,
-    Building2,
-    TrendingUp,
-} from "lucide-react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { MapPin, CheckCircle, Clock, Calendar, Download, AlertCircle, Loader2, LogOut, LogIn, Plane, House, XCircle, CalendarDays } from "lucide-react";
+import { BarChart, Bar, XAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { useLocation, Link } from "wouter";
+import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth-hook";
 import { useCheckInReliable, CheckInSession } from "@/hooks/use-checkin-reliable";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
-import { PublishedAnnouncements } from "@/components/published-announcements";
-import { PublishedPolicies } from "@/components/published-policies";
 
 export default function EmployeeDashboard() {
     const { user } = useAuth();
@@ -51,22 +32,13 @@ export default function EmployeeDashboard() {
     const [checkInTime, setCheckInTime] = useState<Date | null>(null);
     const [elapsedTime, setElapsedTime] = useState("0h 0m");
     const [gpsLoading, setGpsLoading] = useState(false);
-    const [, setGpsLocation] = useState<{ lat: number; lng: number; city: string; accuracy?: number } | null>(null);
+    const [gpsLocation, setGpsLocation] = useState<{ lat: number; lng: number; city: string; accuracy?: number } | null>(null);
     const [leaveStats, setLeaveStats] = useState({ pending: 0 });
     const [leaveRequests, setLeaveRequests] = useState<any[]>([]);
     const [rejectedResignation, setRejectedResignation] = useState<any | null>(null);
     const [isLoadingData, setIsLoadingData] = useState(true);
     const [wfhConfirmationOpen, setWfhConfirmationOpen] = useState(false);
     const [todayHoliday, setTodayHoliday] = useState<any | null>(null);
-
-    const [weeklyStats, setWeeklyStats] = useState<any[]>([]);
-    const [attendanceSummary, setAttendanceSummary] = useState({
-        present: 0,
-        absent: 0,
-        leave: 0,
-        percentage: 100,
-        totalRecords: 0
-    });
 
     const {
         handleWorkFromHomeCheckIn,
@@ -75,6 +47,7 @@ export default function EmployeeDashboard() {
         isCheckingIn,
         isCheckingOut,
         todayStatus,
+        gpsError,
     } = useCheckInReliable();
     
     const employeeId = user?.employee_id || user?.id;
@@ -127,6 +100,9 @@ export default function EmployeeDashboard() {
         }
     }, [employeeId, checkTodayStatus]);
 
+    const [weeklyStats, setWeeklyStats] = useState<any[]>([]);
+    const [attendanceStats, setAttendanceStats] = useState({ present: 0, totalHours: 0 });
+
     const formatDecimalToDuration = (decimalHours: string | number | null) => {
         const hoursNum = parseFloat(String(decimalHours || 0));
         const h = Math.floor(hoursNum);
@@ -150,7 +126,7 @@ export default function EmployeeDashboard() {
             }
             if (historyRes.ok) {
                 const data = await historyRes.json();
-                if (data.success) setLeaveRequests(data.data.slice(0, 4));
+                if (data.success) setLeaveRequests(data.data.slice(0, 3));
             }
             if (resignationRes.ok) {
                 const data = await resignationRes.json();
@@ -165,63 +141,58 @@ export default function EmployeeDashboard() {
                 }
             }
 
-            if (attendanceRes.ok) {
-                const json = await attendanceRes.json();
-                if (json.success && json.data) {
-                    const records = json.data.records || [];
-                    const todayStr = format(new Date(), "yyyy-MM-dd");
-                    setTodayHoliday(
-                        (json.data.holidays || []).find((holiday: any) => holiday.date === todayStr) || null
-                    );
-
-                    setAttendanceSummary({
-                        present: json.data.total_present || 0,
-                        absent: json.data.total_absent || 0,
-                        leave: json.data.total_leave || 0,
-                        percentage: typeof json.data.percentage === 'number' ? json.data.percentage : 100,
-                        totalRecords: records.length
-                    });
-                    
-                    // 1. Live Status & Today's Hours
-                    const todayRecord = records.find((r: any) => format(new Date(r.date), "yyyy-MM-dd") === todayStr);
-                    let todayLiveDecimal = 0;
-
-                    if (todayRecord && todayRecord.check_in_time && !todayRecord.check_out_time) {
-                        setIsCheckedIn(true);
-                        setCheckInTime(new Date(`${todayStr}T${todayRecord.check_in_time}`));
+                if (attendanceRes.ok) {
+                    const json = await attendanceRes.json();
+                    if (json.success && json.data) {
+                        const records = json.data.records || [];
+                        const todayStr = format(new Date(), "yyyy-MM-dd");
+                        setTodayHoliday(
+                            (json.data.holidays || []).find((holiday: any) => holiday.date === todayStr) || null
+                        );
                         
-                        const timeMatch = todayRecord.check_in_time.match(/(\d{1,2}):(\d{2})/);
-                        if (timeMatch) {
-                            const start = new Date();
-                            start.setHours(parseInt(timeMatch[1]), parseInt(timeMatch[2]), 0);
-                            todayLiveDecimal = (new Date().getTime() - start.getTime()) / (1000 * 60 * 60);
-                            setElapsedTime(formatDecimalToDuration(todayLiveDecimal));
-                        }
-                    } else if (todayRecord) {
-                         setElapsedTime(formatDecimalToDuration(todayRecord.total_hours));
-                         todayLiveDecimal = parseFloat(todayRecord.total_hours || 0);
-                    }
+                        // 1. Live Status & Today's Hours
+                        const todayRecord = records.find((r: any) => format(new Date(r.date), "yyyy-MM-dd") === todayStr);
+                        let todayLiveDecimal = 0;
 
-                    // 2. Build 6-day Weekly Chart (Mon-Sat)
-                    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-                    const currentWeekData = days.map(dayName => {
-                        const recordForDay = records.find((r: any) => {
-                            const d = new Date(r.date);
-                            return format(d, "EEE") === dayName;
+                        if (todayRecord && todayRecord.check_in_time && !todayRecord.check_out_time) {
+                            setIsCheckedIn(true);
+                            setCheckInTime(new Date(`${todayStr}T${todayRecord.check_in_time}`));
+                            
+                            const timeMatch = todayRecord.check_in_time.match(/(\d{1,2}):(\d{2})/);
+                            if (timeMatch) {
+                                const start = new Date();
+                                start.setHours(parseInt(timeMatch[1]), parseInt(timeMatch[2]), 0);
+                                todayLiveDecimal = (new Date().getTime() - start.getTime()) / (1000 * 60 * 60);
+                                setElapsedTime(formatDecimalToDuration(todayLiveDecimal));
+                            }
+                        } else if (todayRecord) {
+                             setElapsedTime(formatDecimalToDuration(todayRecord.total_hours));
+                             todayLiveDecimal = parseFloat(todayRecord.total_hours || 0);
+                        }
+
+                        // 2. Build 6-day Weekly Chart (Mon-Sat)
+                        const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                        const currentWeekData = days.map(dayName => {
+                            // Find a record from this week that matches the day name
+                            const recordForDay = records.find((r: any) => {
+                                const d = new Date(r.date);
+                                // Check if the date is within the current week (simple EEE check)
+                                return format(d, "EEE") === dayName;
+                            });
+
+                            let hrs = recordForDay ? parseFloat(recordForDay.total_hours || 0) : 0;
+                            // If it's today's bar, use the live calculation
+                            if (dayName === format(new Date(), "EEE")) {
+                                hrs = todayLiveDecimal;
+                            }
+                            
+                            return { name: dayName, hours: parseFloat(hrs.toFixed(2)) };
                         });
 
-                        let hrs = recordForDay ? parseFloat(recordForDay.total_hours || 0) : 0;
-                        if (dayName === format(new Date(), "EEE")) {
-                            hrs = todayLiveDecimal;
-                        }
-                        
-                        return { name: dayName, hours: parseFloat(hrs.toFixed(2)) };
-                    });
-
-                    setWeeklyStats(currentWeekData);
+                        setWeeklyStats(currentWeekData);
+                    }
                 }
-            }
-        } catch (error) {
+            } catch (error) {
             console.error("Dashboard error:", error);
         } finally {
             setIsLoadingData(false);
@@ -289,207 +260,57 @@ export default function EmployeeDashboard() {
     const getGreeting = () => {
         const h = currentTime.getHours();
         const name = user?.name || user?.username || "Employee";
-        if (h >= 5 && h < 12) return `Good Morning, ${name} 👋`;
-        if (h >= 12 && h < 17) return `Good Afternoon, ${name} 👋`;
-        if (h >= 17 && h < 21) return `Good Evening, ${name} 👋`;
-        return `Good Night, ${name} 👋`;
+        if (h >= 6 && h < 12) return `Good Morning, ${name}! ☀️`;
+        if (h >= 12 && h < 17) return `Good Afternoon, ${name}! 🌤️`;
+        if (h >= 17 && h < 21) return `Good Evening, ${name}! 🌙`;
+        return `Good Night, ${name}! 🌙`;
     };
 
-    const totalWeeklyHours = weeklyStats.reduce((sum, item) => sum + (item.hours || 0), 0);
-
+    const activeSession = todayStatus?.sessions?.find(session => !session.checkout_time);
     return (
         <Layout>
-            <div className="employee-dashboard-page w-full min-w-0 space-y-5 pb-20">
-                {/* 1. Welcome Section & Date Presentation */}
-                <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex min-w-0 flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-surface-card p-5 rounded-2xl border border-border shadow-sm relative overflow-hidden"
-                >
-                    <div className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-primary/10 blur-2xl" />
-                    <div className="min-w-0 relative z-10">
-                        <h1 className="text-xl sm:text-2xl font-bold font-display text-text-heading tracking-tight leading-tight">
-                            {getGreeting()}
+            <div className="employee-dashboard-page w-full min-w-0 space-y-6 pb-16 animate-in fade-in duration-500">
+                {/* Header - greeting is shown in the top nav title bar */}
+                <div className="flex min-w-0 flex-col sm:flex-row justify-between items-stretch sm:items-center gap-5 bg-white p-5 sm:p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden">
+                    <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-[#4A7BF0]/5 rounded-full blur-[80px] pointer-events-none" />
+                    <div className="relative min-w-0">
+                        <h1 className="text-2xl sm:text-3xl font-display font-black text-[#1F2937] tracking-tight leading-tight [overflow-wrap:anywhere]">
+                            {format(currentTime, "EEEE, dd MMMM yyyy")}
                         </h1>
-                        <p className="text-text-secondary mt-1 text-xs sm:text-sm">
-                            Here's what's happening at DigiDARA today.
-                        </p>
+                        <p className="text-[#6B7280] mt-2 text-xs sm:text-sm font-black uppercase tracking-widest opacity-70 [overflow-wrap:anywhere]">Employee Overview</p>
                     </div>
-                    <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end shrink-0 relative z-10">
-                        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-surface-secondary text-text-primary border border-border text-xs font-semibold shadow-2xs">
-                            <Calendar className="h-4 w-4 text-primary shrink-0" />
-                            <span>{format(currentTime, "EEEE, dd MMMM yyyy")}</span>
-                        </div>
-                    </div>
-                </motion.div>
-
-                {/* 2. Three-Card Announcement / Policy / Promotional Row */}
-                <motion.div
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.35, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
-                    className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch"
-                >
-                    <PublishedAnnouncements />
-                    <PublishedPolicies />
-                    {/* High-Contrast Enterprise Promotional Banner Card */}
-                    <div className="dg-promotional-banner rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between relative overflow-hidden h-[180px] text-white">
-                        <div className="absolute right-2 -bottom-2 opacity-15 pointer-events-none">
-                            <Sparkles className="w-24 h-24 text-white" />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-2 mb-2.5">
-                                <span className="h-6 w-6 rounded-lg bg-white/20 flex items-center justify-center text-white backdrop-blur-xs">
-                                    <Building2 className="h-3.5 w-3.5" />
-                                </span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-100 bg-white/15 px-2.5 py-0.5 rounded-full border border-white/20">
-                                    Enterprise
-                                </span>
-                            </div>
-                            <h3 className="text-base font-bold text-white tracking-tight leading-snug">
-                                Together for a Smarter Tomorrow
-                            </h3>
-                            <p className="text-xs text-teal-100 font-medium mt-1">
-                                DigiDARA Technologies
-                            </p>
-                        </div>
-                        <div className="pt-2.5 border-t border-white/15 flex items-center justify-between text-white">
-                            <span className="text-xs text-teal-100 font-medium">Build a smarter workplace.</span>
-                            <div className="h-6 w-6 rounded-full bg-white/15 flex items-center justify-center text-white">
-                                <ArrowRight className="h-3.5 w-3.5" />
-                            </div>
-                        </div>
-                    </div>
-                </motion.div>
-
-                {/* 3. Employee Overview & WFH Action Section */}
-                <motion.div
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.35, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-                >
-                <Card className="bg-surface-card rounded-2xl border border-border shadow-sm overflow-hidden">
-                    <CardContent className="p-0">
-                        {/* Top Header of Overview */}
-                        <div className="p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-border/80">
-                            <div className="flex items-center gap-3">
-                                <div className="h-10 w-10 rounded-xl bg-primary-subtle text-primary border border-primary/20 flex items-center justify-center shrink-0 shadow-2xs">
-                                    <Calendar className="h-5 w-5" />
-                                </div>
-                                <div>
-                                    <div className="flex items-center gap-2 mb-0.5">
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-primary bg-primary-subtle border border-primary/20 px-2 py-0.5 rounded-full">
-                                            Employee Overview
-                                        </span>
+                    <div className="relative flex min-w-0 flex-col items-stretch sm:items-end gap-2">
+                        <div className="min-w-0 bg-white/80 backdrop-blur-md px-5 sm:px-6 py-4 rounded-2xl border border-[#E5E7EB] shadow-inner">
+                            <div className="flex items-center gap-4">
+                                <div className="min-w-0 text-left sm:text-right">
+                                    <div className="flex items-center justify-end gap-2 mb-1 opacity-70">
+                                        <Clock className="h-3 w-3 text-[#2456E5]" />
+                                        <span className="text-[10px] font-black text-[#6B7280] uppercase tracking-[0.2em]">Current Time</span>
                                     </div>
-                                    <h2 className="text-base sm:text-lg font-bold font-display text-text-heading tracking-tight leading-tight">
-                                        {format(currentTime, "EEEE, dd MMMM yyyy")}
-                                    </h2>
-                                    <p className="text-text-secondary text-xs mt-0.5">
-                                        Your personal attendance, work session, and leave requests.
+                                    <p className="text-2xl font-black text-[#2456E5] tabular-nums leading-none drop-shadow-[0_0_10px_rgba(74, 123, 240,0.3)]">
+                                        {format(currentTime, "hh:mm:ss")}
                                     </p>
-                                </div>
-                            </div>
-                            {/* Dynamic Live Current Time Box */}
-                            <div className="bg-surface-secondary px-4 py-2 rounded-xl border border-border flex items-center gap-3 self-stretch sm:self-auto shadow-2xs">
-                                <div className="relative">
-                                    <Clock className="h-4 w-4 text-primary shrink-0" />
-                                    <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                </div>
-                                <div>
-                                    <div className="text-[9px] uppercase tracking-wider text-text-muted font-bold leading-none">Current Time</div>
-                                    <div className="text-base font-bold text-text-primary tabular-nums leading-tight mt-0.5">
-                                        {format(currentTime, "hh:mm:ss a")}
-                                    </div>
+                                    <p className="text-[11px] font-black text-[#6B7280]/40 uppercase mt-1 tracking-widest">{format(currentTime, "a")}</p>
                                 </div>
                             </div>
                         </div>
+                    </div>
+                </div>
 
-                        {/* Horizontal WFH Action Bar */}
-                        <div className={cn(
-                            "p-4 px-4 sm:px-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 transition-colors",
-                            isCheckedIn ? "bg-emerald-50/40 dark:bg-emerald-950/20" : "bg-surface-card"
-                        )}>
-                            <div className="flex items-center gap-3 min-w-0">
-                                <div className={cn(
-                                    "h-9 w-9 rounded-xl flex items-center justify-center shrink-0 border shadow-2xs",
-                                    isCheckedIn ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-primary-subtle text-primary border-primary/20"
-                                )}>
-                                    <House className="h-4 w-4" />
-                                </div>
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-2">
-                                        <h3 className="text-sm font-bold text-text-primary">Work From Home</h3>
-                                        {isCheckedIn && (
-                                            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-emerald-700 bg-emerald-100/80 border border-emerald-200 px-2 py-0.5 rounded-full">
-                                                <span className="relative flex h-1.5 w-1.5">
-                                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
-                                                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-600" />
-                                                </span>
-                                                Active Session
-                                            </span>
-                                        )}
-                                    </div>
-                                    <p className="text-xs text-text-secondary mt-0.5 truncate">
-                                        {isCheckedIn
-                                            ? `Timer running • Recorded today: ${elapsedTime}`
-                                            : "Confirm your WFH session to mark attendance and track work hours."}
-                                    </p>
-                                </div>
-                            </div>
-                            <div className="self-stretch sm:self-auto shrink-0">
-                                {isCheckedIn ? (
-                                    <Button
-                                        onClick={handleEndWorkSession}
-                                        disabled={isCheckingOut || gpsLoading}
-                                        variant="destructive"
-                                        className="h-9 w-full sm:w-auto rounded-xl px-4 text-xs font-semibold shadow-sm transition-all"
-                                    >
-                                        {isCheckingOut || gpsLoading ? (
-                                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                                        ) : (
-                                            <LogOut className="mr-1.5 h-3.5 w-3.5" />
-                                        )}
-                                        End Work Session
-                                    </Button>
-                                ) : (
-                                    <Button
-                                        onClick={() => setWfhConfirmationOpen(true)}
-                                        disabled={isCheckingIn || gpsLoading || Boolean(todayHoliday)}
-                                        className="h-9 w-full sm:w-auto rounded-xl px-4 text-xs font-semibold shadow-sm flex items-center gap-1.5 transition-all"
-                                    >
-                                        {todayHoliday ? (
-                                            "Company Holiday"
-                                        ) : (
-                                            <>
-                                                Start Work From Home
-                                                <ArrowRight className="h-3.5 w-3.5" />
-                                            </>
-                                        )}
-                                    </Button>
-                                )}
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-                </motion.div>
-
-                {/* Resignation Status Alert if any */}
                 {rejectedResignation && (
-                    <Card className="overflow-hidden rounded-2xl border-red-200 bg-red-50/70 shadow-2xs">
+                    <Card className="overflow-hidden rounded-2xl border-red-200 bg-red-50 shadow-sm">
                         <CardContent className="flex min-w-0 flex-col gap-4 p-5 sm:flex-row sm:items-start sm:p-6">
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700 border border-red-200">
-                                <XCircle className="h-5 w-5" />
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700">
+                                <XCircle className="h-6 w-6" />
                             </div>
                             <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <h2 className="text-base font-bold text-red-900">Resignation Request Rejected</h2>
-                                    <Badge className="border border-red-200 bg-red-100 text-[10px] font-bold uppercase tracking-wider text-red-700">
+                                    <h2 className="text-base font-black text-red-900">Resignation Request Rejected</h2>
+                                    <Badge className="border border-red-200 bg-red-100 text-[10px] font-black uppercase tracking-wider text-red-700">
                                         Action completed
                                     </Badge>
                                 </div>
-                                <p className="mt-1.5 text-xs font-bold uppercase tracking-wide text-red-600">
+                                <p className="mt-2 text-xs font-bold uppercase tracking-wide text-red-600">
                                     Reason provided by admin
                                 </p>
                                 <p className="mt-1 text-sm font-medium leading-relaxed text-red-800 [overflow-wrap:anywhere]">
@@ -509,7 +330,7 @@ export default function EmployeeDashboard() {
                                 type="button"
                                 variant="outline"
                                 onClick={() => setLocation("/employee/resignation")}
-                                className="shrink-0 border-red-200 bg-white font-bold text-red-700 hover:bg-red-100 rounded-xl"
+                                className="shrink-0 border-red-200 bg-white font-bold text-red-700 hover:bg-red-100"
                             >
                                 View Details
                             </Button>
@@ -517,17 +338,16 @@ export default function EmployeeDashboard() {
                     </Card>
                 )}
 
-                {/* Company Holiday Alert */}
                 {todayHoliday && (
-                    <Card className="rounded-2xl border-blue-200 bg-blue-50/80 shadow-2xs">
+                    <Card className="rounded-2xl border-blue-200 bg-blue-50">
                         <CardContent className="flex items-start gap-4 p-5 sm:p-6">
-                            <span className="rounded-xl bg-white p-2.5 text-blue-600 border border-blue-200 shadow-2xs">
+                            <span className="rounded-xl bg-white p-3 text-blue-600 shadow-sm">
                                 <CalendarDays className="h-5 w-5" />
                             </span>
                             <div>
-                                <p className="text-xs font-bold uppercase tracking-wider text-blue-700">Company Holiday Today</p>
-                                <h2 className="mt-1 text-xl font-bold text-blue-950 font-display">{todayHoliday.name}</h2>
-                                <p className="mt-1 text-xs sm:text-sm font-medium text-blue-700">
+                                <p className="text-xs font-black uppercase tracking-widest text-blue-700">Company Holiday Today</p>
+                                <h2 className="mt-1 text-xl font-black text-blue-950">{todayHoliday.name}</h2>
+                                <p className="mt-1 text-sm font-medium text-blue-700">
                                     No office or WFH check-in is required. Today is excluded from working days.
                                 </p>
                             </div>
@@ -535,163 +355,159 @@ export default function EmployeeDashboard() {
                     </Card>
                 )}
 
-                {/* 4. Four Refined KPI Cards (Consistent Heights, Clean Hierarchy) */}
-                <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 auto-rows-fr items-stretch gap-4">
-                    {/* KPI 1: Attendance Status */}
-                    <Card 
-                        onClick={() => setLocation("/employee/attendance")} 
-                        className="h-full min-w-0 bg-white border border-slate-200/90 hover:border-emerald-300 hover:shadow-xs transition-all cursor-pointer group rounded-2xl shadow-2xs"
-                    >
-                        <CardContent className="h-full min-w-0 p-4 sm:p-5 flex flex-col justify-between">
-                            <div className="flex justify-between items-start mb-3">
-                                <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shadow-2xs">
-                                    <CheckCircle className="h-4 w-4 text-emerald-600" />
+                {/* Work session controls */}
+                <Card className={cn(
+                    "overflow-hidden rounded-2xl border bg-white shadow-sm transition-all duration-500",
+                    isCheckedIn ? "border-emerald-200 shadow-emerald-100/60" : "border-indigo-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-indigo-100/70"
+                )}>
+                    <CardContent className="p-0">
+                        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-[1fr_auto]">
+                            <div key={isCheckedIn ? "wfh-active-copy" : "wfh-ready-copy"} className="min-w-0 p-5 sm:p-6 animate-in fade-in slide-in-from-left-2 duration-500">
+                                <div className="mb-3 flex flex-wrap items-center gap-2">
+                                    <span className={cn(
+                                        "inline-flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-500",
+                                        isCheckedIn ? "bg-emerald-100 text-emerald-700 ring-4 ring-emerald-50" : "bg-indigo-100 text-indigo-700"
+                                    )}>
+                                        <House className={cn("h-5 w-5 transition-transform duration-500", isCheckedIn && "scale-110")} />
+                                    </span>
+                                    <div className="min-w-0">
+                                        <p className={cn("text-xs font-black uppercase tracking-[0.16em]", isCheckedIn ? "text-emerald-600" : "text-indigo-600")}>Work From Home</p>
+                                        <h2 className="text-xl font-black text-slate-900">
+                                            {isCheckedIn ? 'Your WFH session is active' : 'Ready to work from home?'}
+                                        </h2>
+                                    </div>
                                 </div>
-                                <Badge className={cn(
-                                    "text-[10px] font-semibold px-2 py-0.5",
-                                    isCheckedIn ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200"
-                                )}>
-                                    {isCheckedIn ? "Active" : "Inactive"}
-                                </Badge>
-                            </div>
-                            <div>
-                                <p className="text-slate-500 text-xs font-medium mb-0.5">Attendance Status</p>
-                                <div className="text-xl font-bold text-slate-900 group-hover:text-emerald-600 transition-colors font-display">
-                                    {isCheckedIn ? "Checked In" : "Not Checked In"}
-                                </div>
-                                <p className="text-[11px] text-slate-400 mt-1">
-                                    {isCheckedIn ? "Session in progress" : "Ready to check in"}
+                                <p className="max-w-2xl text-sm font-medium leading-relaxed text-slate-600">
+                                    {isCheckedIn
+                                        ? `Your work timer is running. Current recorded time: ${elapsedTime}.`
+                                        : 'Confirm your WFH session to mark attendance and start calculating your work time.'}
                                 </p>
                             </div>
+
+                            <div className={cn(
+                                "flex min-w-0 flex-col justify-center border-t p-5 transition-colors duration-500 sm:flex-row lg:min-w-[22rem] lg:border-l lg:border-t-0 lg:flex-col",
+                                isCheckedIn ? "border-emerald-100 bg-emerald-50/70" : "border-indigo-100 bg-indigo-50/70"
+                            )}>
+                                {isCheckedIn ? (
+                                    <Button
+                                        key="end-wfh-session"
+                                        onClick={handleEndWorkSession}
+                                        disabled={isCheckingOut || gpsLoading}
+                                        className="min-h-12 rounded-xl bg-rose-600 px-6 font-black text-white animate-in fade-in zoom-in-95 duration-500 hover:bg-rose-700"
+                                    >
+                                        {isCheckingOut || gpsLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LogOut className="mr-2 h-4 w-4" />}
+                                        End Work Session
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        key="start-wfh-session"
+                                        onClick={() => setWfhConfirmationOpen(true)}
+                                        disabled={isCheckingIn || gpsLoading || Boolean(todayHoliday)}
+                                        className="min-h-12 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-6 font-black text-white shadow-lg shadow-indigo-200 animate-in fade-in zoom-in-95 duration-500 transition-all hover:-translate-y-0.5 hover:from-indigo-700 hover:to-violet-700 hover:shadow-xl"
+                                    >
+                                        <House className="mr-2 h-4 w-4" />
+                                        {todayHoliday ? "Company Holiday" : "Start Work From Home"}
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* KPI Cards */}
+                <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 auto-rows-fr items-stretch gap-4">
+                    <Card onClick={() => setLocation("/employee/attendance")} className="employee-kpi-card h-full min-w-0 bg-emerald-50 border-emerald-200 hover:-translate-y-1 hover:shadow-xl hover:border-emerald-400 transition-all cursor-pointer group rounded-2xl">
+                        <CardContent className="employee-kpi-content h-full min-w-0 p-5 sm:p-6 flex flex-col">
+                            <div className="flex justify-between items-start mb-4">
+                                <span className={`p-2 rounded-xl border ${isCheckedIn ? 'bg-emerald-600/10 border-emerald-600/20' : 'bg-emerald-100 border-emerald-300'}`}>
+                                    <div className={`h-4 w-4 rounded-full ${isCheckedIn ? 'bg-emerald-600' : 'bg-emerald-300'} animate-pulse`} />
+                                </span>
+                            </div>
+                            <p className="text-emerald-800 text-xs font-semibold mb-1 [overflow-wrap:anywhere]">Attendance Status</p>
+                            <div className="min-w-0 text-2xl font-bold text-emerald-950 group-hover:text-emerald-700 transition-colors [overflow-wrap:anywhere]">{isCheckedIn ? "Checked In" : "Not Checked In"}</div>
+                            <p className="text-xs font-medium text-emerald-700 mt-auto pt-2 opacity-80 [overflow-wrap:anywhere]">{isCheckedIn ? `Session Active` : "Ready to Start"}</p>
                         </CardContent>
                     </Card>
 
-                    {/* KPI 2: Leave Requests */}
-                    <Card 
-                        onClick={() => setLocation("/employee/leave")} 
-                        className="h-full min-w-0 bg-white border border-slate-200/90 hover:border-amber-300 hover:shadow-xs transition-all cursor-pointer group rounded-2xl shadow-2xs"
-                    >
-                        <CardContent className="h-full min-w-0 p-4 sm:p-5 flex flex-col justify-between">
-                            <div className="flex justify-between items-start mb-3">
-                                <div className="h-9 w-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shadow-2xs">
-                                    <Calendar className="h-4 w-4 text-amber-600" />
-                                </div>
-                                <Badge className="bg-amber-50 text-amber-700 border-amber-200 text-[10px] font-semibold px-2 py-0.5">
-                                    Requests
-                                </Badge>
+                    <Card onClick={() => setLocation("/employee/leave")} className="employee-kpi-card h-full min-w-0 bg-amber-50 border-amber-200 hover:-translate-y-1 hover:shadow-xl hover:border-amber-400 transition-all cursor-pointer group rounded-2xl">
+                        <CardContent className="employee-kpi-content h-full min-w-0 p-5 sm:p-6 flex flex-col">
+                            <div className="flex justify-between items-start mb-4"><span className="text-2xl opacity-80">⏳</span></div>
+                            <p className="text-amber-800 text-xs font-semibold mb-1 [overflow-wrap:anywhere]">Leave Requests</p>
+                            <div className="min-w-0 text-2xl font-black text-amber-950 group-hover:text-amber-700 transition-colors [overflow-wrap:anywhere]">
+                                {isLoadingData ? <Loader2 className="h-5 w-5 animate-spin text-amber-700" /> : `${leaveStats.pending} Pending`}
                             </div>
-                            <div>
-                                <p className="text-slate-500 text-xs font-medium mb-0.5">Leave Requests</p>
-                                <div className="text-xl font-bold text-slate-900 group-hover:text-amber-600 transition-colors font-display">
-                                    {isLoadingData ? <Loader2 className="h-4 w-4 animate-spin text-amber-600" /> : `${leaveStats.pending} Pending`}
-                                </div>
-                                <p className="text-[11px] text-slate-400 mt-1">Awaiting manager review</p>
-                            </div>
+                            <p className="text-xs font-medium text-amber-700 mt-auto pt-2 opacity-80 [overflow-wrap:anywhere]">Awaiting Approval</p>
                         </CardContent>
                     </Card>
 
-                    {/* KPI 3: Logged Work Time */}
-                    <Card 
-                        onClick={() => setLocation("/employee/attendance")} 
-                        className="h-full min-w-0 bg-white border border-slate-200/90 hover:border-blue-300 hover:shadow-xs transition-all cursor-pointer group rounded-2xl shadow-2xs"
-                    >
-                        <CardContent className="h-full min-w-0 p-4 sm:p-5 flex flex-col justify-between">
-                            <div className="flex justify-between items-start mb-3">
-                                <div className="h-9 w-9 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center shadow-2xs">
-                                    <Clock className="h-4 w-4 text-blue-600" />
-                                </div>
-                                <Badge className="bg-blue-50 text-blue-700 border-blue-200 text-[10px] font-semibold px-2 py-0.5">
-                                    Today
-                                </Badge>
-                            </div>
-                            <div>
-                                <p className="text-slate-500 text-xs font-medium mb-0.5">Logged Work Time</p>
-                                <div className="text-xl font-bold text-slate-900 group-hover:text-blue-600 transition-colors tabular-nums font-display">
-                                    {elapsedTime}
-                                </div>
-                                <p className="text-[11px] text-slate-400 mt-1">Total calculated hours</p>
-                            </div>
+                    <Card onClick={() => setLocation("/employee/attendance")} className="employee-kpi-card h-full min-w-0 bg-indigo-50 border-indigo-200 hover:-translate-y-1 hover:shadow-xl hover:border-indigo-400 transition-all cursor-pointer group rounded-2xl">
+                        <CardContent className="employee-kpi-content h-full min-w-0 p-5 sm:p-6 flex flex-col">
+                            <div className="flex justify-between items-start mb-4"><span className="text-2xl opacity-80">🕐</span></div>
+                            <p className="text-indigo-800 text-xs font-semibold mb-1 [overflow-wrap:anywhere]">Today's Work Time</p>
+                            <div className="min-w-0 text-2xl font-bold text-indigo-950 group-hover:text-indigo-700 transition-colors tracking-tight [overflow-wrap:anywhere]">{elapsedTime}</div>
+                            <p className="text-xs text-indigo-700 mt-auto pt-2 font-medium opacity-80 [overflow-wrap:anywhere]">Total Calculated Hours</p>
                         </CardContent>
                     </Card>
 
-                    {/* KPI 4: Request Time Off */}
-                    <Card 
-                        onClick={() => setLocation("/employee/apply-leave")} 
-                        className="h-full min-w-0 bg-white border border-slate-200/90 hover:border-violet-300 hover:shadow-xs transition-all cursor-pointer group rounded-2xl shadow-2xs"
-                    >
-                        <CardContent className="h-full min-w-0 p-4 sm:p-5 flex flex-col justify-between">
-                            <div className="flex justify-between items-start mb-3">
-                                <div className="h-9 w-9 rounded-xl bg-violet-50 text-violet-700 border border-violet-200 flex items-center justify-center shadow-2xs">
-                                    <Plane className="h-4 w-4 text-violet-600 -rotate-45" />
-                                </div>
-                                <Badge className="bg-violet-50 text-violet-700 border-violet-200 text-[10px] font-semibold px-2 py-0.5">
-                                    Action
-                                </Badge>
+                    <Card onClick={() => setLocation("/employee/apply-leave")} className="employee-kpi-card h-full min-w-0 bg-sky-50 border-sky-200 hover:-translate-y-1 hover:shadow-xl hover:border-sky-400 transition-all cursor-pointer group rounded-2xl">
+                        <CardContent className="employee-kpi-content h-full min-w-0 p-5 sm:p-6 flex flex-col">
+                            <div className="flex justify-between items-start mb-4">
+                                <span className="p-2 rounded-xl bg-sky-100 border border-sky-200 group-hover:scale-110 transition-transform">
+                                    <Plane className="h-4 w-4 text-sky-600 -rotate-45" />
+                                </span>
                             </div>
-                            <div>
-                                <p className="text-slate-500 text-xs font-medium mb-0.5">Request Time Off</p>
-                                <div className="text-xl font-bold text-slate-900 group-hover:text-violet-600 transition-colors font-display">
-                                    Apply Leave
-                                </div>
-                                <p className="text-[11px] text-slate-400 mt-1">Submit new leave request</p>
-                            </div>
+                            <p className="text-sky-800 text-xs font-semibold mb-1 [overflow-wrap:anywhere]">Request Time Off</p>
+                            <div className="min-w-0 text-2xl font-bold text-sky-950 group-hover:text-sky-700 transition-colors [overflow-wrap:anywhere]">Apply Leave</div>
+                            <p className="text-xs text-sky-700 mt-auto pt-2 font-medium opacity-80 [overflow-wrap:anywhere]">Submit Application</p>
                         </CardContent>
                     </Card>
                 </div>
 
-                {/* 5. Analytics & History (Weekly Work Hours + Leave Applications) */}
-                <div className="grid min-w-0 grid-cols-1 xl:grid-cols-2 auto-rows-fr items-stretch gap-4">
-                    {/* Card A: My Leave Applications */}
-                    <Card className="h-full min-w-0 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden flex flex-col">
-                        <div className="min-w-0 p-4 sm:p-5 border-b border-slate-100 flex flex-wrap justify-between items-center gap-3">
-                            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                                <FileText className="h-4 w-4 text-blue-600" />
-                                My Leave Applications
+
+
+                {/* Secondary Data Sections */}
+                <div className="grid min-w-0 grid-cols-1 xl:grid-cols-2 auto-rows-fr items-stretch gap-6">
+                    <Card className="h-full min-w-0 bg-emerald-50/50 border-emerald-100 rounded-2xl shadow-xl overflow-hidden flex flex-col group hover:border-emerald-200 transition-colors">
+                        <div className="min-w-0 p-5 sm:p-6 border-b border-emerald-100 flex flex-wrap justify-between items-center gap-3 bg-emerald-50/80">
+                            <h2 className="min-w-0 text-sm font-bold text-[#1F2937] flex items-center gap-2 [overflow-wrap:anywhere]">
+                                📜 My Leave Applications
                             </h2>
-                            <div className="flex items-center gap-2">
-                                <Link href="/employee/leave" className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline">
-                                    View All
-                                </Link>
-                                <Badge className="bg-slate-100 text-slate-600 border border-slate-200 text-[10px] px-2 py-0.5 font-semibold">
-                                    History
-                                </Badge>
-                            </div>
+                            <Badge className="shrink-0 bg-amber-100 text-amber-700 border border-amber-200 font-semibold text-xs px-3">Live</Badge>
                         </div>
                         <CardContent className="min-w-0 p-0 flex-1">
-                            <div className="divide-y divide-slate-100">
+                            <div className="divide-y border-t border-[#E5E7EB]">
                                 {isLoadingData ? (
-                                    <div className="p-8 text-center"><Loader2 className="h-6 w-6 animate-spin mx-auto text-slate-400" /></div>
+                                    <div className="p-10 text-center"><Loader2 className="h-8 w-8 animate-spin mx-auto opacity-20" /></div>
                                 ) : (
                                     leaveRequests.length > 0 ? leaveRequests.map((req, i) => (
-                                        <div key={i} className="min-w-0 p-4 hover:bg-slate-50/60 transition-colors">
-                                            <div className="flex min-w-0 flex-col sm:flex-row justify-between items-start gap-2 mb-1.5">
-                                                <div className="flex min-w-0 items-center gap-3">
-                                                    <div className="h-8 w-8 shrink-0 bg-slate-50 rounded-lg flex items-center justify-center border border-slate-200/80 text-slate-600">
-                                                        <Calendar className="h-4 w-4 text-slate-500" />
+                                        <div key={i} className="min-w-0 p-5 sm:p-6 hover:bg-white/40 transition-colors group">
+                                            <div className="flex min-w-0 flex-col sm:flex-row justify-between items-start gap-3 mb-4">
+                                                <div className="flex min-w-0 items-center gap-4">
+                                                    <div className="h-10 w-10 shrink-0 bg-white rounded-xl flex items-center justify-center border border-[#E5E7EB]">
+                                                        {req.leave_type?.toLowerCase().includes('sick') ? '🤒' : '🏖️'}
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <p className="text-xs font-bold text-slate-900">{req.leave_type}</p>
-                                                        <p className="text-[11px] text-slate-500 mt-0.5">
-                                                            {format(new Date(req.start_date), "MMM dd")} – {format(new Date(req.end_date), "MMM dd")} • {req.total_days} day(s)
+                                                        <p className="text-sm font-black text-[#1F2937] tracking-wide uppercase [overflow-wrap:anywhere]">{req.leave_type}</p>
+                                                        <p className="text-[10px] text-[#6B7280] font-bold uppercase tracking-widest mt-1 [overflow-wrap:anywhere]">
+                                                            {format(new Date(req.start_date), "MMM dd")} – {format(new Date(req.end_date), "MMM dd")} • {req.total_days} Active Days
                                                         </p>
                                                     </div>
                                                 </div>
                                                 <Badge className={cn(
-                                                    "shrink-0 text-[10px] font-semibold px-2 py-0.5",
-                                                    req.status === 'Approved' ? "bg-emerald-50 text-emerald-700 border-emerald-200" :
-                                                    req.status === 'Rejected' ? "bg-rose-50 text-rose-700 border-rose-200" :
-                                                    "bg-amber-50 text-amber-700 border-amber-200"
+                                                    "shrink-0 max-w-full whitespace-normal text-center text-[9px] font-black uppercase tracking-widest",
+                                                    req.status === 'Approved' ? "bg-[#16A34A]/10 text-[#16A34A] border-[#16A34A]/20" :
+                                                    req.status === 'Rejected' ? "bg-[#DC2626]/10 text-[#DC2626] border-[#DC2626]/20" :
+                                                    "bg-white text-[#6B7280] border-[#E5E7EB]"
                                                 )}>
-                                                    {req.status === 'Pending' ? 'Awaiting Review' : req.status}
+                                                    {req.status === 'Pending' ? 'Awaiting Approval' : req.status}
                                                 </Badge>
                                             </div>
                                             {req.status === 'Pending' && (
-                                                <div className="flex justify-end pt-1">
+                                                <div className="flex justify-end gap-3">
                                                     <Button 
                                                         onClick={() => handleCancelRequest(req.id)}
                                                         variant="ghost" 
-                                                        size="sm"
-                                                        className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 rounded-lg"
+                                                        className="employee-dashboard-action min-h-8 max-w-full whitespace-normal text-[10px] font-black uppercase text-[#EF4444] hover:bg-[#EF4444]/15 rounded-lg border border-transparent hover:border-[#EF4444]/20"
                                                     >
                                                         Cancel Request
                                                     </Button>
@@ -699,61 +515,27 @@ export default function EmployeeDashboard() {
                                             )}
                                         </div>
                                     )) : (
-                                        <div className="p-8 text-center text-slate-400">
-                                            <Calendar className="h-6 w-6 mx-auto mb-1.5 text-slate-300" />
-                                            <p className="text-xs font-medium">No recent leave requests</p>
+                                        <div className="p-10 text-center opacity-50">
+                                            <p className="text-[10px] font-black text-[#6B7280] uppercase tracking-[0.4em]">No leave requests found</p>
                                         </div>
                                     )
                                 )}
+                                <div className="p-8 text-center opacity-40 border-t border-[#E5E7EB]">
+                                    <p className="text-xs text-[#6B7280] font-medium">End of leave history</p>
+                                </div>
                             </div>
                         </CardContent>
                     </Card>
 
-                    {/* Card B: Weekly Work Hours & Attendance Trend */}
-                    <Card className="h-full min-w-0 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden flex flex-col">
-                        <div className="min-w-0 p-4 sm:p-5 border-b border-slate-100 flex flex-wrap justify-between items-center gap-3">
-                            <div className="flex items-center gap-2">
-                                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                                    <BarChart3 className="h-4 w-4 text-blue-600" />
-                                    Weekly Work Hours
-                                </h2>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <Badge className="bg-blue-50 text-blue-700 border border-blue-200 text-[11px] px-2.5 py-0.5 font-bold">
-                                    Total: {Math.floor(totalWeeklyHours)}h {Math.round((totalWeeklyHours % 1) * 60)}m
-                                </Badge>
-                                <Badge className="bg-slate-100 text-slate-600 border border-slate-200 text-[10px] px-2 py-0.5 font-semibold">
-                                    Analytics
-                                </Badge>
-                            </div>
+                    <Card className="h-full min-w-0 bg-slate-50 border-slate-200 rounded-2xl shadow-xl overflow-hidden flex flex-col group hover:border-slate-300 transition-colors">
+                        <div className="min-w-0 p-5 sm:p-6 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3 bg-white">
+                            <h2 className="min-w-0 text-sm font-bold text-[#1F2937] flex items-center gap-2 [overflow-wrap:anywhere]">
+                                📊 Weekly Work Hours
+                            </h2>
+                            <Badge className="shrink-0 bg-blue-100 text-blue-700 border border-blue-200 font-semibold text-xs px-3">Analytics</Badge>
                         </div>
-
-                        {/* Attendance Trend Strip (Real Backend Data) */}
-                        <div className="px-4 sm:px-5 py-2.5 bg-slate-50/60 border-b border-slate-100 flex items-center justify-between gap-3 text-xs">
-                            <div className="flex items-center gap-1.5 text-slate-600 font-medium">
-                                <TrendingUp className="h-3.5 w-3.5 text-emerald-600" />
-                                <span>Attendance Rate:</span>
-                                <span className="font-bold text-slate-900">{attendanceSummary.percentage}%</span>
-                            </div>
-                            <div className="flex items-center gap-2 text-[11px]">
-                                <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md font-semibold">
-                                    {attendanceSummary.present} Present
-                                </span>
-                                {attendanceSummary.leave > 0 && (
-                                    <span className="text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md font-semibold">
-                                        {attendanceSummary.leave} Leave
-                                    </span>
-                                )}
-                                {attendanceSummary.absent > 0 && (
-                                    <span className="text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md font-semibold">
-                                        {attendanceSummary.absent} Absent
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-
-                        <CardContent className="min-w-0 p-4 sm:p-5 flex-1 min-h-[220px] w-full flex flex-col justify-center">
-                            <ResponsiveContainer width="100%" height={190}>
+                        <CardContent className="min-w-0 p-4 sm:p-6 flex-1 min-h-[300px] w-full mt-4">
+                            <ResponsiveContainer width="100%" height={260}>
                                 <BarChart data={weeklyStats.length > 0 ? weeklyStats : [
                                     { name: 'Mon', hours: 0 },
                                     { name: 'Tue', hours: 0 },
@@ -762,36 +544,34 @@ export default function EmployeeDashboard() {
                                     { name: 'Fri', hours: 0 },
                                     { name: 'Sat', hours: 0 }
                                 ]}>
-                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748B', fontWeight: 600 }} dy={8} />
-                                    <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#94A3B8' }} />
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+                                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#6B7280', fontWeight: 800 }} dy={10} />
                                     <Tooltip 
-                                        cursor={{ fill: 'rgba(13, 148, 136, 0.06)' }} 
-                                        contentStyle={{ borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)', backgroundColor: '#0F172A', color: '#FFFFFF', padding: '8px 12px', fontSize: '12px', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.3)' }}
-                                        formatter={(value: unknown) => {
-                                            const num = Number(value) || 0;
-                                            const h = Math.floor(num);
-                                            const m = Math.round((num - h) * 60);
+                                        cursor={{ fill: '#F3F4F6' }} 
+                                        contentStyle={{ borderRadius: '16px', border: 'none', padding: '12px', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                                        formatter={(value: number) => {
+                                            const h = Math.floor(value);
+                                            const m = Math.round((value - h) * 60);
                                             return [`${h}h ${m}m`, "Hours Logged"];
                                         }}
+                                        labelStyle={{ fontWeight: '800', color: '#1F2937', marginBottom: '4px' }}
                                     />
-                                    <Bar dataKey="hours" name="Hours Logged" fill="#0D9488" radius={[6, 6, 0, 0]} barSize={26} />
+                                    <Bar dataKey="hours" name="Hours Logged" fill="#4A7BF0" radius={[8, 8, 8, 8]} barSize={32} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </CardContent>
                     </Card>
                 </div>
 
-                {/* 6. Work From Home Confirmation Dialog */}
                 <Dialog open={wfhConfirmationOpen} onOpenChange={setWfhConfirmationOpen}>
-                    <DialogContent className="max-w-md overflow-hidden rounded-3xl border-teal-200 p-0 shadow-lg">
-                        <div className="bg-gradient-to-br from-teal-600 via-teal-700 to-indigo-700 p-6 text-white">
+                    <DialogContent className="max-w-md overflow-hidden rounded-3xl border-indigo-200 p-0">
+                        <div className="bg-gradient-to-br from-indigo-600 to-violet-700 p-6 text-white">
                             <span className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25">
                                 <House className="h-6 w-6" />
                             </span>
                             <DialogHeader className="text-left">
-                                <DialogTitle className="text-2xl font-bold font-display text-white">Confirm Work From Home</DialogTitle>
-                                <DialogDescription className="leading-relaxed text-indigo-100 text-xs sm:text-sm mt-1">
+                                <DialogTitle className="text-2xl font-black text-white">Confirm Work From Home</DialogTitle>
+                                <DialogDescription className="leading-relaxed text-indigo-100">
                                     Your attendance and work timer will start immediately after confirmation.
                                 </DialogDescription>
                             </DialogHeader>
@@ -804,13 +584,13 @@ export default function EmployeeDashboard() {
                                 <li className="flex gap-2"><LogOut className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" /> End the session when you finish working.</li>
                             </ul>
                         </div>
-                        <DialogFooter className="border-t border-slate-100 bg-slate-50 p-4 sm:p-5 flex justify-end gap-2">
+                        <DialogFooter className="border-t border-slate-100 bg-slate-50 p-5">
                             <Button
                                 type="button"
                                 variant="outline"
                                 onClick={() => setWfhConfirmationOpen(false)}
                                 disabled={isCheckingIn}
-                                className="rounded-xl font-medium"
+                                className="rounded-xl"
                             >
                                 Cancel
                             </Button>
@@ -818,7 +598,7 @@ export default function EmployeeDashboard() {
                                 type="button"
                                 onClick={handleConfirmWorkFromHome}
                                 disabled={isCheckingIn}
-                                className="rounded-xl bg-blue-600 hover:bg-blue-700 font-semibold text-white shadow-xs"
+                                className="rounded-xl bg-indigo-600 font-black hover:bg-indigo-700"
                             >
                                 {isCheckingIn ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <House className="mr-2 h-4 w-4" />}
                                 {isCheckingIn ? "Starting WFH..." : "Start WFH Session"}

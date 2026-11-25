@@ -36,7 +36,7 @@ export default function AttendanceEmployee() {
         { label: "Total Present", value: data.total_present, color: "text-[#16A34A]", bg: "bg-[#16A34A]/10", border: "border-[#16A34A]/20" },
         { label: "Total Absent", value: data.total_absent, color: "text-[#DC2626]", bg: "bg-[#DC2626]/10", border: "border-[#DC2626]/20" },
         { label: "Total Leave", value: data.total_leave, color: "text-[#D97706]", bg: "bg-[#D97706]/10", border: "border-[#D97706]/20" },
-        { label: "Attendance %", value: `${data.percentage}%`, color: "text-[#2563EB]", bg: "bg-[#2563EB]/10", border: "border-[#2563EB]/20" },
+        { label: "Attendance %", value: `${data.percentage}%`, color: "text-[#2456E5]", bg: "bg-[#2456E5]/10", border: "border-[#2456E5]/20" },
         { label: "Total Hours", value: `${data.total_hours}h`, color: "text-[#1F2937]", bg: "bg-[#F8F6F1]", border: "border-[#E5E7EB]" },
     ] : [];
 
@@ -48,10 +48,10 @@ export default function AttendanceEmployee() {
 
                 {/* Header */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-8 rounded-2xl border border-[#E5E7EB] shadow-xl relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-[#2563EB]/5 rounded-full blur-[100px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-[#2456E5]/5 rounded-full blur-[100px] pointer-events-none" />
                     <div className="flex items-center gap-4">
                         <div className="p-3.5 bg-white rounded-xl border border-[#E5E7EB] shadow-inner">
-                            <Users className="h-6 w-6 text-[#2563EB]" />
+                            <Users className="h-6 w-6 text-[#2456E5]" />
                         </div>
                         <div>
                             <h1 className="text-3xl font-black font-display text-[#1F2937] tracking-tight uppercase">Employee Attendance</h1>
@@ -65,12 +65,12 @@ export default function AttendanceEmployee() {
                             value={employeeId}
                             onChange={(e) => setEmployeeId(e.target.value)}
                             onKeyDown={(e) => e.key === "Enter" && fetchEmployeeData()}
-                            className="w-36 bg-white border-[#E5E7EB] text-[#1F2937] rounded-xl h-11 focus:border-[#2563EB]"
+                            className="w-36 bg-white border-[#E5E7EB] text-[#1F2937] rounded-xl h-11 focus:border-[#2456E5]"
                         />
                         <Button
                             onClick={fetchEmployeeData}
                             disabled={loading}
-                            className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-xl h-11 px-5 font-black text-xs uppercase tracking-widest shadow-sm disabled:opacity-70"
+                            className="bg-[#2456E5] hover:bg-[#1C44C2] text-white rounded-xl h-11 px-5 font-black text-xs uppercase tracking-widest shadow-sm disabled:opacity-70"
                         >
                             <Search className="h-4 w-4 mr-2" />
                             {loading ? "Searching..." : "Search"}
@@ -88,7 +88,7 @@ export default function AttendanceEmployee() {
                 {/* Loading */}
                 {loading && (
                     <div className="py-16 text-center">
-                        <div className="animate-spin h-8 w-8 border-2 border-[#2563EB] border-t-transparent rounded-full mx-auto mb-3" />
+                        <div className="animate-spin h-8 w-8 border-2 border-[#2456E5] border-t-transparent rounded-full mx-auto mb-3" />
                         <p className="text-[#6B7280] text-xs font-black uppercase tracking-widest opacity-70">Loading Records...</p>
                     </div>
                 )}
@@ -160,7 +160,7 @@ export default function AttendanceEmployee() {
                 {!data && !loading && !error && (
                     <div className="py-20 text-center">
                         <div className="inline-flex p-8 bg-white rounded-full border border-[#E5E7EB] mb-6 shadow-xl">
-                            <Users className="h-10 w-10 text-[#2563EB]" />
+                            <Users className="h-10 w-10 text-[#2456E5]" />
                         </div>
                         <p className="text-[#6B7280] font-black text-xs uppercase tracking-[0.4em] opacity-70">Enter Employee ID to fetch attendance records</p>
                     </div>

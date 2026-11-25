@@ -8,7 +8,7 @@ import {
     Users, UserCheck, UserMinus, Clock, UserPlus, FileText,
     Download, Calendar, BarChart3, PieChart as PieChartIcon,
     TrendingUp, FileSpreadsheet, Star, ShieldCheck, IndianRupee,
-    AlertTriangle, Activity, ArrowUpRight
+    AlertTriangle, Laptop, BookOpen, Activity, ArrowUpRight
 } from "lucide-react";
 import {
     ResponsiveContainer, LineChart, Line, BarChart, Bar,
@@ -16,36 +16,37 @@ import {
 } from "recharts";
 import { useToast } from "@/hooks/use-toast";
 
+// Data
 const weeklyAttendance = [
     { day: "Mon", percent: 95 }, { day: "Tue", percent: 92 },
     { day: "Wed", percent: 98 }, { day: "Thu", percent: 94 },
     { day: "Fri", percent: 89 }, { day: "Sat", percent: 45 }, { day: "Sun", percent: 0 },
 ];
 const departmentSalary = [
-    { dept: "Engineering", salary: 420000 }, { dept: "Design", salary: 110000 },
-    { dept: "Marketing", salary: 140000 }, { dept: "Operations", salary: 80000 },
+    { dept: "Development", salary: 420000 }, { dept: "Design", salary: 110000 },
+    { dept: "Marketing", salary: 140000 }, { dept: "HR", salary: 80000 },
 ];
 const leaveData = [
-    { name: "Casual", value: 40 }, { name: "Sick", value: 30 },
-    { name: "Earned", value: 20 }, { name: "Emergency", value: 10 },
+    { name: "Casual Leave", value: 40 }, { name: "Sick Leave", value: 30 },
+    { name: "Earned Leave", value: 20 }, { name: "Emergency Leave", value: 10 },
 ];
-const leaveColors = ["#2563EB", "#10B981", "#F59E0B", "#EF4444"];
+const leaveColors = ["#2456E5", "#10B981", "#F59E0B", "#EF4444"];
 const topEmployees = [
-    { name: "Rahul Sharma", department: "Engineering", attendance: "98%", tasks: 32, rating: 5 },
-    { name: "Priya Nair", department: "Design", attendance: "96%", tasks: 29, rating: 4 },
-    { name: "Arun Verma", department: "Marketing", attendance: "95%", tasks: 27, rating: 4 },
+    { name: "Rahul", department: "Development", attendance: "98%", tasks: 32, rating: 5 },
+    { name: "Priya", department: "Design", attendance: "96%", tasks: 29, rating: 4 },
+    { name: "Arun", department: "Marketing", attendance: "95%", tasks: 27, rating: 4 },
 ];
 const smartAlerts = [
-    { message: "3 employees frequently late this month", type: "warning", color: "text-amber-600 bg-amber-50 border-amber-200" },
-    { message: "Attendance dropped by 5% compared to last week", type: "danger", color: "text-rose-600 bg-rose-50 border-rose-200" },
-    { message: "Payroll expenses increased by ₹45,000 this month", type: "warning", color: "text-amber-600 bg-amber-50 border-amber-200" },
-    { message: "2 employees nearing leave limit", type: "info", color: "text-blue-600 bg-blue-50 border-blue-200" }
+    { message: "3 employees frequently late this month", type: "warning", color: "text-amber-500" },
+    { message: "Attendance dropped by 5% compared to last week", type: "danger", color: "text-red-500" },
+    { message: "Payroll expenses increased by ₹45,000 this month", type: "warning", color: "text-amber-500" },
+    { message: "2 employees nearing leave limit", type: "info", color: "text-blue-500" }
 ];
 const monthlySummary = [
-    { text: "Employee strength increased by 3", icon: Users, color: "text-blue-600 bg-blue-50 border-blue-100" },
-    { text: "Attendance improved by 4%", icon: TrendingUp, color: "text-emerald-600 bg-emerald-50 border-emerald-100" },
-    { text: "Payroll expenses increased by ₹20,000", icon: IndianRupee, color: "text-amber-600 bg-amber-50 border-amber-100" },
-    { text: "Leave requests decreased by 2", icon: Calendar, color: "text-purple-600 bg-purple-50 border-purple-100" },
+    { text: "Employee strength increased by 3", icon: Users, color: "text-[#2456E5] bg-[#2456E5]/10" },
+    { text: "Attendance improved by 4%", icon: TrendingUp, color: "text-[#22C55E] bg-[#22C55E]/10" },
+    { text: "Payroll expenses increased by ₹20,000", icon: IndianRupee, color: "text-[#F59E0B] bg-[#F59E0B]/10" },
+    { text: "Leave requests decreased by 2", icon: Calendar, color: "text-[#A855F7] bg-[#A855F7]/10" },
 ];
 
 export default function Reports() {
@@ -58,85 +59,85 @@ export default function Reports() {
     };
 
     const tooltipStyle = {
-        borderRadius: '8px',
+        borderRadius: '12px',
         border: '1px solid #E2E8F0',
-        background: '#0F172A',
+        background: '#FFFFFF',
         color: '#FFFFFF',
-        fontSize: '12px',
-        padding: '8px 12px',
-        boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+        boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.05)',
     };
 
     return (
         <Layout>
-            <div className="space-y-6 pb-12">
+            <div className="max-w-[1400px] mx-auto space-y-8 pb-16 animate-in fade-in duration-500">
+
                 {/* Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-[var(--bg-main)]/5 pb-6">
                     <div>
-                        <h1 className="text-2xl font-bold font-display text-slate-900 tracking-tight">Analytics & Reports</h1>
-                        <p className="text-slate-500 mt-1 text-xs font-medium">Workforce health, payroll distribution, and operational metrics</p>
+                        <h1 className="text-4xl font-black font-display text-[#1F2937] tracking-tight uppercase">HR Reports</h1>
+                        <p className="text-[#6B7280] mt-2 text-xs font-bold uppercase tracking-[0.2em] max-w-2xl opacity-70">
+                            Monitor workforce health, payroll trends, and workforce anomalies
+                        </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                        <Button variant="outline" size="sm" className="border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium h-9 rounded-lg">
-                            <Download className="w-3.5 h-3.5 mr-1.5" /> Export All
+                    <div className="flex gap-3">
+                        <Button variant="outline" className="border-[#E5E7EB] text-[#1F2937] hover:bg-white rounded-xl font-black text-xs uppercase tracking-widest px-6 h-12">
+                            <Download className="w-4 h-4 mr-2" /> Export
                         </Button>
-                        <Button size="sm" className="bg-blue-600 text-white hover:bg-blue-700 text-xs font-medium h-9 rounded-lg shadow-xs">
-                            <FileText className="w-3.5 h-3.5 mr-1.5" /> Generate Report
+                        <Button className="bg-[#2456E5] text-white hover:bg-[#2456E5] rounded-xl font-black text-xs uppercase tracking-widest px-8 h-12 shadow-lg shadow-[#4A7BF0]/20">
+                            <FileText className="w-4 h-4 mr-2" /> Generate Report
                         </Button>
                     </div>
                 </div>
 
                 {/* Filter Bar */}
-                <div className="flex flex-wrap items-center gap-3 bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-xs">
+                <div className="flex flex-wrap items-center gap-3 bg-white p-4 rounded-2xl border border-[#E5E7EB] shadow-xl">
                     <Select value={month} onValueChange={setMonth}>
-                        <SelectTrigger className="w-[160px] bg-white border-slate-200 text-xs text-slate-900 rounded-lg h-9">
-                            <Calendar className="w-3.5 h-3.5 mr-2 text-slate-400" />
+                        <SelectTrigger className="w-[180px] bg-white border-[#E5E7EB] text-[#1F2937] rounded-xl h-12">
+                            <Calendar className="w-4 h-4 mr-2 text-[#2456E5]" />
                             <SelectValue placeholder="Select Month" />
                         </SelectTrigger>
-                        <SelectContent className="bg-white border-slate-200 text-xs">
+                        <SelectContent className="bg-white border-[#E5E7EB] text-[#1F2937]">
                             <SelectItem value="March 2026">March 2026</SelectItem>
                             <SelectItem value="February 2026">February 2026</SelectItem>
                             <SelectItem value="January 2026">January 2026</SelectItem>
                         </SelectContent>
                     </Select>
                     <Select value={department} onValueChange={setDepartment}>
-                        <SelectTrigger className="w-[180px] bg-white border-slate-200 text-xs text-slate-900 rounded-lg h-9">
-                            <Users className="w-3.5 h-3.5 mr-2 text-slate-400" />
+                        <SelectTrigger className="w-[200px] bg-white border-[#E5E7EB] text-[#1F2937] rounded-xl h-12">
+                            <Users className="w-4 h-4 mr-2 text-[#2456E5]" />
                             <SelectValue placeholder="Department" />
                         </SelectTrigger>
-                        <SelectContent className="bg-white border-slate-200 text-xs">
+                        <SelectContent className="bg-white border-[#E5E7EB] text-[#1F2937]">
                             <SelectItem value="all">All Departments</SelectItem>
-                            <SelectItem value="dev">Engineering</SelectItem>
-                            <SelectItem value="hr">HR & Operations</SelectItem>
+                            <SelectItem value="dev">Development</SelectItem>
+                            <SelectItem value="hr">HR</SelectItem>
                             <SelectItem value="design">Design</SelectItem>
                             <SelectItem value="marketing">Marketing</SelectItem>
                         </SelectContent>
                     </Select>
-                    <div className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 sm:ml-auto">
-                        <Clock className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="text-xs text-slate-600 font-medium">Reporting Range: <span className="font-semibold text-slate-900">01 - 31 Mar</span></span>
+                    <div className="flex items-center gap-3 bg-white px-5 py-2.5 rounded-xl border border-[#E5E7EB] ml-auto">
+                        <Clock className="w-4 h-4 text-[#2456E5]" />
+                        <span className="text-xs font-black uppercase tracking-widest text-[#6B7280]">Date Range: <span className="text-[#1F2937]">01 - 31 MAR</span></span>
                     </div>
                 </div>
 
                 {/* KPI Cards */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
                     {[
-                        { label: "Headcount", value: "28", icon: Users, color: "text-blue-600", bg: "bg-blue-50", border: "border-blue-100" },
-                        { label: "Present Today", value: "24", icon: UserCheck, color: "text-emerald-600", bg: "bg-emerald-50", border: "border-emerald-100" },
-                        { label: "On Leave", value: "3", icon: UserMinus, color: "text-rose-600", bg: "bg-rose-50", border: "border-rose-100" },
-                        { label: "Pending Approvals", value: "2", icon: ShieldCheck, color: "text-amber-600", bg: "bg-amber-50", border: "border-amber-100" },
-                        { label: "Total Payroll", value: "₹8.7L", icon: IndianRupee, color: "text-slate-800", bg: "bg-slate-100", border: "border-slate-200" },
-                        { label: "New Hires", value: "4", icon: UserPlus, color: "text-purple-600", bg: "bg-purple-50", border: "border-purple-100" },
-                    ].map((kpi, idx) => (
-                        <Card key={idx} className="bg-white border-slate-200/90 rounded-xl shadow-xs">
-                            <CardContent className="p-4 flex flex-col justify-between h-full">
-                                <div className="flex items-center gap-2 mb-2">
-                                    <div className={`p-1.5 rounded-lg border ${kpi.bg} ${kpi.border} ${kpi.color}`}>
-                                        <kpi.icon className="h-3.5 w-3.5" />
-                                    </div>
-                                    <p className="text-xs font-medium text-slate-500 truncate">{kpi.label}</p>
+                        { label: "Strength", value: "28", icon: Users, color: "text-[#2456E5]", bg: "bg-[#2456E5]/10", border: "border-[#2456E5]/20" },
+                        { label: "Present", value: "24", icon: UserCheck, color: "text-[#22C55E]", bg: "bg-[#22C55E]/10", border: "border-[#22C55E]/20" },
+                        { label: "On Leave", value: "3", icon: UserMinus, color: "text-[#EF4444]", bg: "bg-[#EF4444]/10", border: "border-[#EF4444]/20" },
+                        { label: "Approvals", value: "2", icon: ShieldCheck, color: "text-[#F59E0B]", bg: "bg-[#F59E0B]/10", border: "border-[#F59E0B]/20" },
+                        { label: "Payroll", value: "₹8.7L", icon: IndianRupee, color: "text-[#FCD34D]", bg: "bg-[#FCD34D]/10", border: "border-[#FCD34D]/20" },
+                        { label: "New Hires", value: "4", icon: UserPlus, color: "text-[#A855F7]", bg: "bg-[#A855F7]/10", border: "border-[#A855F7]/20" },
+                    ].map((kpi: any, idx) => (
+                        <Card key={idx} className="bg-white border-[#E5E7EB] rounded-2xl shadow-xl hover:border-[#2456E5]/50 transition-all duration-300 overflow-hidden group">
+                            <CardContent className="p-6 flex flex-col justify-center h-full relative">
+                                <div className="absolute top-0 right-0 w-16 h-16 bg-[var(--bg-main)]/5 rounded-bl-full pointer-events-none group-hover:bg-[var(--bg-main)]/10 transition-colors" />
+                                <div className="flex items-center gap-3 mb-3">
+                                    <div className={`p-2 rounded-xl border ${kpi.bg} ${kpi.border} ${kpi.color}`}><kpi.icon className="h-4 w-4" /></div>
+                                    <p className="text-[10px] font-black text-[#6B7280] uppercase tracking-[0.2em]">{kpi.label}</p>
                                 </div>
-                                <p className="text-2xl font-bold text-slate-900 font-display tabular-nums">{kpi.value}</p>
+                                <p className="text-3xl font-black text-[#1F2937] tracking-tight">{kpi.value}</p>
                             </CardContent>
                         </Card>
                     ))}
@@ -144,34 +145,34 @@ export default function Reports() {
 
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                     {/* Workforce Activity */}
-                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs overflow-hidden flex flex-col">
-                        <CardHeader className="border-b border-slate-200/80 p-4 sm:p-5 flex flex-row items-center justify-between">
-                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                                <Activity className="h-4 w-4 text-blue-600" /> Weekly Attendance Trend
+                    <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm flex flex-col overflow-hidden">
+                        <CardHeader className="border-b border-[#E5E7EB] pb-6 p-8 bg-transparent">
+                            <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
+                                <Activity className="h-6 w-6 text-[#2456E5]" /> Activity Insights
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="p-5 flex-1 flex flex-col">
-                            <div className="h-[220px] w-full mb-4">
+                        <CardContent className="p-8 flex-1 flex flex-col">
+                            <div className="h-[250px] w-full mb-8">
                                 <ResponsiveContainer width="100%" height="100%">
-                                    <LineChart data={weeklyAttendance} margin={{ top: 5, right: 10, bottom: 5, left: -25 }}>
-                                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                                        <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#94A3B8', fontSize: 11 }} />
-                                        <YAxis axisLine={false} tickLine={false} tick={{ fill: '#94A3B8', fontSize: 11 }} tickFormatter={(val) => `${val}%`} />
+                                    <LineChart data={weeklyAttendance} margin={{ top: 5, right: 20, bottom: 5, left: -20 }}>
+                                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" opacity={0.3} />
+                                        <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11, fontWeight: 700 }} dy={10} />
+                                        <YAxis axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11, fontWeight: 700 }} tickFormatter={(val) => `${val}%`} />
                                         <Tooltip contentStyle={tooltipStyle} formatter={(value: any) => [`${value}%`, "Attendance"]} />
-                                        <Line type="monotone" dataKey="percent" stroke="#2563EB" strokeWidth={2.5} dot={{ r: 4, strokeWidth: 2, fill: '#FFFFFF', stroke: '#2563EB' }} activeDot={{ r: 6 }} />
+                                        <Line type="monotone" dataKey="percent" stroke="#4A7BF0" strokeWidth={4} dot={{ r: 6, strokeWidth: 3, fill: '#FFFFFF', stroke: '#4A7BF0' }} activeDot={{ r: 8, strokeWidth: 0, fill: '#4A7BF0' }} />
                                     </LineChart>
                                 </ResponsiveContainer>
                             </div>
-                            <div className="grid grid-cols-4 gap-2 pt-2 border-t border-slate-100">
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                                 {[
-                                    { label: "Avg Hours", value: "8.2h" },
-                                    { label: "Late Logins", value: "3" },
-                                    { label: "Early Out", value: "1" },
-                                    { label: "Remote", value: "2" },
+                                    { label: "Avg Hours", value: "8.2h", color: "text-[#1F2937]" },
+                                    { label: "Late Logins", value: "3", color: "text-[#F59E0B]" },
+                                    { label: "Early Out", value: "1", color: "text-[#EF4444]" },
+                                    { label: "Remote", value: "2", color: "text-[#22C55E]" },
                                 ].map((stat, i) => (
-                                    <div key={i} className="text-center p-2 rounded-lg bg-slate-50">
-                                        <p className="text-[10px] text-slate-500 font-medium">{stat.label}</p>
-                                        <p className="text-sm font-bold text-slate-900 mt-0.5">{stat.value}</p>
+                                    <div key={i} className="bg-white p-4 rounded-2xl border border-[#E5E7EB] text-center shadow-inner">
+                                        <p className="text-[10px] font-black text-[#6B7280] uppercase tracking-widest mb-1.5">{stat.label}</p>
+                                        <p className={`text-xl font-black ${stat.color}`}>{stat.value}</p>
                                     </div>
                                 ))}
                             </div>
@@ -179,34 +180,34 @@ export default function Reports() {
                     </Card>
 
                     {/* Payroll Insights */}
-                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs overflow-hidden flex flex-col">
-                        <CardHeader className="border-b border-slate-200/80 p-4 sm:p-5 flex flex-row items-center justify-between">
-                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                                <BarChart3 className="h-4 w-4 text-amber-500" /> Department Salary Breakdown
+                    <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm flex flex-col overflow-hidden">
+                        <CardHeader className="border-b border-[#E5E7EB] pb-6 p-8 bg-transparent">
+                            <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
+                                <BarChart3 className="h-6 w-6 text-[#F59E0B]" /> Payroll Insights
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="p-5 flex-1 flex flex-col">
-                            <div className="h-[220px] w-full mb-4">
+                        <CardContent className="p-8 flex-1 flex flex-col">
+                            <div className="h-[250px] w-full mb-8">
                                 <ResponsiveContainer width="100%" height="100%">
-                                    <BarChart data={departmentSalary} margin={{ top: 5, right: 10, bottom: 5, left: 0 }}>
-                                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                                        <XAxis dataKey="dept" axisLine={false} tickLine={false} tick={{ fill: '#94A3B8', fontSize: 11 }} />
-                                        <YAxis axisLine={false} tickLine={false} tick={{ fill: '#94A3B8', fontSize: 11 }} tickFormatter={(val) => `₹${val / 1000}k`} />
-                                        <Tooltip cursor={{ fill: 'rgba(241, 245, 249, 0.6)' }} contentStyle={tooltipStyle} formatter={(value: any) => [`₹ ${value.toLocaleString()}`, "Cost"]} />
-                                        <Bar dataKey="salary" fill="#3B82F6" radius={[4, 4, 0, 0]} maxBarSize={32} />
+                                    <BarChart data={departmentSalary} margin={{ top: 5, right: 20, bottom: 5, left: 10 }}>
+                                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" opacity={0.3} />
+                                        <XAxis dataKey="dept" axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11, fontWeight: 700 }} dy={10} />
+                                        <YAxis axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11, fontWeight: 700 }} tickFormatter={(val) => `₹${val / 1000}k`} />
+                                        <Tooltip cursor={{ fill: '#F8F6F1', opacity: 0.5 }} contentStyle={tooltipStyle} formatter={(value: any) => [`₹ ${value.toLocaleString()}`, "Cost"]} />
+                                        <Bar dataKey="salary" fill="#F59E0B" radius={[8, 8, 0, 0]} maxBarSize={40} />
                                     </BarChart>
                                 </ResponsiveContainer>
                             </div>
-                            <div className="grid grid-cols-4 gap-2 pt-2 border-t border-slate-100">
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                                 {[
-                                    { label: "Highest", value: "₹65k" },
-                                    { label: "Average", value: "₹31k" },
-                                    { label: "Deductions", value: "₹1.1L" },
-                                    { label: "Net Cost", value: "₹7.6L" },
+                                    { label: "High Salary", value: "₹65k", color: "text-[#1F2937]" },
+                                    { label: "Average", value: "₹31k", color: "text-[#6B7280]" },
+                                    { label: "Deductions", value: "₹1.1L", color: "#EF4444" },
+                                    { label: "Net Cost", value: "₹7.6L", color: "#22C55E" },
                                 ].map((stat, i) => (
-                                    <div key={i} className="text-center p-2 rounded-lg bg-slate-50">
-                                        <p className="text-[10px] text-slate-500 font-medium">{stat.label}</p>
-                                        <p className="text-sm font-bold text-slate-900 mt-0.5">{stat.value}</p>
+                                    <div key={i} className="bg-white p-4 rounded-2xl border border-[#E5E7EB] shadow-inner">
+                                        <p className="text-[10px] font-black text-[#6B7280] uppercase tracking-widest mb-1.5">{stat.label}</p>
+                                        <p className="text-sm font-black text-[#1F2937]">{stat.value}</p>
                                     </div>
                                 ))}
                             </div>
@@ -215,71 +216,85 @@ export default function Reports() {
                 </div>
 
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                    {/* Leave Distribution */}
-                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs overflow-hidden flex flex-col">
-                        <CardHeader className="border-b border-slate-200/80 p-4 sm:p-5">
-                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                                <PieChartIcon className="h-4 w-4 text-purple-600" /> Leave Distribution
+                    {/* Leave Analysis */}
+                    <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm flex flex-col overflow-hidden">
+                        <CardHeader className="border-b border-[#E5E7EB] pb-6 p-8 bg-transparent">
+                            <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
+                                <PieChartIcon className="h-6 w-6 text-[#A855F7]" /> Leave Analysis
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="p-5 flex-1 flex flex-col">
-                            <div className="flex flex-col sm:flex-row items-center gap-8 h-[200px] mb-4 justify-center">
-                                <div className="h-[180px] w-[180px]">
+                        <CardContent className="p-8 flex-1 flex flex-col">
+                            <div className="flex flex-col sm:flex-row items-center gap-12 h-[250px] mb-8 justify-center">
+                                <div className="h-[220px] w-[220px]">
                                     <ResponsiveContainer width="100%" height="100%">
                                         <PieChart>
-                                            <Pie data={leaveData} cx="50%" cy="50%" innerRadius={50} outerRadius={75} paddingAngle={4} dataKey="value" stroke="none">
+                                            <Pie data={leaveData} cx="50%" cy="50%" innerRadius={60} outerRadius={90} paddingAngle={8} dataKey="value" stroke="none">
                                                 {leaveColors.map((color, index) => <Cell key={`cell-${index}`} fill={color} />)}
                                             </Pie>
                                             <Tooltip contentStyle={tooltipStyle} formatter={(value: any) => [`${value}%`, undefined]} />
                                         </PieChart>
                                     </ResponsiveContainer>
                                 </div>
-                                <div className="space-y-2">
+                                <div className="space-y-4">
                                     {leaveData.map((leave, i) => (
-                                        <div key={i} className="flex items-center gap-3 text-xs">
-                                            <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: leaveColors[i] }}></div>
-                                            <span className="text-slate-600">{leave.name} Leave</span>
-                                            <span className="font-semibold text-slate-900 ml-auto">{leave.value}%</span>
+                                        <div key={i} className="flex items-center gap-4">
+                                            <div className="w-4 h-4 rounded-lg shadow-lg shadow-[var(--bg-main)]/5" style={{ backgroundColor: leaveColors[i] }}></div>
+                                            <span className="text-xs font-black uppercase tracking-widest text-[#6B7280]">{leave.name}</span>
+                                            <span className="text-sm font-black text-[#1F2937] ml-auto">{leave.value}%</span>
                                         </div>
                                     ))}
                                 </div>
+                            </div>
+                            <div className="grid grid-cols-5 gap-3 mt-auto">
+                                {[
+                                    { label: "Total", value: "14", color: "text-[#1F2937]" },
+                                    { label: "OK", value: "10", color: "text-[#22C55E]" },
+                                    { label: "Wait", value: "3", color: "text-[#F59E0B]" },
+                                    { label: "No", value: "1", color: "text-[#EF4444]" },
+                                    { label: "Avg", value: "1.5", color: "text-[#2456E5]" },
+                                ].map((s, i) => (
+                                    <div key={i} className="bg-white p-3 rounded-2xl border border-[#E5E7EB] text-center shadow-inner">
+                                        <p className="text-[10px] uppercase tracking-widest font-black text-[#6B7280] mb-1.5 opacity-70">{s.label}</p>
+                                        <p className={`text-sm font-black ${s.color}`}>{s.value}</p>
+                                    </div>
+                                ))}
                             </div>
                         </CardContent>
                     </Card>
 
                     {/* Top Employee Performance */}
-                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
-                        <CardHeader className="border-b border-slate-200/80 p-4 sm:p-5">
-                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                                <Star className="h-4 w-4 text-amber-500" /> Top Performer Overview
+                    <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm overflow-hidden">
+                        <CardHeader className="border-b border-[#E5E7EB] p-8 bg-transparent">
+                            <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
+                                <Star className="h-6 w-6 text-[#22C55E]" /> Performance
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="p-0">
-                            <Table className="w-full text-left text-sm">
-                                <TableHeader className="bg-slate-50/80 border-b border-slate-200">
-                                    <TableRow className="border-0">
-                                        <TableHead className="text-slate-500 font-semibold py-2.5 px-4 text-xs">Employee</TableHead>
-                                        <TableHead className="text-slate-500 font-semibold py-2.5 text-center text-xs">Attendance</TableHead>
-                                        <TableHead className="text-slate-500 font-semibold py-2.5 text-right px-4 text-xs">Rating</TableHead>
+                            <Table>
+                                <TableHeader className="bg-white/50">
+                                    <TableRow className="border-b border-[#E5E7EB]">
+                                        <TableHead className="text-[#6B7280] font-black py-4 px-8 text-[10px] uppercase tracking-widest">Employee</TableHead>
+                                        <TableHead className="text-[#6B7280] font-black py-4 text-center text-[10px] uppercase tracking-widest">Attendance</TableHead>
+                                        <TableHead className="text-[#6B7280] font-black py-4 text-xs uppercase tracking-widest">Rating</TableHead>
                                     </TableRow>
                                 </TableHeader>
-                                <TableBody className="divide-y divide-slate-100">
+                                <TableBody>
                                     {topEmployees.map((emp, idx) => (
-                                        <TableRow key={idx} className="hover:bg-slate-50/60 transition-colors">
-                                            <TableCell className="py-3 px-4">
-                                                <div className="flex items-center gap-2.5">
-                                                    <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center text-xs font-bold border border-blue-100">{emp.name.charAt(0)}</div>
+                                        <TableRow key={idx} className="border-b border-[#E5E7EB] hover:bg-white/30 transition-colors">
+                                            <TableCell className="font-bold text-[#1F2937] py-6 px-8">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-10 h-10 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-center text-xs font-black text-[#2456E5]">{emp.name.charAt(0)}</div>
                                                     <div>
-                                                        <p className="text-xs font-semibold text-slate-900">{emp.name}</p>
-                                                        <p className="text-[11px] text-slate-400">{emp.department}</p>
+                                                        <p className="text-sm">{emp.name}</p>
+                                                        <p className="text-[10px] text-[#6B7280] uppercase tracking-widest font-bold opacity-70">{emp.department}</p>
                                                     </div>
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="text-center text-emerald-600 font-semibold text-xs py-3">{emp.attendance}</TableCell>
-                                            <TableCell className="text-right px-4 py-3">
-                                                <div className="flex items-center justify-end gap-0.5">
+                                            <TableCell className="text-center text-[#22C55E] font-black text-sm">{emp.attendance}</TableCell>
+                                            <TableCell>
+                                                <div className="flex gap-1">
                                                     {[...Array(5)].map((_, i) => (
-                                                        <Star key={i} className={`h-3 w-3 ${i < emp.rating ? "text-amber-400 fill-amber-400" : "text-slate-200"}`} />
+                                                        <Star key={i} className={`h-3 w-3 ${i < emp.rating ? "text-[#FCD34D] fill-[#FCD34D]" : "text-[#334155]"}`} />
                                                     ))}
                                                 </div>
                                             </TableCell>
@@ -293,71 +308,81 @@ export default function Reports() {
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     {/* Smart HR Alerts */}
-                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
-                        <CardHeader className="border-b border-slate-200/80 p-4 sm:p-5">
-                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                                <AlertTriangle className="h-4 w-4 text-amber-500" /> Operational Alerts
+                    <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm overflow-hidden">
+                        <CardHeader className="border-b border-[#E5E7EB] p-8 bg-transparent">
+                            <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
+                                <AlertTriangle className="h-6 w-6 text-[#F59E0B]" /> Smart Alerts
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="p-4 space-y-2.5">
+                        <CardContent className="p-8 space-y-4">
                             {smartAlerts.map((alert, idx) => (
-                                <div key={idx} className="flex items-center gap-3 p-3 rounded-lg bg-slate-50/80 border border-slate-200/80 hover:bg-slate-50 transition-colors">
-                                    <div className={`p-1.5 rounded-md border shrink-0 ${alert.color}`}>
-                                        <AlertTriangle className="h-3.5 w-3.5" />
+                                <div key={idx} className="flex items-start gap-4 p-5 rounded-2xl bg-white border border-[#E5E7EB] hover:border-[#F59E0B]/30 transition-all group">
+                                    <div className={`p-2.5 rounded-xl border ${alert.color.includes('amber') ? 'bg-[#F59E0B]/10 border-[#F59E0B]/20' : 'bg-[#EF4444]/10 border-[#EF4444]/20'} shrink-0`}>
+                                        <AlertTriangle className={`h-5 w-5 ${alert.color}`} />
                                     </div>
-                                    <p className="text-xs font-medium text-slate-800">{alert.message}</p>
+                                    <div>
+                                        <p className="text-sm font-bold text-[#1F2937]">{alert.message}</p>
+                                        <p className="text-[10px] text-[#6B7280] mt-2 flex items-center gap-1 cursor-pointer hover:text-[#2456E5] transition-colors font-black uppercase tracking-widest">
+                                            Investigate <ArrowUpRight className="h-3 w-3" />
+                                        </p>
+                                    </div>
                                 </div>
                             ))}
                         </CardContent>
                     </Card>
 
                     {/* Monthly Summary */}
-                    <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
-                        <CardHeader className="border-b border-slate-200/80 p-4 sm:p-5">
-                            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                                <TrendingUp className="h-4 w-4 text-blue-600" /> Month in Review
+                    <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm overflow-hidden">
+                        <CardHeader className="border-b border-[#E5E7EB] p-8 bg-transparent">
+                            <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
+                                <BookOpen className="h-6 w-6 text-[#2456E5]" /> March Overview
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="p-4 space-y-2.5">
+                        <CardContent className="p-8 space-y-4">
                             {monthlySummary.map((item, idx) => (
-                                <div key={idx} className="flex items-center gap-3 p-3 rounded-lg bg-slate-50/80 border border-slate-200/80">
-                                    <div className={`p-1.5 rounded-md border ${item.color}`}>
-                                        <item.icon className="h-3.5 w-3.5" />
+                                <div key={idx} className="flex items-center gap-4 p-5 rounded-2xl bg-white border border-[#E5E7EB]">
+                                    <div className={`p-3 rounded-xl ${item.color.split(' ').filter(c => c.includes('text') || c.includes('bg')).join(' ')} border border-[var(--bg-main)]/5`}>
+                                        <item.icon className="h-5 w-5" />
                                     </div>
-                                    <p className="text-xs font-medium text-slate-800">{item.text}</p>
+                                    <p className="text-sm font-bold text-[#1F2937]">{item.text}</p>
                                 </div>
                             ))}
+                            <div className="pt-4">
+                                <Button variant="outline" className="w-full border-[#E5E7EB] text-[#2456E5] hover:bg-[#2456E5]/5 rounded-2xl font-black text-xs uppercase tracking-widest h-14">
+                                    View Full Summary
+                                </Button>
+                            </div>
                         </CardContent>
                     </Card>
                 </div>
 
                 {/* Report Download Center */}
-                <Card className="bg-white border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
-                    <CardHeader className="border-b border-slate-200/80 p-4 sm:p-5">
-                        <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                            <Download className="h-4 w-4 text-blue-600" /> Download Reports
+                <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm overflow-hidden">
+                    <CardHeader className="border-b border-[#E5E7EB] p-8 bg-transparent">
+                        <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
+                            <Download className="h-6 w-6 text-[#2456E5]" /> Download Reports
                         </CardTitle>
                     </CardHeader>
-                    <CardContent className="p-5">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <CardContent className="p-8">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                             {[
-                                { title: "Attendance", icon: Clock, color: "text-blue-600", bg: "bg-blue-50" },
-                                { title: "Payroll", icon: FileText, color: "text-emerald-600", bg: "bg-emerald-50" },
-                                { title: "Leave Summary", icon: Calendar, color: "text-amber-600", bg: "bg-amber-50" },
-                                { title: "Performance", icon: Star, color: "text-purple-600", bg: "bg-purple-50" },
+                                { title: "Attendance", icon: Clock, color: "text-[#2456E5]", bg: "bg-[#2456E5]/10", border: "border-[#2456E5]/20" },
+                                { title: "Payroll", icon: FileText, color: "text-[#22C55E]", bg: "bg-[#22C55E]/10", border: "border-[#22C55E]/20" },
+                                { title: "Leave", icon: Calendar, color: "text-[#F59E0B]", bg: "bg-[#F59E0B]/10", border: "border-[#F59E0B]/20" },
+                                { title: "Performance", icon: Star, color: "text-[#A855F7]", bg: "bg-[#A855F7]/10", border: "border-[#A855F7]/20" },
                             ].map((report, idx) => (
-                                <div key={idx} className="p-4 rounded-xl border border-slate-200/90 bg-white hover:border-slate-300 transition-colors flex flex-col items-center text-center">
-                                    <div className={`p-3 rounded-lg ${report.bg} ${report.color} mb-3`}>
-                                        <report.icon className="h-5 w-5" />
+                                <div key={idx} className="bg-white p-8 rounded-3xl border border-[#E5E7EB] hover:border-[#2456E5]/20 hover:shadow-sm transition-all flex flex-col items-center text-center group">
+                                    <div className={`p-5 rounded-2xl ${report.bg} ${report.border} border mb-6 group-hover:scale-110 transition-transform`}>
+                                        <report.icon className={`h-8 w-8 ${report.color}`} />
                                     </div>
-                                    <h3 className="text-xs font-bold text-slate-900 mb-3">{report.title} Report</h3>
+                                    <h3 className="text-xs font-black uppercase tracking-widest text-[#1F2937] mb-8">{report.title} Report</h3>
                                     <div className="flex gap-2 w-full mt-auto">
                                         <Button onClick={() => handleDownload(report.title, 'Excel')} variant="outline" size="sm"
-                                            className="w-full border-slate-200 text-slate-700 hover:bg-slate-50 text-[11px] font-medium rounded-lg h-7.5">
-                                            Excel
+                                            className="w-full border-[#E5E7EB] text-[#6B7280] hover:bg-white text-[10px] uppercase tracking-widest font-black rounded-xl h-10 shadow-sm">
+                                            EXCEL
                                         </Button>
                                         <Button onClick={() => handleDownload(report.title, 'PDF')} variant="outline" size="sm"
-                                            className="w-full border-slate-200 text-slate-700 hover:bg-slate-50 text-[11px] font-medium rounded-lg h-7.5">
+                                            className="w-full border-[#E5E7EB] text-[#6B7280] hover:bg-white text-[10px] uppercase tracking-widest font-black rounded-xl h-10 shadow-sm">
                                             PDF
                                         </Button>
                                     </div>
@@ -366,6 +391,7 @@ export default function Reports() {
                         </div>
                     </CardContent>
                 </Card>
+
             </div>
         </Layout>
     );

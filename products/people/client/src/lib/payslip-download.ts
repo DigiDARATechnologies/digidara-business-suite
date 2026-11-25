@@ -1,14 +1,76 @@
+import { computeRegister, type RegisterInput } from "./salary-register-calc";
+
+export interface PayslipLine { label: string; amount: number }
+
 export interface PayslipDownloadData {
     employeeName: string;
     department?: string | null;
     month: string;
-    basicSalary: number;
-    allowances: number;
-    allowanceType?: string | null;
-    allowanceReason?: string | null;
-    netSalary: number;
     paymentDate?: string | null;
+    earnings: PayslipLine[];
+    deductions: PayslipLine[];
+    /** Employer contributions: shown for information, not deducted from pay. */
+    employer?: PayslipLine[];
+    daysWorked?: string;
+    uan?: string;
+    esiNo?: string;
+    netSalary: number;
 }
+
+/** The payroll row (plus optional saved salary register) a payslip is built from. */
+export interface PayslipSource {
+    month: string;
+    basic_salary: number;
+    hra?: number;
+    allowances?: number;
+    allowance_type?: string | null;
+    pf_deduction?: number;
+    tds?: number;
+    net_salary: number;
+    payment_date?: string | null;
+    register?: (RegisterInput & { uan?: string; esi_no?: string }) | null;
+}
+
+/** Single place that decides what a payslip shows, so admin and employee payslips always match. */
+export const payslipFromRecord = (rec: PayslipSource, employeeName: string, department?: string | null): PayslipDownloadData => {
+    const base = { employeeName, department, month: rec.month, paymentDate: rec.payment_date };
+    if (rec.register) {
+        const c = computeRegister(rec.register);
+        return {
+            ...base,
+            daysWorked: `${rec.register.days_worked} of ${rec.register.days_in_month}`,
+            uan: rec.register.uan || "", esiNo: rec.register.esi_no || "",
+            earnings: [{ label: "Basic", amount: c.basic }, { label: "Dearness Allowance (DA)", amount: c.da }, { label: "House Rent Allowance (HRA)", amount: c.hra }],
+            deductions: [
+                { label: "Provident Fund (EPF) - Employee 12%", amount: c.epf_ee },
+                ...(c.esi_ee > 0 ? [{ label: "ESI - Employee", amount: c.esi_ee }] : []),
+                ...(c.total_ded - c.epf_ee - c.esi_ee > 0 ? [{ label: "Other deductions", amount: c.total_ded - c.epf_ee - c.esi_ee }] : []),
+            ],
+            employer: [
+                { label: "EPF - Employer 13%", amount: c.epf_er },
+                ...(c.esi_er > 0 ? [{ label: "ESI - Employer", amount: c.esi_er }] : []),
+            ],
+            netSalary: c.net,
+        };
+    }
+    const hra = Number(rec.hra || 0), allow = Number(rec.allowances || 0), tds = Number(rec.tds || 0);
+    return {
+        ...base,
+        earnings: [
+            { label: "Basic Salary", amount: Number(rec.basic_salary || 0) },
+            ...(hra > 0 ? [{ label: "House Rent Allowance (HRA)", amount: hra }] : []),
+            ...(allow > 0 ? [{ label: rec.allowance_type ? `${rec.allowance_type} Allowance` : "Allowances", amount: allow }] : []),
+        ],
+        deductions: [
+            { label: "Provident Fund (PF) - Employee", amount: Number(rec.pf_deduction || 0) },
+            ...(tds > 0 ? [{ label: "Tax Deducted at Source (TDS)", amount: tds }] : []),
+        ],
+        employer: Number(rec.pf_deduction || 0) > 0
+            ? [{ label: "PF - Employer share", amount: Math.round((Number(rec.basic_salary || 0) + hra) * 0.7 * 0.13) }]
+            : [],
+        netSalary: Number(rec.net_salary || 0),
+    };
+};
 
 const escapeHtml = (value: unknown) => String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -65,10 +127,17 @@ const safeFilename = (value: string) => value
 const buildPayslipHtml = (data: PayslipDownloadData) => {
     const payPeriod = formatPayPeriod(data.month);
     const payDate = formatPaymentDate(data.paymentDate);
-    const gross = data.basicSalary + data.allowances;
-    const allowanceLabel = data.allowanceType ? `${data.allowanceType} Allowance` : "Allowances";
+    const sum = (lines: PayslipLine[]) => lines.reduce((t, l) => t + Number(l.amount || 0), 0);
+    const gross = sum(data.earnings);
+    const totalDed = sum(data.deductions);
     const filename = `Payslip_${safeFilename(data.employeeName)}_${safeFilename(data.month)}`;
-    const money = (value: number) => Number(value || 0).toLocaleString("en-IN");
+    const money = (value: number) => Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const rows = (lines: PayslipLine[]) => lines.map((l) => `<tr><td>${escapeHtml(l.label)}</td><td>₹${money(l.amount)}</td></tr>`).join("");
+    const ids = [
+      data.daysWorked ? `<tr><td>Days Worked</td><td>${escapeHtml(data.daysWorked)}</td></tr>` : "",
+      data.uan ? `<tr><td>UAN (PF No.)</td><td>${escapeHtml(data.uan)}</td></tr>` : "",
+      data.esiNo ? `<tr><td>ESI No.</td><td>${escapeHtml(data.esiNo)}</td></tr>` : "",
+    ].join("");
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -87,8 +156,8 @@ const buildPayslipHtml = (data: PayslipDownloadData) => {
     .company-name { font-size: 23px; font-weight: 800; color: #172033; letter-spacing: -.35px; }
     .company-sub { max-width: 410px; margin-top: 5px; color: #667085; font-size: 11.5px; line-height: 1.55; }
     .logo-img { flex: 0 0 auto; width: auto; height: 54px; object-fit: contain; }
-    .title { margin: 26px 0 22px; padding: 12px 16px; border-left: 4px solid #2563eb; background: #f4f7ff; color: #172033; font-size: 15px; font-weight: 700; }
-    .section-label { margin-bottom: 11px; color: #2563eb; font-size: 10.5px; font-weight: 800; letter-spacing: 1.45px; text-transform: uppercase; }
+    .title { margin: 26px 0 22px; padding: 12px 16px; border-left: 4px solid #2456E5; background: #F4F6FA; color: #172033; font-size: 15px; font-weight: 700; }
+    .section-label { margin-bottom: 11px; color: #2456E5; font-size: 10.5px; font-weight: 800; letter-spacing: 1.45px; text-transform: uppercase; }
     .summary-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(210px, .75fr); gap: 28px; align-items: center; margin-bottom: 28px; }
     .summary-left table { width: 100%; border-collapse: collapse; }
     .summary-left td { padding: 5px 0; vertical-align: top; font-size: 12.5px; }
@@ -98,16 +167,20 @@ const buildPayslipHtml = (data: PayslipDownloadData) => {
     .net-pay-label { margin-bottom: 5px; color: #667085; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
     .net-pay-amount { color: #172033; font-size: 31px; font-weight: 800; letter-spacing: -.7px; white-space: nowrap; }
     .earnings-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; border: 1px solid #dbe3ef; }
-    .earnings-table thead { background: #f4f7ff; }
-    .earnings-table th { padding: 10px 13px; color: #2563eb; border-bottom: 1px solid #ccd8ed; font-size: 10.5px; font-weight: 800; letter-spacing: 1px; text-align: left; text-transform: uppercase; }
+    .earnings-table thead { background: #F4F6FA; }
+    .earnings-table th { padding: 10px 13px; color: #2456E5; border-bottom: 1px solid #ccd8ed; font-size: 10.5px; font-weight: 800; letter-spacing: 1px; text-align: left; text-transform: uppercase; }
     .earnings-table th:last-child, .earnings-table td:last-child { text-align: right; }
     .earnings-table td { padding: 10px 13px; color: #344054; border-bottom: 1px solid #e7ecf3; font-size: 12.5px; }
     .earnings-table td:last-child { font-weight: 700; }
     .earnings-table tr:last-child td { border-bottom: 0; }
     .earnings-table .total-row td { color: #172033; background: #f8fafc; border-top: 2px solid #dbe3ef; font-weight: 800; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; margin-bottom: 14px; }
+    .split .earnings-table, .earnings-table.employer { margin-bottom: 0; }
+    .earnings-table.employer { margin-bottom: 14px; }
+    .earnings-table.employer th { color: #667085; }
     .net-row { width: 100%; margin-top: 12px; border-collapse: collapse; background: #edf3ff; border: 1px solid #ccd8ed; }
     .net-row td { padding: 13px 14px; color: #172033; font-size: 14px; font-weight: 800; }
-    .net-row td:last-child { color: #1d4ed8; font-size: 16px; text-align: right; }
+    .net-row td:last-child { color: #1C44C2; font-size: 16px; text-align: right; }
     .words-row { margin: 20px 0; padding: 14px 16px; color: #172033; border-top: 1px dashed #b8c2d1; border-bottom: 1px dashed #b8c2d1; font-size: 12.5px; font-weight: 700; text-align: center; }
     .footer { margin-top: 38px; padding-top: 16px; color: #7b8494; border-top: 1px solid #e7ecf3; font-size: 10.5px; font-style: italic; text-align: center; }
     @page { size: A4 portrait; margin: 0; }
@@ -115,7 +188,7 @@ const buildPayslipHtml = (data: PayslipDownloadData) => {
       html, body { background: #fff; }
       body { padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .document { width: auto; max-width: none; min-height: 0; padding: 12mm; border: 0; box-shadow: none; }
-      .header, .summary-grid, .earnings-table, .net-row, .words-row, .footer { break-inside: avoid; page-break-inside: avoid; }
+      .header, .summary-grid, .split, .earnings-table, .net-row, .words-row, .footer { break-inside: avoid; page-break-inside: avoid; }
     }
   </style>
 </head>
@@ -141,26 +214,40 @@ const buildPayslipHtml = (data: PayslipDownloadData) => {
           <tr><td>Designation</td><td>${escapeHtml(data.department || "Staff")}</td></tr>
           <tr><td>Pay Period</td><td>${escapeHtml(payPeriod)}</td></tr>
           <tr><td>Payment Date</td><td>${escapeHtml(payDate)}</td></tr>
+          ${ids}
         </table>
       </div>
       <div class="net-pay-box">
         <div class="net-pay-label">Employee Net Pay</div>
-        <div class="net-pay-amount">₹${money(data.netSalary)}.00</div>
+        <div class="net-pay-amount">₹${money(data.netSalary)}</div>
       </div>
     </div>
 
-    <table class="earnings-table">
-      <thead><tr><th>Earnings</th><th>Amount</th></tr></thead>
-      <tbody>
-        <tr><td>Basic Salary</td><td>₹${money(data.basicSalary)}.00</td></tr>
-        ${data.allowances > 0 ? `<tr><td>${escapeHtml(allowanceLabel)}</td><td>₹${money(data.allowances)}.00</td></tr>` : ""}
-        ${data.allowances > 0 && data.allowanceReason ? `<tr><td>Allowance reason (Admin)</td><td>${escapeHtml(data.allowanceReason)}</td></tr>` : ""}
-        <tr class="total-row"><td>Gross Earnings</td><td>₹${money(gross)}.00</td></tr>
-      </tbody>
-    </table>
+    <div class="split">
+      <table class="earnings-table">
+        <thead><tr><th>Earnings</th><th>Amount</th></tr></thead>
+        <tbody>
+          ${rows(data.earnings)}
+          <tr class="total-row"><td>Gross Earnings</td><td>₹${money(gross)}</td></tr>
+        </tbody>
+      </table>
+      <table class="earnings-table">
+        <thead><tr><th>Deductions</th><th>Amount</th></tr></thead>
+        <tbody>
+          ${rows(data.deductions)}
+          <tr class="total-row"><td>Total Deductions</td><td>₹${money(totalDed)}</td></tr>
+        </tbody>
+      </table>
+    </div>
 
-    <table class="net-row"><tr><td>NET PAY (Gross Earnings)</td><td>₹${money(data.netSalary)}.00</td></tr></table>
-    <div class="words-row">Total Net Payable ₹${money(data.netSalary)}.00 &nbsp;(Indian Rupee ${toWords(data.netSalary)} Only)</div>
+    ${data.employer && data.employer.length ? `
+    <table class="earnings-table employer">
+      <thead><tr><th>Employer Contributions (not deducted from your pay)</th><th>Amount</th></tr></thead>
+      <tbody>${rows(data.employer)}</tbody>
+    </table>` : ""}
+
+    <table class="net-row"><tr><td>NET PAY (Gross Earnings − Deductions)</td><td>₹${money(data.netSalary)}</td></tr></table>
+    <div class="words-row">Total Net Payable ₹${money(data.netSalary)} &nbsp;(Indian Rupee ${toWords(data.netSalary)} Only)</div>
     <div class="footer">- This document has been automatically generated by DigiDARA Payroll; therefore, a signature is not required. -</div>
   </main>
 </body>
