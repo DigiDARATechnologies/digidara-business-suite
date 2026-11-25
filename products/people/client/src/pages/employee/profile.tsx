@@ -1,4 +1,6 @@
 import { AuthenticatedImage } from "@/components/AuthenticatedImage";
+import FamilyCard from "@/components/FamilyCard";
+import PersonalInfoPanel from "@/components/PersonalInfoPanel";
 import { useState, useEffect } from "react";
 import { Layout } from "@/components/layout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,11 +20,12 @@ const SELF_FIELDS = new Set(["first_name", "last_name", "phone", "dob", "gender"
 const ADMIN_FIELDS = new Set([...SELF_FIELDS, ...["email", "department", "designation", "basic_salary", "hra", "allowances", "deductions", "joining_date", "employment_type", "status", "pf_deduction", "tds", "work_location", "shift", "work_days", "weekly_off", "upi_id", "username"]]);
 
 const TABS = [
-    { id: "personal", label: "👤 Personal Info" },
-    { id: "job", label: "💼 Job Details" },
-    { id: "salary", label: "💰 Salary Details" },
-    { id: "bank", label: "🏦 Bank Details" },
-    { id: "documents", label: "📂 Documents" }
+    { id: "personal", label: "Personal Info" },
+    { id: "job", label: "Job Details" },
+    { id: "salary", label: "Salary Details" },
+    { id: "bank", label: "Bank Details" },
+    { id: "documents", label: "Documents" },
+    { id: "family", label: "Family" },
 ];
 
 const Lock = ({ className }: any) => <Shield className={className} />;
@@ -30,7 +33,7 @@ const Lock = ({ className }: any) => <Shield className={className} />;
 const FieldInfo = ({ label, name, value, required = false, isInput = false, type = "text", placeholder = "", readOnly = false, isEditing = false, formData = {}, handleChange = (n: string, v: any) => { } }: any) => (
     <div className="min-w-0 w-full space-y-1.5">
         <Label className="max-w-full text-xs font-semibold text-[#6B7280] uppercase tracking-wider flex items-center gap-1 [overflow-wrap:anywhere]">
-            {label} {required && <span className="text-[#2563EB]">*</span>}
+            {label} {required && <span className="text-[#2456E5]">*</span>}
             {readOnly && <Lock className="h-3 w-3 opacity-50" />}
         </Label>
         {isEditing && !readOnly ? (
@@ -42,7 +45,7 @@ const FieldInfo = ({ label, name, value, required = false, isInput = false, type
                 placeholder={placeholder}
                 value={(formData && (formData as any)[name]) ?? ""}
                 onChange={(e) => handleChange(name, e.target.value)}
-                className="min-w-0 max-w-full h-12 cursor-text text-[#1F2937] border-[#E5E7EB] focus:border-[#2563EB] focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 transition-colors bg-white"
+                className="min-w-0 max-w-full h-12 cursor-text text-[#1F2937] border-[#E5E7EB] focus:border-[#2456E5] focus-visible:ring-2 focus-visible:ring-[#2456E5]/30 transition-colors bg-white"
             />
         ) : isInput ? (
             <Input
@@ -55,7 +58,7 @@ const FieldInfo = ({ label, name, value, required = false, isInput = false, type
                 onChange={(e) => handleChange(name, e.target.value)}
                 readOnly={readOnly}
                 className={cn(
-                    "min-w-0 max-w-full h-12 text-[#1F2937] border-[#E5E7EB] focus:border-[#2563EB] transition-colors",
+                    "min-w-0 max-w-full h-12 text-[#1F2937] border-[#E5E7EB] focus:border-[#2456E5] transition-colors",
                     readOnly ? "bg-[#F8F6F1] opacity-80 cursor-not-allowed border-transparent" : "bg-white"
                 )}
             />
@@ -392,7 +395,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
         return (
             <Layout>
                 <div className="flex h-[80vh] items-center justify-center flex-col gap-4">
-                    <div className="animate-spin h-10 w-10 border-4 border-[#3B82F6] border-t-transparent rounded-full"></div>
+                    <div className="animate-spin h-10 w-10 border-4 border-[#4A7BF0] border-t-transparent rounded-full"></div>
                     {!user && <p className="text-[#6B7280]">Please log in to view your profile.</p>}
                 </div>
             </Layout>
@@ -419,7 +422,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                     </p>
                     <div className="flex gap-4 mt-6">
                         <Button onClick={() => fetchProfile()} variant="outline" className="border-[#E5E7EB] text-[#1F2937] hover:bg-white">Retry</Button>
-                        <Button onClick={() => window.location.href = '/employee/dashboard'} className="bg-[#3B82F6] text-white hover:bg-[#2563EB]">Back to Dashboard</Button>
+                        <Button onClick={() => window.location.href = '/employee/dashboard'} className="bg-[#4A7BF0] text-white hover:bg-[#2456E5]">Back to Dashboard</Button>
                     </div>
                 </div>
             </Layout>
@@ -432,7 +435,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
 
                 {/* Header */}
                 <div className="flex min-w-0 flex-col gap-6 md:flex-row md:justify-between md:items-center bg-white p-4 sm:p-6 rounded-2xl border border-[#E5E7EB] shadow-lg relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-[#2563EB]/10 rounded-full blur-[80px] -z-10 pointer-events-none"></div>
+                    <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-[#2456E5]/10 rounded-full blur-[80px] -z-10 pointer-events-none"></div>
                     <div className="min-w-0">
                         <h1 className="text-2xl sm:text-3xl font-display font-bold text-[#1F2937] tracking-tight break-words">My Profile</h1>
                         <p className="text-[#6B7280] mt-1 text-sm">View and manage your personal information</p>
@@ -448,7 +451,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                 </Button>
                             </>
                         ) : (
-                            <Button onClick={beginEditing} className="w-full sm:w-auto bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-xl shadow-[0_0_15px_rgba(37,99,235,0.2)] hover:shadow-[0_0_20px_rgba(37,99,235,0.3)] transition-all">
+                            <Button onClick={beginEditing} className="w-full sm:w-auto bg-[#2456E5] hover:bg-[#1C44C2] text-white rounded-xl shadow-[0_0_15px_rgba(36, 86, 229,0.2)] hover:shadow-[0_0_20px_rgba(36, 86, 229,0.3)] transition-all">
                                 Edit Profile
                             </Button>
                         )}
@@ -457,11 +460,11 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
 
                 {/* Profile Header Card */}
                 <Card className="w-full min-w-0 bg-white border-[#E5E7EB] rounded-2xl shadow-xl overflow-hidden relative">
-                    <div className="absolute top-0 left-0 w-1/3 h-full bg-gradient-to-r from-[#2563EB]/10 to-transparent pointer-events-none mix-blend-overlay"></div>
+                    <div className="absolute top-0 left-0 w-1/3 h-full bg-gradient-to-r from-[#2456E5]/10 to-transparent pointer-events-none mix-blend-overlay"></div>
                     <CardContent className="min-w-0 p-4 sm:p-6 md:p-8 flex flex-col lg:flex-row gap-6 lg:gap-8 items-center lg:items-start relative z-10">
 
                         <div className="flex flex-col items-center shrink-0 gap-4 mt-2">
-                            <div className="w-28 h-28 md:w-32 md:h-32 rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] flex items-center justify-center text-4xl font-bold text-white shadow-[0_0_30px_rgba(37,99,235,0.2)] border-4 border-white ring-2 ring-[#E2E8F0] overflow-hidden">
+                            <div className="w-28 h-28 md:w-32 md:h-32 rounded-full bg-gradient-to-br from-[#2456E5] to-[#1C44C2] flex items-center justify-center text-4xl font-bold text-white shadow-[0_0_30px_rgba(36, 86, 229,0.2)] border-4 border-white ring-2 ring-[#E2E8F0] overflow-hidden">
                                 {profileData?.profile_picture ? (
                                     <AuthenticatedImage
                                         src={`/api/employees/profile-pictures/${profileData.profile_picture}`}
@@ -484,7 +487,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                 <label
                                     htmlFor="profile-pic-upload"
                                     className={cn(
-                                        "text-[10px] font-black uppercase tracking-wider text-[#2563EB] hover:text-[#1D4ED8] hover:underline cursor-pointer transition-colors",
+                                        "text-[10px] font-black uppercase tracking-wider text-[#2456E5] hover:text-[#1C44C2] hover:underline cursor-pointer transition-colors",
                                         uploadingPic && "opacity-50 cursor-not-allowed"
                                     )}
                                 >
@@ -511,7 +514,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                 <h2 className="max-w-full text-2xl font-bold text-[#1F2937] tracking-tight [overflow-wrap:anywhere]">{profileData.first_name} {profileData.last_name}</h2>
                                 <Badge variant="outline" className="border-[#E5E7EB] bg-white/50 text-[#6B7280] font-medium tracking-wide">EMP00{profileData.id}</Badge>
                             </div>
-                            <p className="max-w-full text-[#2563EB] font-medium text-sm lg:text-base mb-6 [overflow-wrap:anywhere]">{profileData.designation}</p>
+                            <p className="max-w-full text-[#2456E5] font-medium text-sm lg:text-base mb-6 [overflow-wrap:anywhere]">{profileData.designation}</p>
 
                             <div className="grid min-w-0 grid-cols-1 sm:grid-cols-3 gap-4 w-full">
                                 <div className="h-full min-h-24 min-w-0 space-y-1 text-center lg:text-left bg-white/40 p-3 rounded-xl border border-[#16A34A]/20 overflow-hidden relative flex flex-col justify-center">
@@ -542,7 +545,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                             className={cn(
                                 "rounded-full px-5 py-2 whitespace-nowrap text-sm font-semibold transition-all border shrink-0",
                                 activeTab === tab.id
-                                    ? "bg-[#2563EB]/10 text-[#2563EB] border-[#2563EB]/30 hover:bg-[#2563EB]/20 shadow-[0_0_10px_rgba(37,99,235,0.05)]"
+                                    ? "bg-[#2456E5]/10 text-[#2456E5] border-[#2456E5]/30 hover:bg-[#2456E5]/20 shadow-[0_0_10px_rgba(36, 86, 229,0.05)]"
                                     : "bg-white text-[#6B7280] hover:text-[#1F2937] border-[#E5E7EB] hover:bg-white/50 hover:border-[#E5E7EB]"
                             )}
                         >
@@ -553,7 +556,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
 
                 {/* Tab Content Area */}
                 <div className="mt-6 min-w-0 w-full">
-                    {activeTab !== "salary" && activeTab !== "documents" && (
+                    {activeTab !== "salary" && activeTab !== "documents" && activeTab !== "family" && (
                         <div className="mb-4 flex w-full flex-wrap items-center justify-end gap-3 rounded-xl border border-[#E5E7EB] bg-white p-3 shadow-sm">
                             {isEditing ? (
                                 <>
@@ -565,7 +568,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                     </Button>
                                 </>
                             ) : (
-                                <Button onClick={beginEditing} className="min-w-[150px] bg-[#2563EB] text-white hover:bg-[#1D4ED8]">
+                                <Button onClick={beginEditing} className="min-w-[150px] bg-[#2456E5] text-white hover:bg-[#1C44C2]">
                                     Edit Profile
                                 </Button>
                             )}
@@ -574,45 +577,18 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
 
                     {/* TAB 1: PERSONAL INFO */}
                     {activeTab === "personal" && (
-                        <Card className="w-full min-w-0 bg-white border-[#E5E7EB] rounded-2xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 fade-in duration-300">
-                            <CardContent className="min-w-0 p-4 sm:p-6 md:p-8 space-y-8">
-                                <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("first_name")} formData={formData} handleChange={handleChange} label="First Name" name="first_name" value={profileData.first_name} />
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("last_name")} formData={formData} handleChange={handleChange} label="Last Name" name="last_name" value={profileData.last_name} />
-
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("dob")} formData={formData} handleChange={handleChange} label="Date of Birth" name="dob" value={profileData.dob || "Not provided"} />
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("gender")} formData={formData} handleChange={handleChange} label="Gender" name="gender" value={profileData.gender || "Not specified"} />
-
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("blood_group")} formData={formData} handleChange={handleChange} label="Blood Group" name="blood_group" value={profileData.blood_group || "Not provided"} />
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("marital_status")} formData={formData} handleChange={handleChange} label="Marital Status" name="marital_status" value={profileData.marital_status || "Not specified"} />
-
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("nationality")} formData={formData} handleChange={handleChange} label="Nationality" name="nationality" value={profileData.nationality || "Indian"} />
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("personal_email")} formData={formData} handleChange={handleChange} label="Personal Email" name="personal_email" value={profileData.personal_email || "Not provided"} />
-
-                                    <div className="col-span-1 lg:col-span-2 grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6 pt-4 border-t border-[#E5E7EB] w-full">
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("email")} formData={formData} handleChange={handleChange} label="Official Email" name="email" value={profileData.email} readOnly />
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("phone")} formData={formData} handleChange={handleChange} label="Mobile" name="phone" value={profileData.phone || "Not provided"} />
-
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("alt_phone")} formData={formData} handleChange={handleChange} label="Alternate Mobile" name="alt_phone" value={profileData.alt_phone || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("emergency_contact")} formData={formData} handleChange={handleChange} label="Emergency Contact" name="emergency_contact" value={profileData.emergency_contact || "Not provided"} />
-                                    </div>
-                                </div>
-
-                                <div className="pt-6 border-t border-[#E5E7EB] space-y-6">
-                                    <h3 className="text-sm font-bold text-[#2563EB] uppercase tracking-widest flex items-center gap-2"><MapPin className="h-4 w-4" /> Address Details</h3>
-                                    <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("address_line1")} formData={formData} handleChange={handleChange} label="Street Address" name="address_line1" value={profileData.address_line1 || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("address_line2")} formData={formData} handleChange={handleChange} label="Area" name="address_line2" value={profileData.address_line2 || "Not provided"} />
-
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("city")} formData={formData} handleChange={handleChange} label="City" name="city" value={profileData.city || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("state")} formData={formData} handleChange={handleChange} label="State" name="state" value={profileData.state || "Not provided"} />
-
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("pincode")} formData={formData} handleChange={handleChange} label="Pincode" name="pincode" value={profileData.pincode || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("country")} formData={formData} handleChange={handleChange} label="Country" name="country" value={profileData.country || "India"} />
-                                    </div>
-                                </div>
-                            </CardContent>
-                        </Card>
+                        <>
+                            <PersonalInfoPanel
+                                profileData={profileData}
+                                formData={formData}
+                                isEditing={isEditing}
+                                canEdit={(field) => (user?.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has(field)}
+                                handleChange={handleChange}
+                            />
+                            <div className="mt-8">
+                                <FamilyCard employeeId={profileData.id} maritalStatus={profileData.marital_status} dob={profileData.dob} employeeName={[profileData.first_name, profileData.last_name].filter(Boolean).join(" ")} onMaritalStatusChange={(v) => setProfileData((p: any) => ({ ...p, marital_status: v }))} />
+                            </div>
+                        </>
                     )}
 
                     {/* TAB 2: JOB DETAILS */}
@@ -620,8 +596,8 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                         <Card className="w-full min-w-0 bg-white border-[#E5E7EB] rounded-2xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 fade-in duration-300 relative">
                             <CardContent className="min-w-0 p-4 sm:p-6 md:p-8 space-y-8">
                                 <div className="flex justify-end">
-                                    <div className="bg-white/50 border border-[#E5E7EB] rounded-lg p-2 flex items-center gap-2 text-xs text-[#2563EB]">
-                                        <Shield className="h-3.5 w-3.5 text-[#2563EB] shrink-0" /> <span className="hidden sm:inline">You can now update your Job Details. All changes will be saved for HR.</span><span className="sm:hidden">HR Updated</span>
+                                    <div className="bg-white/50 border border-[#E5E7EB] rounded-lg p-2 flex items-center gap-2 text-xs text-[#2456E5]">
+                                        <Shield className="h-3.5 w-3.5 text-[#2456E5] shrink-0" /> <span className="hidden sm:inline">You can now update your Job Details. All changes will be saved for HR.</span><span className="sm:hidden">HR Updated</span>
                                     </div>
                                 </div>
                                 <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
@@ -690,7 +666,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                             <>
                                                 <div className="min-w-0 space-y-6">
                                                     <div className="h-full min-w-0 bg-white/50 border border-[#E5E7EB] rounded-xl p-4 sm:p-5 relative overflow-hidden">
-                                                        <div className="absolute top-0 right-0 w-16 h-16 bg-[#2563EB]/5 rounded-bl-full"></div>
+                                                        <div className="absolute top-0 right-0 w-16 h-16 bg-[#2456E5]/5 rounded-bl-full"></div>
                                                         <h3 className="text-sm font-bold text-[#6B7280] uppercase tracking-widest mb-4 border-b border-[#E5E7EB] pb-2">Earnings</h3>
                                                         <div className="space-y-3 text-sm">
                                                             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-4"><span className="min-w-0 text-[#1F2937] [overflow-wrap:anywhere]">Basic Pay</span><span className="whitespace-nowrap text-right font-semibold text-[#1F2937]">₹ {basic.toLocaleString()}</span></div>
@@ -703,7 +679,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                                             )}
                                                         </div>
                                                         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-4 pt-3 mt-3 border-t border-[#E5E7EB] font-bold text-base">
-                                                            <span className="min-w-0 text-[#1F2937] [overflow-wrap:anywhere]">Gross Pay</span><span className="whitespace-nowrap text-right text-[#2563EB]">₹ {gross.toLocaleString()}</span>
+                                                            <span className="min-w-0 text-[#1F2937] [overflow-wrap:anywhere]">Gross Pay</span><span className="whitespace-nowrap text-right text-[#2456E5]">₹ {gross.toLocaleString()}</span>
                                                         </div>
                                                     </div>
 
@@ -721,13 +697,13 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                                 </div>
 
                                                 <div className="min-w-0 space-y-6 flex flex-col justify-between">
-                                                    <div className="min-w-0 bg-gradient-to-br from-[#2563EB]/10 to-[#1D4ED8]/5 border border-[#2563EB]/20 rounded-2xl p-5 sm:p-8 flex flex-col items-center justify-center text-center shadow-[0_0_40px_rgba(37,99,235,0.05)] relative overflow-hidden">
-                                                        <Label className="text-sm font-bold text-[#2563EB] uppercase mb-4 tracking-wider z-10">Net Monthly Home</Label>
+                                                    <div className="min-w-0 bg-gradient-to-br from-[#2456E5]/10 to-[#1C44C2]/5 border border-[#2456E5]/20 rounded-2xl p-5 sm:p-8 flex flex-col items-center justify-center text-center shadow-[0_0_40px_rgba(36, 86, 229,0.05)] relative overflow-hidden">
+                                                        <Label className="text-sm font-bold text-[#2456E5] uppercase mb-4 tracking-wider z-10">Net Monthly Home</Label>
                                                         <h2 className="max-w-full text-3xl sm:text-4xl xl:text-5xl font-black text-[#1F2937] tracking-tight leading-none mb-3 z-10 [overflow-wrap:anywhere]">₹ {net.toLocaleString()}</h2>
                                                         <p className="text-sm text-[#6B7280] z-10">{latest.month ? `(${format(new Date(latest.month + '-01'), "MMMM yyyy")})` : "(Standard Estimate)"}</p>
                                                         <Button
                                                             onClick={() => window.location.href = '/employee/reports'}
-                                                            className="mt-6 bg-[#2563EB] text-white hover:bg-[#1D4ED8] rounded-xl px-8 shadow-lg z-10 font-semibold tracking-wide"
+                                                            className="mt-6 bg-[#2456E5] text-white hover:bg-[#1C44C2] rounded-xl px-8 shadow-lg z-10 font-semibold tracking-wide"
                                                         >
                                                             <FileText className="h-4 w-4 mr-2" /> View Recent Payslips
                                                         </Button>
@@ -760,7 +736,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                 <div id="recent-payslips-anchor" className="employee-profile-payslips min-w-0 border-t border-[#E5E7EB] p-4 sm:p-6 md:p-8">
                                     <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
                                         <h3 className="text-lg font-bold text-[#1F2937]">Recent Payslips</h3>
-                                        <Badge variant="outline" className="bg-[#2563EB]/5 text-[#2563EB] border-[#2563EB]/20">{payrollHistory.length} Records</Badge>
+                                        <Badge variant="outline" className="bg-[#2456E5]/5 text-[#2456E5] border-[#2456E5]/20">{payrollHistory.length} Records</Badge>
                                     </div>
 
                                     <div className="overflow-x-auto">
@@ -783,7 +759,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                                         <td className="py-4 px-4 text-sm text-[#374151]">
                                                             ₹ {(Number(item.basic_salary || 0) + Number(item.hra || 0) + Number(item.allowances || 0)).toLocaleString()}
                                                         </td>
-                                                        <td className="py-4 px-4 text-sm font-semibold text-[#2563EB]">
+                                                        <td className="py-4 px-4 text-sm font-semibold text-[#2456E5]">
                                                             <p>₹ {Number(item.allowances || 0).toLocaleString()}</p>
                                                             {Number(item.allowances || 0) > 0 && item.allowance_type && (
                                                                 <p className="mt-1 text-[10px] font-bold uppercase tracking-wide text-blue-700">{item.allowance_type}</p>
@@ -809,7 +785,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                                                 variant="ghost"
                                                                 size="sm"
                                                                 onClick={() => window.location.href = `/employee/reports?month=${item.month}`}
-                                                                className="h-8 text-[#2563EB] hover:bg-[#2563EB]/10 font-bold"
+                                                                className="h-8 text-[#2456E5] hover:bg-[#2456E5]/10 font-bold"
                                                             >
                                                                 <Download className="h-3.5 w-3.5 mr-1" /> PDF
                                                             </Button>
@@ -847,12 +823,11 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                     )}
 
                     {/* TAB 5: DOCUMENTS */}
-                    {activeTab === "documents" && (
-                        <Card className="w-full min-w-0 bg-white border-[#E5E7EB] rounded-2xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 fade-in duration-300">
+                    {activeTab === "documents" && (                        <Card className="w-full min-w-0 bg-white border-[#E5E7EB] rounded-2xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 fade-in duration-300">
                             <CardContent className="min-w-0 p-0 flex flex-col h-full">
                                 <div className="min-w-0 p-4 sm:p-6 border-b border-[#E5E7EB] flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-[#F8F6F1]/40">
                                     <div className="flex min-w-0 items-start sm:items-center gap-3">
-                                        <div className="p-2 bg-[#2563EB]/10 rounded-lg"><FileText className="h-5 w-5 text-[#2563EB]" /></div>
+                                        <div className="p-2 bg-[#2456E5]/10 rounded-lg"><FileText className="h-5 w-5 text-[#2456E5]" /></div>
                                         <div className="min-w-0">
                                             <h3 className="font-bold text-[#1F2937] [overflow-wrap:anywhere]">Employee Documents</h3>
                                             <p className="text-xs text-[#6B7280] mt-0.5 [overflow-wrap:anywhere]">Manage your mandatory and supporting documents.</p>
@@ -899,7 +874,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                                                         variant="ghost"
                                                                         size="sm"
                                                                         onClick={() => handleViewDocument(doc.id)}
-                                                                        className="text-[#2563EB] hover:bg-[#2563EB]/10 h-8 font-medium"
+                                                                        className="text-[#2456E5] hover:bg-[#2456E5]/10 h-8 font-medium"
                                                                     >
                                                                         <FileText className="h-3.5 w-3.5 mr-1.5" />
                                                                         View
@@ -926,7 +901,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                                                             if (file) handleFileUpload(name, file);
                                                                         }}
                                                                     />
-                                                                    <Button variant="outline" size="sm" className="border-[#2563EB]/30 text-[#2563EB] bg-[#2563EB]/5 hover:bg-[#2563EB]/10 h-8 font-medium shadow-none"><Upload className="h-3 w-3 mr-1.5" /> Upload Now</Button>
+                                                                    <Button variant="outline" size="sm" className="border-[#2456E5]/30 text-[#2456E5] bg-[#2456E5]/5 hover:bg-[#2456E5]/10 h-8 font-medium shadow-none"><Upload className="h-3 w-3 mr-1.5" /> Upload Now</Button>
                                                                 </div>
                                                             )}
                                                         </td>
@@ -939,6 +914,11 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
 
                             </CardContent>
                         </Card>
+                    )}
+
+                    {/* TAB 6: FAMILY */}
+                    {activeTab === "family" && (
+                        <FamilyCard employeeId={profileData.id} maritalStatus={profileData.marital_status} dob={profileData.dob} employeeName={[profileData.first_name, profileData.last_name].filter(Boolean).join(" ")} onMaritalStatusChange={(v) => setProfileData((p: any) => ({ ...p, marital_status: v }))} />
                     )}
 
                 </div>

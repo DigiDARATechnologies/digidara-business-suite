@@ -10,8 +10,10 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Search, Download, FileText, CheckCircle2, Clock, History, RefreshCw, IndianRupee, Pencil } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
-import { downloadPayslip } from "@/lib/payslip-download";
+import { payslipFromRecord, type PayslipDownloadData } from "@/lib/payslip-download";
+import { PayslipEditorDialog } from "@/components/payslip-editor";
 import { toast } from "sonner";
+import { computeRegister, type RegisterInput } from "@/lib/salary-register-calc";
 
 interface HistoryRecord {
     id: number;
@@ -32,6 +34,7 @@ interface HistoryRecord {
     net_salary: number;
     status: string;
     payment_date: string | null;
+    register?: (RegisterInput & { uan?: string; esi_no?: string }) | null;
 }
 const ALLOWANCE_TYPES = [
     "Performance Bonus",
@@ -50,6 +53,13 @@ const statusBadge = (s: string) =>
 
 const fmt = (n: number) =>
     new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n || 0);
+
+/** Salary-register breakdown for a record, or null when no register was saved for that month. */
+const registerBreakdown = (r: HistoryRecord) => {
+    if (!r.register) return null;
+    const c = computeRegister(r.register);
+    return { ...c, daysWorked: r.register.days_worked, daysInMonth: r.register.days_in_month };
+};
 
 const formatPayPeriod = (month: string) => {
     const match = /^(\d{4})-(\d{2})$/.exec(month || "");
@@ -86,7 +96,9 @@ export default function SalaryHistory() {
     const [editEmp, setEditEmp] = useState<HistoryRecord | null>(null);
     const [isEditOpen, setIsEditOpen] = useState(false);
     const [isSavingEdit, setIsSavingEdit] = useState(false);
-    const [downloadingPayslipId, setDownloadingPayslipId] = useState<number | null>(null);
+    const downloadingPayslipId: number | null = null;
+    const [slip, setSlip] = useState<PayslipDownloadData | null>(null);
+    const [slipOpen, setSlipOpen] = useState(false);
     const [editAllowanceType, setEditAllowanceType] = useState("");
     const [editCustomAllowanceType, setEditCustomAllowanceType] = useState("");
     const [editAllowanceReason, setEditAllowanceReason] = useState("");
@@ -235,32 +247,10 @@ export default function SalaryHistory() {
         return matchEmployee && matchSearch && matchStatus && matchMonth;
     });
 
+    /** Opens the editable payslip (review, change any line, then print or save as PDF). */
     const handleDownloadPayslip = async (record: HistoryRecord) => {
-        if (downloadingPayslipId !== null) return;
-
-        setDownloadingPayslipId(record.id);
-        try {
-            await downloadPayslip({
-                employeeName: `${record.first_name} ${record.last_name}`.trim(),
-                department: record.department || "Staff",
-                month: record.month,
-                basicSalary: record.basic_salary,
-                allowances: record.allowances,
-                allowanceType: record.allowance_type,
-                allowanceReason: record.allowance_reason,
-                netSalary: record.net_salary,
-                paymentDate: record.payment_date,
-            });
-            toast.success("Payslip prepared", {
-                description: "Select Save as PDF in the print window to download the payslip.",
-            });
-        } catch (error) {
-            toast.error("Unable to prepare payslip", {
-                description: error instanceof Error ? error.message : "Please try again.",
-            });
-        } finally {
-            setDownloadingPayslipId(null);
-        }
+        setSlip(payslipFromRecord(record as any, `${record.first_name} ${record.last_name}`.trim(), record.department || "Staff"));
+        setSlipOpen(true);
     };
 
 
@@ -293,10 +283,10 @@ export default function SalaryHistory() {
             <div className="salary-history-page space-y-6 pb-10">
                 {/* Header */}
                 <div className="salary-history-header flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-5 sm:p-6 rounded-2xl border border-[#E5E7EB] shadow-sm gap-4 relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-[250px] h-[250px] bg-[#2563EB]/5 rounded-full blur-[60px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[250px] h-[250px] bg-[#2456E5]/5 rounded-full blur-[60px] pointer-events-none" />
                     <div className="flex min-w-0 items-center gap-4">
-                        <div className="p-3 bg-[#2563EB]/10 rounded-2xl border border-[#2563EB]/10">
-                            <History className="h-6 w-6 text-[#2563EB]" />
+                        <div className="p-3 bg-[#2456E5]/10 rounded-2xl border border-[#2456E5]/10">
+                            <History className="h-6 w-6 text-[#2456E5]" />
                         </div>
                         <div className="min-w-0">
                             <h1 className="text-2xl font-black text-[#1F2937] tracking-tight uppercase">Salary Paid History</h1>
@@ -307,7 +297,7 @@ export default function SalaryHistory() {
                         <Button onClick={fetchHistory} variant="outline" className="salary-history-header-action rounded-xl h-11 px-4 font-bold border-[#E5E7EB]">
                             <History className="h-4 w-4 mr-2" /> Refresh
                         </Button>
-                        <Button onClick={handleExportCSV} className="salary-history-header-action bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-xl h-11 px-6 font-bold shadow-lg">
+                        <Button onClick={handleExportCSV} className="salary-history-header-action bg-[#2456E5] hover:bg-[#1C44C2] text-white rounded-xl h-11 px-6 font-bold shadow-lg">
                             <Download className="mr-2 h-4 w-4" /> Export CSV
                         </Button>
                     </div>
@@ -386,7 +376,7 @@ export default function SalaryHistory() {
                                             <TableCell className="py-4 px-5">
                                                 <div className="salary-history-employee flex min-w-0 items-center gap-3">
                                                     <Avatar className="h-9 w-9 border border-[#E5E7EB]">
-                                                        <AvatarFallback className="bg-[#2563EB]/10 text-[#2563EB] text-[10px] font-black uppercase">
+                                                        <AvatarFallback className="bg-[#2456E5]/10 text-[#2456E5] text-[10px] font-black uppercase">
                                                             {r.first_name?.[0]}{r.last_name?.[0]}
                                                         </AvatarFallback>
                                                     </Avatar>
@@ -412,11 +402,11 @@ export default function SalaryHistory() {
                                                 <div className="flex justify-center gap-2">
                                                     {r.status === "Paid" && (
                                                         <Button
-                                                            onClick={() => openPaidSalaryEdit(r)}
+                                                            onClick={() => handleDownloadPayslip(r)}
                                                             variant="ghost"
                                                             size="icon"
                                                             className="salary-history-icon-action h-8 w-8 text-[#6B7280] hover:text-amber-700 hover:bg-amber-50 rounded-xl border border-transparent hover:border-amber-200"
-                                                            title="Edit Paid Salary"
+                                                            title="Edit payslip"
                                                             aria-label={`Edit paid salary for ${r.first_name} ${r.last_name}`}
                                                         >
                                                             <Pencil className="h-3.5 w-3.5" />
@@ -427,7 +417,7 @@ export default function SalaryHistory() {
                                                         disabled={downloadingPayslipId !== null}
                                                         variant="ghost"
                                                         size="icon"
-                                                        className="salary-history-icon-action h-8 w-8 text-[#6B7280] hover:text-[#2563EB] hover:bg-[#2563EB]/5 rounded-xl border border-transparent hover:border-[#2563EB]/20"
+                                                        className="salary-history-icon-action h-8 w-8 text-[#6B7280] hover:text-[#2456E5] hover:bg-[#2456E5]/5 rounded-xl border border-transparent hover:border-[#2456E5]/20"
                                                         title="Download Payslip"
                                                         aria-label={`Download payslip for ${r.first_name} ${r.last_name}`}
                                                     >
@@ -455,7 +445,9 @@ export default function SalaryHistory() {
                 </Card>
             </div>
 
-            {/* Edit Paid Salary Dialog */}
+            <PayslipEditorDialog open={slipOpen} onClose={() => setSlipOpen(false)} initial={slip} />
+
+            {/* Edit Paid Salary Dialog (kept for reference; paid payroll is locked) */}
             {editEmp && (
                 <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
                     <DialogContent className="bg-white text-[#1F2937] sm:max-w-lg rounded-3xl shadow-xl border-[#E5E7EB]">
@@ -547,36 +539,55 @@ export default function SalaryHistory() {
                         <div className="bg-[#F8F6F1] p-6 border-b border-[#E5E7EB]">
                             <DialogHeader>
                                 <DialogTitle className="text-xl font-black text-[#1F2937] tracking-tight uppercase flex items-center gap-2">
-                                    <FileText className="h-5 w-5 text-[#2563EB]" /> Salary Voucher
+                                    <FileText className="h-5 w-5 text-[#2456E5]" /> Salary Voucher
                                 </DialogTitle>
                                 <DialogDescription className="text-[#6B7280] font-medium">
                                     {receiptEmp.first_name} {receiptEmp.last_name} — {formatPayPeriod(receiptEmp.month)}
                                 </DialogDescription>
                             </DialogHeader>
                         </div>
-                        <div className="p-6 space-y-3">
-                            {[
-                                { label: "Employee ID", val: `#${receiptEmp.employee_id}` },
-                                { label: "Department", val: receiptEmp.department || "-" },
+                        {(() => {
+                            const reg = registerBreakdown(receiptEmp);
+                            const paid = receiptEmp.status === "Paid";
+                            const net = reg ? reg.net : receiptEmp.net_salary;
+                            const lines: { label: string; val: string; sign?: "+" | "-" }[] = reg ? [
+                                { label: "Days worked", val: `${reg.daysWorked} of ${reg.daysInMonth}` },
+                                { label: "Basic", val: fmt(reg.basic) },
+                                { label: "DA", val: fmt(reg.da) },
+                                { label: "HRA", val: fmt(reg.hra) },
+                                { label: "Gross wages", val: fmt(reg.gross) },
+                                { label: "EPF (employee)", val: fmt(reg.epf_ee), sign: "-" },
+                                ...(reg.esi_ee > 0 ? [{ label: "ESI (employee)", val: fmt(reg.esi_ee), sign: "-" as const }] : []),
+                                { label: "Total deductions", val: fmt(reg.total_ded) },
+                            ] : [
                                 { label: "Basic Salary", val: fmt(receiptEmp.basic_salary) },
                                 { label: "Allowances", val: fmt(receiptEmp.allowances) },
                                 ...(receiptEmp.allowances > 0 ? [
                                     { label: "Allowance Type", val: receiptEmp.allowance_type || "Not specified" },
-                                    { label: "Admin Reason", val: receiptEmp.allowance_reason || "Not specified" },
                                 ] : []),
-                                { label: "Payment Date", val: receiptEmp.payment_date ? new Date(receiptEmp.payment_date).toLocaleDateString("en-IN") : "-" },
-                                { label: "Status", val: receiptEmp.status },
-                            ].map((row) => (
-                                <div key={row.label} className="flex justify-between border-b border-[#F8F6F1] pb-3 last:border-0">
-                                    <span className="text-[10px] font-black text-[#6B7280] uppercase tracking-widest">{row.label}</span>
-                                    <span className="text-sm font-bold text-[#1F2937]">{row.val}</span>
+                            ];
+                            return (
+                                <div className="p-6 space-y-2">
+                                    <div className="flex items-center justify-between pb-2">
+                                        <span className="text-xs font-bold text-[#6B7280]">#{receiptEmp.employee_id} · {receiptEmp.department || "-"}</span>
+                                        <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest ${statusBadge(receiptEmp.status)}`}>
+                                            {paid ? `Paid ${formatPaymentDate(receiptEmp.payment_date)}` : "Not paid yet"}
+                                        </span>
+                                    </div>
+                                    {lines.map((row) => (
+                                        <div key={row.label} className="flex justify-between border-b border-[#F8F6F1] pb-2 last:border-0">
+                                            <span className="text-[10px] font-black text-[#6B7280] uppercase tracking-widest">{row.label}</span>
+                                            <span className="text-sm font-bold text-[#1F2937]">{row.sign === "-" ? "− " : ""}{row.val}</span>
+                                        </div>
+                                    ))}
+                                    {!reg && <p className="text-[11px] text-[#6B7280]">No salary register saved for this month — showing payroll amounts.</p>}
+                                    <div className="mt-3 p-5 bg-emerald-50 rounded-2xl flex justify-between items-center border border-emerald-100">
+                                        <span className="text-[10px] font-black text-emerald-700 uppercase tracking-widest">{paid ? "Net Paid" : "Net Payable"}</span>
+                                        <span className="text-3xl font-black text-emerald-700">{fmt(net)}</span>
+                                    </div>
                                 </div>
-                            ))}
-                            <div className="mt-4 p-5 bg-emerald-50 rounded-2xl flex justify-between items-center border border-emerald-100">
-                                <span className="text-[10px] font-black text-emerald-700 uppercase tracking-widest">Net Payout</span>
-                                <span className="text-3xl font-black text-emerald-700">{fmt(receiptEmp.net_salary)}</span>
-                            </div>
-                        </div>
+                            );
+                        })()}
                         <DialogFooter className="p-6 bg-[#F8F6F1]/50 border-t border-[#E5E7EB] gap-3">
                             <Button variant="ghost" onClick={() => setIsReceiptOpen(false)} className="rounded-xl font-black text-xs uppercase tracking-widest px-6 text-[#6B7280]">
                                 Close
@@ -584,7 +595,7 @@ export default function SalaryHistory() {
                             <Button
                                 onClick={() => handleDownloadPayslip(receiptEmp)}
                                 disabled={downloadingPayslipId !== null}
-                                className="bg-[#2563EB] text-white hover:bg-[#1D4ED8] rounded-xl font-black text-xs uppercase tracking-widest px-6 shadow-sm disabled:cursor-wait"
+                                className="bg-[#2456E5] text-white hover:bg-[#1C44C2] rounded-xl font-black text-xs uppercase tracking-widest px-6 shadow-sm disabled:cursor-wait"
                             >
                                 {downloadingPayslipId === receiptEmp.id
                                     ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" /> Preparing PDF...</>

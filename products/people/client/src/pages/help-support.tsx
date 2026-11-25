@@ -22,7 +22,7 @@ export default function HelpSupport() {
                     <Card className="min-w-0 col-span-1 xl:col-span-2 border-[#E5E7EB] bg-white shadow-sm rounded-3xl overflow-hidden">
                         <CardHeader className="bg-[#F3F4F6] border-b border-[#E5E7EB] p-5 sm:p-8">
                             <CardTitle className="min-w-0 text-lg sm:text-xl font-bold text-[#1F2937] flex items-center gap-3 sm:gap-4 capitalize tracking-wide font-display [overflow-wrap:anywhere]">
-                                <span className="shrink-0 p-3 bg-[#3B82F6]/10 rounded-xl border border-[#3B82F6]/20"><Info className="h-6 w-6 text-[#3B82F6]" /></span>
+                                <span className="shrink-0 p-3 bg-[#4A7BF0]/10 rounded-xl border border-[#4A7BF0]/20"><Info className="h-6 w-6 text-[#4A7BF0]" /></span>
                                 Contact Information
                             </CardTitle>
                         </CardHeader>
@@ -31,7 +31,7 @@ export default function HelpSupport() {
 
                                 <div className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-start gap-4 sm:gap-5">
                                     <div className="h-12 w-12 rounded-2xl bg-[#F8F6F1] border border-[#E5E7EB] flex items-center justify-center shrink-0">
-                                        <MapPin className="h-6 w-6 text-[#3B82F6]" />
+                                        <MapPin className="h-6 w-6 text-[#4A7BF0]" />
                                     </div>
                                     <div className="min-w-0">
                                         <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-2 opacity-80">Office Address</p>
@@ -45,12 +45,12 @@ export default function HelpSupport() {
 
                                 <div className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-start gap-4 sm:gap-5">
                                     <div className="h-12 w-12 rounded-2xl bg-[#F8F6F1] border border-[#E5E7EB] flex items-center justify-center shrink-0">
-                                        <Phone className="h-6 w-6 text-[#3B82F6]" />
+                                        <Phone className="h-6 w-6 text-[#4A7BF0]" />
                                     </div>
                                     <div className="min-w-0">
                                         <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-2 opacity-80">Phone Number</p>
                                         <p className="max-w-full text-sm font-bold text-[#1F2937] whitespace-nowrap">+91 95004 06945</p>
-                                        <Button variant="ghost" className="!p-0 !h-auto min-w-0 max-w-full justify-start text-left whitespace-normal font-bold text-[#3B82F6] mt-2 hover:bg-transparent text-xs" onClick={() => window.open('https://api.whatsapp.com/send/?phone=919500406945', '_blank')}>
+                                        <Button variant="ghost" className="!p-0 !h-auto min-w-0 max-w-full justify-start text-left whitespace-normal font-bold text-[#4A7BF0] mt-2 hover:bg-transparent text-xs" onClick={() => window.open('https://api.whatsapp.com/send/?phone=919500406945', '_blank')}>
                                             Message on WhatsApp →
                                         </Button>
                                     </div>
@@ -58,11 +58,11 @@ export default function HelpSupport() {
 
                                 <div className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-start gap-4 sm:gap-5">
                                     <div className="h-12 w-12 rounded-2xl bg-[#F8F6F1] border border-[#E5E7EB] flex items-center justify-center shrink-0">
-                                        <Globe className="h-6 w-6 text-[#3B82F6]" />
+                                        <Globe className="h-6 w-6 text-[#4A7BF0]" />
                                     </div>
                                     <div className="min-w-0">
                                         <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-2 opacity-80">Website</p>
-                                        <a href="https://www.digidaratechnologies.com/" target="_blank" rel="noopener noreferrer" className="block min-w-0 max-w-full text-sm font-bold text-[#1F2937] hover:text-[#3B82F6] transition-colors [overflow-wrap:anywhere]">
+                                        <a href="https://www.digidaratechnologies.com/" target="_blank" rel="noopener noreferrer" className="block min-w-0 max-w-full text-sm font-bold text-[#1F2937] hover:text-[#4A7BF0] transition-colors [overflow-wrap:anywhere]">
                                             digidaratechnologies.com
                                         </a>
                                     </div>
@@ -70,11 +70,11 @@ export default function HelpSupport() {
 
                                 <div className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-start gap-4 sm:gap-5">
                                     <div className="h-12 w-12 rounded-2xl bg-[#F8F6F1] border border-[#E5E7EB] flex items-center justify-center shrink-0">
-                                        <Mail className="h-6 w-6 text-[#3B82F6]" />
+                                        <Mail className="h-6 w-6 text-[#4A7BF0]" />
                                     </div>
                                     <div className="min-w-0">
                                         <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-2 opacity-80">Email Address</p>
-                                        <a href="mailto:info@digidaratechnologies.com" className="block min-w-0 max-w-full text-sm font-bold text-[#1F2937] hover:text-[#3B82F6] transition-colors [overflow-wrap:anywhere]">
+                                        <a href="mailto:info@digidaratechnologies.com" className="block min-w-0 max-w-full text-sm font-bold text-[#1F2937] hover:text-[#4A7BF0] transition-colors [overflow-wrap:anywhere]">
                                             info@digidaratechnologies.com
                                         </a>
                                     </div>
@@ -88,7 +88,7 @@ export default function HelpSupport() {
                     <Card className="col-span-1 border-[#E5E7EB] bg-white shadow-sm rounded-3xl overflow-hidden">
                         <CardHeader className="bg-[#F3F4F6] border-b border-[#E5E7EB] p-8">
                             <CardTitle className="text-xl font-bold text-[#1F2937] flex items-center gap-4 capitalize tracking-wide font-display">
-                                <span className="p-3 bg-[#3B82F6]/10 rounded-xl border border-[#3B82F6]/20"><Clock className="h-6 w-6 text-[#3B82F6]" /></span>
+                                <span className="p-3 bg-[#4A7BF0]/10 rounded-xl border border-[#4A7BF0]/20"><Clock className="h-6 w-6 text-[#4A7BF0]" /></span>
                                 Business Hours
                             </CardTitle>
                         </CardHeader>
@@ -108,7 +108,7 @@ export default function HelpSupport() {
                                 <p className="text-xs text-[#6B7280] font-medium leading-relaxed mb-6">
                                     For immediate HR-related queries, please contact your reporting manager before reaching out to support.
                                 </p>
-                                <Button className="w-full h-12 bg-[#3B82F6] hover:bg-[#2563EB] text-white font-bold tracking-wide rounded-xl shadow-md" onClick={() => window.open('https://www.digidaratechnologies.com/contact', '_blank')}>
+                                <Button className="w-full h-12 bg-[#4A7BF0] hover:bg-[#2456E5] text-white font-bold tracking-wide rounded-xl shadow-md" onClick={() => window.open('https://www.digidaratechnologies.com/contact', '_blank')}>
                                     <MessageSquare className="h-4 w-4 mr-2" />
                                     Contact Support
                                 </Button>

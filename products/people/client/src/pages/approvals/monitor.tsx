@@ -169,7 +169,7 @@ export default function ApprovalsMonitor() {
                         {isLoading ? (
                             <div className="py-24 text-center">
                                 <div className="inline-flex p-4 rounded-full bg-transparent border border-[#E5E7EB] mb-6">
-                                    <Clock className="w-8 h-8 text-[#2563EB] animate-pulse" />
+                                    <Clock className="w-8 h-8 text-[#2456E5] animate-pulse" />
                                 </div>
                                 <p className="text-[#6B7280] text-xs font-black uppercase tracking-[0.4em]">Fetching records...</p>
                             </div>
@@ -203,12 +203,12 @@ export default function ApprovalsMonitor() {
                                                     <TableCell className="py-8 px-10">
                                                         <div>
                                                             <p className="text-sm font-bold text-[#1F2937]">{leave.first_name} {leave.last_name}</p>
-                                                            <p className="text-[10px] text-[#2563EB] mt-1 font-black uppercase tracking-widest opacity-95">Employee ID: {leave.employee_id || 'N/A'}</p>
+                                                            <p className="text-[10px] text-[#2456E5] mt-1 font-black uppercase tracking-widest opacity-95">Employee ID: {leave.employee_id || 'N/A'}</p>
                                                         </div>
                                                     </TableCell>
                                                     <TableCell className="approvals-leave-date-column py-8 px-10">
                                                         <div className="approvals-leave-date-display text-xs font-bold text-[#1F2937] uppercase tracking-wider">
-                                                            <Clock className="w-4 h-4 text-[#2563EB] opacity-50" aria-hidden="true" />
+                                                            <Clock className="w-4 h-4 text-[#2456E5] opacity-50" aria-hidden="true" />
                                                             <span className="approvals-leave-date-value">{formatLeaveDate(leave.startDate)}</span>
                                                             <span className="approvals-leave-date-arrow" aria-hidden="true">→</span>
                                                             <span className="approvals-leave-date-value">{formatLeaveDate(leave.endDate, true)}</span>

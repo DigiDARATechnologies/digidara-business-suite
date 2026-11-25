@@ -83,8 +83,8 @@ export default function ForgotPassword() {
     return (
         <div className="min-h-screen flex items-center justify-center relative overflow-hidden bg-[#F8F6F1]">
             {/* Background design */}
-            <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-[#3B82F6]/5 rounded-full blur-[120px] pointer-events-none" />
-            <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-[#3B82F6]/5 rounded-full blur-[110px] pointer-events-none" />
+            <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-[#4A7BF0]/5 rounded-full blur-[120px] pointer-events-none" />
+            <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-[#4A7BF0]/5 rounded-full blur-[110px] pointer-events-none" />
 
             <div className="w-full max-w-md px-6 relative z-10">
                 <div className="bg-white/90 backdrop-blur-2rem border border-[#E5E7EB] shadow-[0_20px_60px_rgba(0,0,0,0.3)] rounded-[2.5rem] p-10 relative overflow-hidden">
@@ -111,7 +111,7 @@ export default function ForgotPassword() {
                                     type="email"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
-                                    className="w-full h-12 px-4 bg-[#F8F6F1] rounded-xl border border-[#E5E7EB] focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/10 text-[#1F2937] placeholder:text-[#6B7280]/50 text-sm font-medium"
+                                    className="w-full h-12 px-4 bg-[#F8F6F1] rounded-xl border border-[#E5E7EB] focus:border-[#4A7BF0] focus:ring-2 focus:ring-[#4A7BF0]/10 text-[#1F2937] placeholder:text-[#6B7280]/50 text-sm font-medium"
                                     placeholder="user@company.com"
                                     required
                                 />
@@ -119,7 +119,7 @@ export default function ForgotPassword() {
 
                             <Button
                                 type="submit"
-                                className="w-full h-12 rounded-xl bg-[#3B82F6] text-white font-black text-xs uppercase tracking-[0.2em] shadow-lg shadow-[#3B82F6]/25 hover:bg-[#2563EB] transition-all duration-300 border-none"
+                                className="w-full h-12 rounded-xl bg-[#4A7BF0] text-white font-black text-xs uppercase tracking-[0.2em] shadow-lg shadow-[#4A7BF0]/25 hover:bg-[#2456E5] transition-all duration-300 border-none"
                                 disabled={isPending}
                             >
                                 {isPending ? (
@@ -141,7 +141,7 @@ export default function ForgotPassword() {
                                     maxLength={6}
                                     value={otp}
                                     onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                                    className="w-full h-12 px-4 bg-[#F8F6F1] rounded-xl border border-[#E5E7EB] focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/10 text-center tracking-[1em] text-lg font-bold text-[#3B82F6]"
+                                    className="w-full h-12 px-4 bg-[#F8F6F1] rounded-xl border border-[#E5E7EB] focus:border-[#4A7BF0] focus:ring-2 focus:ring-[#4A7BF0]/10 text-center tracking-[1em] text-lg font-bold text-[#4A7BF0]"
                                     placeholder="000000"
                                     required
                                 />
@@ -155,7 +155,7 @@ export default function ForgotPassword() {
                                         type={showPassword ? "text" : "password"}
                                         value={newPassword}
                                         onChange={(e) => setNewPassword(e.target.value)}
-                                        className="w-full h-12 px-4 bg-[#F8F6F1] rounded-xl border border-[#E5E7EB] focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/10 text-[#1F2937] placeholder:text-[#6B7280]/50 text-sm font-medium pr-12"
+                                        className="w-full h-12 px-4 bg-[#F8F6F1] rounded-xl border border-[#E5E7EB] focus:border-[#4A7BF0] focus:ring-2 focus:ring-[#4A7BF0]/10 text-[#1F2937] placeholder:text-[#6B7280]/50 text-sm font-medium pr-12"
                                         placeholder="••••••••"
                                         required
                                         minLength={8}
@@ -163,7 +163,7 @@ export default function ForgotPassword() {
                                     <button
                                         type="button"
                                         onClick={() => setShowPassword(!showPassword)}
-                                        className="absolute right-4 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#3B82F6] transition-colors"
+                                        className="absolute right-4 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#4A7BF0] transition-colors"
                                     >
                                         {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                                     </button>
@@ -185,7 +185,7 @@ export default function ForgotPassword() {
                             <button 
                                 type="button" 
                                 onClick={() => setStep(1)}
-                                className="w-full text-[10px] font-bold text-[#6B7280] uppercase tracking-widest hover:text-[#3B82F6] transition-colors"
+                                className="w-full text-[10px] font-bold text-[#6B7280] uppercase tracking-widest hover:text-[#4A7BF0] transition-colors"
                             >
                                 ← Resend OTP
                             </button>
@@ -195,7 +195,7 @@ export default function ForgotPassword() {
                     <div className="mt-8 text-center">
                         <p className="text-[10px] font-bold text-[#6B7280] uppercase tracking-widest">
                             Remember your password?{" "}
-                            <button type="button" onClick={() => setLocation("/login")} className="text-[#3B82F6] hover:text-[#3B82F6]/80 font-black border-b border-[#3B82F6]/30 pb-0.5 transition-colors">
+                            <button type="button" onClick={() => setLocation("/login")} className="text-[#4A7BF0] hover:text-[#4A7BF0]/80 font-black border-b border-[#4A7BF0]/30 pb-0.5 transition-colors">
                                 Sign In
                             </button>
                         </p>

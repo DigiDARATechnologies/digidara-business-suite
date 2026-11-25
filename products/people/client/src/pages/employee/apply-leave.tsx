@@ -145,7 +145,7 @@ export default function EmployeeApplyLeave() {
 
                 {/* Header Section */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-10 rounded-[2.5rem] border border-[#E5E7EB] shadow-sm relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-[#2563EB]/5 rounded-full blur-[120px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-[#2456E5]/5 rounded-full blur-[120px] pointer-events-none" />
                     <div className="relative z-10 flex items-center gap-6">
                         <div className="p-4 bg-blue-600 rounded-3xl shadow-xl shadow-blue-200">
                             <Send className="h-8 w-8 text-white -rotate-45" />

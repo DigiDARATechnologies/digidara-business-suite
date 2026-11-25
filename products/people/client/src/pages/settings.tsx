@@ -27,7 +27,7 @@ import { useLocation } from "wouter";
 const SectionHeader = ({ title, icon: Icon }: { title: string, icon: any }) => (
     <CardHeader className="min-w-0 bg-slate-50/50 border-b border-[#E5E7EB] p-5 sm:p-6 lg:p-8 rounded-t-3xl">
         <CardTitle className="min-w-0 text-base sm:text-lg lg:text-xl font-black text-[#1F2937] flex items-center gap-3 sm:gap-4 uppercase tracking-wider">
-            <span className="shrink-0 p-2.5 sm:p-3 bg-[#2563EB]/10 rounded-xl border border-[#2563EB]/20"><Icon className="h-5 w-5 sm:h-6 sm:w-6 text-[#2563EB]" /></span>
+            <span className="shrink-0 p-2.5 sm:p-3 bg-[#2456E5]/10 rounded-xl border border-[#2456E5]/20"><Icon className="h-5 w-5 sm:h-6 sm:w-6 text-[#2456E5]" /></span>
             <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
         </CardTitle>
     </CardHeader>
@@ -321,10 +321,10 @@ export default function Settings() {
             <div className="settings-page w-full min-w-0 max-w-7xl mx-auto space-y-6 pb-20">
                 {/* Header Banner */}
                 <div className="min-w-0 bg-white p-5 sm:p-7 lg:p-10 rounded-3xl border border-[#E5E7EB] shadow-sm relative overflow-hidden flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-5 sm:gap-6">
-                    <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-[#2563EB]/5 rounded-full blur-[120px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-[#2456E5]/5 rounded-full blur-[120px] pointer-events-none" />
                     <div className="relative min-w-0">
                         <h1 className="min-w-0 text-2xl sm:text-3xl font-black text-[#1F2937] tracking-tight flex items-center gap-3 sm:gap-4 uppercase">
-                            <SettingsIcon className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 text-[#2563EB]" />
+                            <SettingsIcon className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 text-[#2456E5]" />
                             <span className="min-w-0 [overflow-wrap:anywhere]">{isAdmin ? "Global Settings" : "My Preferences"}</span>
                         </h1>
                         <p className="text-[#6B7280] text-[10px] sm:text-xs font-bold uppercase tracking-widest opacity-70 mt-1 [overflow-wrap:anywhere]">
@@ -332,7 +332,7 @@ export default function Settings() {
                         </p>
                     </div>
                     <div className="relative flex w-full sm:w-auto flex-wrap gap-3">
-                        <Button onClick={handleSave} disabled={isSaving} className="settings-apply-button min-w-0 flex-1 sm:flex-none whitespace-nowrap rounded-2xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] h-12 px-5 sm:px-8 font-black text-xs uppercase tracking-widest shadow-lg transition-transform hover:scale-105">
+                        <Button onClick={handleSave} disabled={isSaving} className="settings-apply-button min-w-0 flex-1 sm:flex-none whitespace-nowrap rounded-2xl bg-[#2456E5] text-white hover:bg-[#1C44C2] h-12 px-5 sm:px-8 font-black text-xs uppercase tracking-widest shadow-lg transition-transform hover:scale-105">
                             {isSaving ? "Saving..." : "Apply Changes"}
                         </Button>
                         <Button variant="outline" className="settings-menu-button xl:hidden shrink-0 h-12 w-12 rounded-2xl border-[#E5E7EB]" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
@@ -353,7 +353,7 @@ export default function Settings() {
                                         onClick={() => scrollToSection(item.id)}
                                         className={cn(
                                             "settings-mobile-nav-button min-w-0 flex items-center gap-3 w-full px-4 py-3 rounded-xl text-left text-[10px] font-black uppercase tracking-widest transition-all",
-                                            isActive ? "text-[#2563EB] bg-[#2563EB]/5 border border-[#2563EB]/10" : "text-[#6B7280] bg-slate-50/60"
+                                            isActive ? "text-[#2456E5] bg-[#2456E5]/5 border border-[#2456E5]/10" : "text-[#6B7280] bg-slate-50/60"
                                         )}
                                     >
                                         <Icon className="h-4 w-4 shrink-0" />
@@ -378,10 +378,10 @@ export default function Settings() {
                                         onClick={() => scrollToSection(item.id)}
                                         className={cn(
                                             "settings-nav-button min-w-0 flex items-center gap-4 w-full px-5 py-4 rounded-2xl text-left text-[10px] font-black uppercase tracking-widest transition-all group",
-                                            isActive ? "text-[#2563EB] bg-[#2563EB]/5 border border-[#2563EB]/10 shadow-sm" : "text-[#6B7280] hover:text-[#1F2937] hover:bg-white"
+                                            isActive ? "text-[#2456E5] bg-[#2456E5]/5 border border-[#2456E5]/10 shadow-sm" : "text-[#6B7280] hover:text-[#1F2937] hover:bg-white"
                                         )}
                                     >
-                                        <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-[#2563EB]" : "group-hover:text-[#1F2937]")} />
+                                        <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-[#2456E5]" : "group-hover:text-[#1F2937]")} />
                                         <span className="min-w-0 [overflow-wrap:anywhere]">{item.label}</span>
                                     </button>
                                 );
@@ -597,10 +597,10 @@ export default function Settings() {
                                                 onClick={() => handleThemeChange(t.id)}
                                                 className={cn(
                                                     "settings-theme-button min-w-0 p-5 sm:p-6 rounded-2xl border-2 flex flex-col items-center gap-3 transition-all",
-                                                    currentTheme === t.id ? "border-[#2563EB] bg-[#2563EB]/5" : "border-slate-100 hover:border-slate-300 bg-slate-50/30"
+                                                    currentTheme === t.id ? "border-[#2456E5] bg-[#2456E5]/5" : "border-slate-100 hover:border-slate-300 bg-slate-50/30"
                                                 )}
                                             >
-                                                <t.icon className={cn("h-8 w-8", currentTheme === t.id ? "text-[#2563EB]" : "text-slate-400")} />
+                                                <t.icon className={cn("h-8 w-8", currentTheme === t.id ? "text-[#2456E5]" : "text-slate-400")} />
                                                 <span className="max-w-full text-center text-xs font-black uppercase tracking-widest [overflow-wrap:anywhere]">{t.label}</span>
                                             </button>
                                         ))}

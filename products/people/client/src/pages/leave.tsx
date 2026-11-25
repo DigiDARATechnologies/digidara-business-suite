@@ -182,7 +182,7 @@ export default function Leave() {
                       )}
                     />
                     <div className="flex justify-end pt-6">
-                      <Button type="submit" className="rounded-2xl w-full h-14 bg-[#2563EB] hover:bg-[#1D4ED8] text-[#1F2937] font-black uppercase tracking-widest transition-all shadow-lg" disabled={createLeave.isPending}>
+                      <Button type="submit" className="rounded-2xl w-full h-14 bg-[#2456E5] hover:bg-[#1C44C2] text-[#1F2937] font-black uppercase tracking-widest transition-all shadow-lg" disabled={createLeave.isPending}>
                         {createLeave.isPending ? "Submitting..." : (isAdmin ? "Assign Leave" : "Submit Request")}
                       </Button>
                     </div>
@@ -196,9 +196,9 @@ export default function Leave() {
       {!isAdmin && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
           <Card className="bg-white border-[#E5E7EB] shadow-xl relative overflow-hidden group">
-            <div className="absolute top-0 right-0 w-24 h-24 bg-[#2563EB]/5 rounded-full blur-3xl group-hover:bg-[#2563EB]/10 transition-colors"></div>
+            <div className="absolute top-0 right-0 w-24 h-24 bg-[#2456E5]/5 rounded-full blur-3xl group-hover:bg-[#2456E5]/10 transition-colors"></div>
             <CardContent className="p-8 relative z-10">
-              <p className="text-[#2563EB] font-black text-[10px] uppercase tracking-[0.2em] mb-2 opacity-70">Annual Balance</p>
+              <p className="text-[#2456E5] font-black text-[10px] uppercase tracking-[0.2em] mb-2 opacity-70">Annual Balance</p>
               <h3 className="text-4xl font-black text-[#1F2937] font-display">20<span className="text-lg text-[#6B7280] ml-2 font-bold uppercase tracking-tighter">days</span></h3>
             </CardContent>
           </Card>
@@ -222,7 +222,7 @@ export default function Leave() {
       <Card className="bg-white border-[#E5E7EB] shadow-sm rounded-3xl overflow-hidden">
         <CardHeader className="border-b border-[#E5E7EB] p-8 bg-transparent">
           <CardTitle className="text-xl font-black flex items-center text-[#1F2937] uppercase tracking-wider font-display">
-            <CalendarClock className="h-6 w-6 text-[#2563EB] mr-4" />
+            <CalendarClock className="h-6 w-6 text-[#2456E5] mr-4" />
             Request History
           </CardTitle>
         </CardHeader>

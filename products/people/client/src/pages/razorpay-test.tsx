@@ -64,7 +64,7 @@ export default function RazorpayTest() {
         currency: order.currency,
         name: "DigiDARA People",
         description: "Razorpay test payment",
-        theme: { color: "#2563eb" },
+        theme: { color: "#2456E5" },
         handler: async (response: Record<string, string>) => {
           try {
             const data = await call("/verify", response);

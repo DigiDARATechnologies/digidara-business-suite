@@ -4,24 +4,24 @@
      Clean, modern SaaS look with clear blue accent
   ═══════════════════════════════════════════════════ */
 
-  --bg-main:        #F0F4FF;       /* Soft blue-tinted white */
-  --bg-sidebar:     #1E3A8A;       /* Deep corporate blue */
+  --bg-main:        #F4F6FA;       /* Soft blue-tinted white */
+  --bg-sidebar:     #0F1E4D;       /* Deep corporate blue */
   --bg-card:        #FFFFFF;       /* Pure white cards */
-  --bg-secondary:   #EEF2FF;       /* Light indigo accent bg */
+  --bg-secondary:   #EBF1FF;       /* Light indigo accent bg */
 
-  --border:         #DBEAFE;       /* Soft blue border */
-  --border-hover:   #93C5FD;       /* Hover border — blue */
+  --border:         #E3EBFD;       /* Soft blue border */
+  --border-hover:   #B7C8F7;       /* Hover border — blue */
 
   --text-primary:   #1E293B;       /* Dark slate — readable */
   --text-secondary: #475569;       /* Mid slate */
   --heading:        #0F172A;       /* Near-black headings */
 
-  --primary:        #2563EB;       /* Blue 600 */
-  --primary-hover:  #1D4ED8;       /* Blue 700 */
+  --primary:        #2456E5;       /* Blue 600 */
+  --primary-hover:  #1C44C2;       /* Blue 700 */
   --primary-foreground: #FFFFFF;
 
-  --accent:         #EFF6FF;       /* Light blue accent */
-  --accent-foreground: #1E40AF;
+  --accent:         #EBF1FF;       /* Light blue accent */
+  --accent-foreground: #17338F;
 
   --success:        #16A34A;
   --warning:        #D97706;
@@ -31,10 +31,10 @@
 
   /* Sidebar text colors */
   --sidebar-text:   #FFFFFF;
-  --sidebar-text-muted: #BFDBFE;   /* Blue 200 */
+  --sidebar-text-muted: #D6E1FB;   /* Blue 200 */
   --sidebar-active-bg: rgba(255,255,255,0.12);
   --sidebar-active-text: #FFFFFF;
-  --sidebar-icon:   #93C5FD;       /* Blue 300 */
+  --sidebar-icon:   #B7C8F7;       /* Blue 300 */
 }
 
 /* ═══════════════════════════════════════════════════
@@ -47,23 +47,23 @@
   --bg-card:        #0E1B31;
   --bg-secondary:   #132440;
 
-  --border:         #1E3A8A;
-  --border-hover:   #2563EB;
+  --border:         #0F1E4D;
+  --border-hover:   #2456E5;
 
   --text-primary:   #E2E8F0;
   --text-secondary: #94A3B8;
   --heading:        #FFFFFF;
 
-  --primary:        #3B82F6;
-  --primary-hover:  #60A5FA;
+  --primary:        #4A7BF0;
+  --primary-hover:  #8FAAF5;
   --primary-foreground: #FFFFFF;
 
-  --accent:         #1E3A8A;
-  --accent-foreground: #BFDBFE;
+  --accent:         #0F1E4D;
+  --accent-foreground: #D6E1FB;
 
   --sidebar-text:   #F8FAFC;
   --sidebar-text-muted: #94A3B8;
   --sidebar-active-bg: rgba(255,255,255,0.1);
   --sidebar-active-text: #FFFFFF;
-  --sidebar-icon:   #60A5FA;
+  --sidebar-icon:   #8FAAF5;
 }

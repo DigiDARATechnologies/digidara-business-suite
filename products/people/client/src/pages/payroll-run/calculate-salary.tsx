@@ -371,7 +371,7 @@ export default function CalculateSalary() {
 
     const statusBadge = (status: string) => {
         if (status === 'Approved') return 'bg-[#16A34A]/10 text-[#16A34A] border-[#16A34A]/20';
-        if (status === 'Calculated') return 'bg-[#2563EB]/10 text-[#2563EB] border-[#2563EB]/20';
+        if (status === 'Calculated') return 'bg-[#2456E5]/10 text-[#2456E5] border-[#2456E5]/20';
         if (status === 'Paid') return 'bg-[#16A34A]/20 text-[#16A34A] border-[#16A34A]/30';
         return 'bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/20';
     };
@@ -384,7 +384,7 @@ export default function CalculateSalary() {
                         <h1 className="text-3xl font-display font-bold text-[#1F2937] tracking-tight">Payroll Processing</h1>
                         <p className="text-[#6B7280] mt-1 text-sm">Calculate and process employee salaries for the current pay period.</p>
                     </div>
-                    <Button onClick={handleRunPayroll} className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-xl shadow-sm font-bold text-xs uppercase tracking-widest h-11 px-6 transition-all">
+                    <Button onClick={handleRunPayroll} className="bg-[#2456E5] hover:bg-[#1C44C2] text-white rounded-xl shadow-sm font-bold text-xs uppercase tracking-widest h-11 px-6 transition-all">
                         <RefreshCw className="mr-2 h-4 w-4" /> Finalize Payroll
                     </Button>
                 </div>
@@ -396,8 +396,8 @@ export default function CalculateSalary() {
                                 <p className="text-xs font-bold text-[#6B7280] uppercase tracking-widest mb-1">Total Employees</p>
                                 <p className="text-2xl font-black text-[#1F2937]">{totalEmployees}</p>
                             </div>
-                            <div className="bg-[#2563EB]/10 p-3 rounded-xl border border-[#2563EB]/20">
-                                <Users className="text-[#2563EB] h-6 w-6" />
+                            <div className="bg-[#2456E5]/10 p-3 rounded-xl border border-[#2456E5]/20">
+                                <Users className="text-[#2456E5] h-6 w-6" />
                             </div>
                         </CardContent>
                     </Card>
@@ -407,8 +407,8 @@ export default function CalculateSalary() {
                                 <p className="text-xs font-bold text-[#6B7280] uppercase tracking-widest mb-1">Total Gross</p>
                                 <p className="text-2xl font-black text-[#1F2937]">{formatCurrency(totalGrossSalary)}</p>
                             </div>
-                            <div className="bg-[#2563EB]/10 p-3 rounded-xl border border-[#2563EB]/20">
-                                <TrendingUp className="text-[#2563EB] h-6 w-6" />
+                            <div className="bg-[#2456E5]/10 p-3 rounded-xl border border-[#2456E5]/20">
+                                <TrendingUp className="text-[#2456E5] h-6 w-6" />
                             </div>
                         </CardContent>
                     </Card>
@@ -458,9 +458,9 @@ export default function CalculateSalary() {
                         />
                         <div className="relative w-full md:w-64">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280]" />
-                            <Input placeholder="Search Employee..." className="pl-9 rounded-lg bg-white border-[#E5E7EB] text-[#1F2937] placeholder:text-[#6B7280] focus:border-[#2563EB]" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+                            <Input placeholder="Search Employee..." className="pl-9 rounded-lg bg-white border-[#E5E7EB] text-[#1F2937] placeholder:text-[#6B7280] focus:border-[#2456E5]" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
                         </div>
-                        <Button onClick={handleCalculateAll} className="rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8] font-bold text-xs uppercase tracking-widest h-10 transition-all">
+                        <Button onClick={handleCalculateAll} className="rounded-lg bg-[#2456E5] text-white hover:bg-[#1C44C2] font-bold text-xs uppercase tracking-widest h-10 transition-all">
                             <RefreshCw className="mr-2 h-4 w-4" /> Refresh Calculations
                         </Button>
                     </div>
@@ -508,7 +508,7 @@ export default function CalculateSalary() {
                                     <TableHead className="text-right text-[#6B7280] font-bold text-[10px] uppercase tracking-wider px-2">Basic Pay</TableHead>
                                     <TableHead className="text-right text-[#6B7280] font-bold text-[10px] uppercase tracking-wider px-2">Attendance</TableHead>
                                     <TableHead className="text-right text-[#6B7280] font-bold text-[10px] uppercase tracking-wider px-2">Overtime</TableHead>
-                                    <TableHead className="text-right text-[#2563EB] font-bold text-[10px] uppercase tracking-wider px-2">Allowances</TableHead>
+                                    <TableHead className="text-right text-[#2456E5] font-bold text-[10px] uppercase tracking-wider px-2">Allowances</TableHead>
                                     <TableHead className="text-right text-[#DC2626] font-bold text-[10px] uppercase tracking-wider px-2">Deductions</TableHead>
                                     <TableHead className="text-right text-[#16A34A] font-bold text-[10px] uppercase tracking-wider px-2">Net Pay</TableHead>
                                     <TableHead className="text-center text-[#6B7280] font-bold text-[10px] uppercase tracking-wider px-2">Status</TableHead>
@@ -520,7 +520,7 @@ export default function CalculateSalary() {
                                     <TableRow>
                                         <TableCell colSpan={10} className="h-32 text-center">
                                             <div className="flex flex-col items-center gap-2">
-                                                <Loader2 className="h-8 w-8 animate-spin text-[#2563EB] opacity-50" />
+                                                <Loader2 className="h-8 w-8 animate-spin text-[#2456E5] opacity-50" />
                                                 <p className="text-[10px] font-black text-[#6B7280] uppercase tracking-widest">Loading payroll data...</p>
                                             </div>
                                         </TableCell>
@@ -540,7 +540,7 @@ export default function CalculateSalary() {
                                         <TableCell className="px-2">
                                             <div className="flex items-center gap-2">
                                                 <Avatar className="h-8 w-8 border border-[#E5E7EB]">
-                                                    <AvatarFallback className="bg-[#2563EB]/10 text-[#2563EB] text-[10px] font-black">{c.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
+                                                    <AvatarFallback className="bg-[#2456E5]/10 text-[#2456E5] text-[10px] font-black">{c.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
                                                 </Avatar>
                                                 <div>
                                                     <div className="font-bold text-xs text-[#1F2937] whitespace-nowrap">{c.name}</div>
@@ -550,8 +550,8 @@ export default function CalculateSalary() {
                                         </TableCell>
                                         <TableCell className="text-xs text-right text-[#6B7280] font-medium px-2">{formatCurrency(c.basic_salary)}</TableCell>
                                         <TableCell className="text-xs text-right text-[#6B7280] font-bold px-2">{formatCurrency(c.attendance_salary || 0)}</TableCell>
-                                        <TableCell className="text-xs text-right text-[#2563EB] font-bold px-2">+{formatCurrency(c.overtime_pay || 0)}</TableCell>
-                                        <TableCell className="text-xs text-right text-[#2563EB] font-bold px-2">+{formatCurrency(c.allowance_total || 0)}</TableCell>
+                                        <TableCell className="text-xs text-right text-[#2456E5] font-bold px-2">+{formatCurrency(c.overtime_pay || 0)}</TableCell>
+                                        <TableCell className="text-xs text-right text-[#2456E5] font-bold px-2">+{formatCurrency(c.allowance_total || 0)}</TableCell>
                                         <TableCell className="text-xs text-right text-[#DC2626] font-bold px-2">-{formatCurrency(c.total_deductions || 0)}</TableCell>
                                         <TableCell className="text-sm font-black text-[#16A34A] text-right px-2">{formatCurrency(c.net_salary || 0)}</TableCell>
                                         <TableCell className="text-center px-2">
@@ -565,7 +565,7 @@ export default function CalculateSalary() {
                                                     <FileText className="w-4 h-4" />
                                                 </Button>
                                                 {c.status === "Approved" || c.status === "Pending" ? (
-                                                    <Button onClick={() => openPaymentModal(c)} size="icon" className="h-8 w-8 bg-[#2563EB] hover:bg-[#1D4ED8] text-white">
+                                                    <Button onClick={() => openPaymentModal(c)} size="icon" className="h-8 w-8 bg-[#2456E5] hover:bg-[#1C44C2] text-white">
                                                         <DollarSign className="w-4 h-4" />
                                                     </Button>
                                                 ) : null}
@@ -634,7 +634,7 @@ export default function CalculateSalary() {
                                     <label className="text-sm font-medium">UPI ID / Mobile</label>
                                     <Input value={upiInput} onChange={e => setUpiInput(e.target.value)} placeholder="employee@upi" />
                                 </div>
-                                <Button onClick={handleProceedToPay} className="w-full bg-[#2563EB] text-white">Proceed to Payment</Button>
+                                <Button onClick={handleProceedToPay} className="w-full bg-[#2456E5] text-white">Proceed to Payment</Button>
                             </div>
                         )}
                     </DialogContent>

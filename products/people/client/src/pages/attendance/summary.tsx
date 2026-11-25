@@ -152,7 +152,7 @@ export default function AttendanceSummary() {
                 <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-sm sm:p-6">
                     <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
                         <div className="flex min-w-0 items-center gap-3">
-                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2456E5]">
                                 <CalendarCheck className="h-6 w-6" />
                             </span>
                             <div className="min-w-0">
@@ -167,7 +167,7 @@ export default function AttendanceSummary() {
                                 <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
                                 Refresh
                             </Button>
-                            <Button onClick={exportCsv} className="bg-[#2563EB] text-white hover:bg-[#1D4ED8]">
+                            <Button onClick={exportCsv} className="bg-[#2456E5] text-white hover:bg-[#1C44C2]">
                                 <Download className="mr-2 h-4 w-4" />
                                 Export
                             </Button>
@@ -231,7 +231,7 @@ export default function AttendanceSummary() {
 
                     <div className="border-b border-[#E5E7EB] bg-blue-50/60 px-5 py-4">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#2563EB] shadow-sm">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#2456E5] shadow-sm">
                                 <CalendarDays className="h-4 w-4" />
                             </span>
                             <div className="min-w-0 flex-1">
@@ -246,7 +246,7 @@ export default function AttendanceSummary() {
                                                 className="rounded-xl border border-blue-200 bg-white px-3 py-2 shadow-sm"
                                             >
                                                 <p className="text-sm font-bold text-[#1F2937]">{holiday.name}</p>
-                                                <p className="mt-0.5 text-xs text-[#2563EB]">
+                                                <p className="mt-0.5 text-xs text-[#2456E5]">
                                                     {new Date(`${holiday.date}T00:00:00`).toLocaleDateString("en-IN", {
                                                         day: "2-digit",
                                                         month: "short",
@@ -285,7 +285,7 @@ export default function AttendanceSummary() {
                                 {loading ? (
                                     <TableRow>
                                         <TableCell colSpan={6} className="h-48 text-center">
-                                            <Loader2 className="mx-auto mb-3 h-7 w-7 animate-spin text-[#2563EB]" />
+                                            <Loader2 className="mx-auto mb-3 h-7 w-7 animate-spin text-[#2456E5]" />
                                             <p className="text-sm text-[#6B7280]">Loading attendance...</p>
                                         </TableCell>
                                     </TableRow>

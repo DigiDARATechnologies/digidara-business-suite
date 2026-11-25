@@ -15,6 +15,7 @@ import CalculateSalary from "./pages/payroll-run/calculate-salary";
 import FinalSalary from "./pages/payroll-run/final-salary";
 import PayrollComparison from "./pages/payroll-run/comparison";
 import SalaryHistory from "./pages/payroll-run/history";
+import SalaryRegister from "./pages/payroll-run/salary-register";
 import BonusAllowance from "./pages/payroll-run/bonus-allowance";
 import PayrollDashboard from "./pages/payroll-run/dashboard";
 import SalaryStructure from "./pages/payroll-run/structure";
@@ -24,6 +25,7 @@ import Payroll from "./pages/payroll";
 import Leave from "./pages/leave";
 import AttendanceDetailed from "./pages/attendance/detailed";
 import AttendanceSummary from "./pages/attendance/summary";
+import { CurrentlyPresentPage, OutOfOfficePage, WorkFromHomePage } from "./pages/attendance/category";
 import AttendanceEmployee from "./pages/attendance/employee";
 import Benefits from "./pages/benefits";
 import Settings from "./pages/settings";
@@ -37,6 +39,7 @@ import EmployeeAttendance from "./pages/employee/attendance";
 import EmployeeActivity from "./pages/employee/activity";
 import EmployeeLeave from "./pages/employee/leave";
 import EmployeeApplyLeave from "./pages/employee/apply-leave";
+import WorkRequestsApproval from "./pages/approvals/work-requests";
 import EmployeeReports from "./pages/employee/reports";
 import EmployeeResignation from "./pages/employee/resignation";
 import AdminResignationManagement from "./pages/admin/resignation-management";
@@ -86,11 +89,13 @@ function App() {
         <ProtectedRoute path="/employees/analytics" component={EmployeeAnalytics} adminOnly={true} />
         <ProtectedRoute path="/employees/credentials" component={EmployeeCredentials} adminOnly={true} />
         <ProtectedRoute path="/approvals/monitor" component={ApprovalsMonitor} adminOnly={true} />
+        <ProtectedRoute path="/approvals/work-requests" component={WorkRequestsApproval} adminOnly={true} />
         <ProtectedRoute path="/approvals/workflow" component={ApprovalsWorkflow} adminOnly={true} />
         <ProtectedRoute path="/payroll-run/calculate-salary" component={CalculateSalary} adminOnly={true} />
         <ProtectedRoute path="/payroll-run/final-salary" component={FinalSalary} adminOnly={true} />
         <ProtectedRoute path="/payroll-run/comparison" component={PayrollComparison} adminOnly={true} />
         <ProtectedRoute path="/payroll-run/history" component={SalaryHistory} adminOnly={true} />
+        <ProtectedRoute path="/payroll-run/salary-register" component={SalaryRegister} adminOnly={true} />
         <ProtectedRoute path="/payroll-run/bonus-allowance" component={BonusAllowance} adminOnly={true} />
         <ProtectedRoute path="/payroll-run/dashboard" component={PayrollDashboard} adminOnly={true} />
         <ProtectedRoute path="/payroll-run/structure" component={SalaryStructure} adminOnly={true} />
@@ -100,6 +105,9 @@ function App() {
         <ProtectedRoute path="/company-profile" component={CompanyProfile} />
         <ProtectedRoute path="/attendance/summary" component={AttendanceSummary} adminOnly={true} />
         <ProtectedRoute path="/attendance/detailed" component={AttendanceDetailed} />
+        <ProtectedRoute path="/attendance/present" component={CurrentlyPresentPage} adminOnly={true} />
+        <ProtectedRoute path="/attendance/out-of-office" component={OutOfOfficePage} adminOnly={true} />
+        <ProtectedRoute path="/attendance/wfh" component={WorkFromHomePage} adminOnly={true} />
         <ProtectedRoute path="/attendance/employee" component={AttendanceEmployee} />
         <ProtectedRoute path="/benefits" component={Benefits} />
         <ProtectedRoute path="/settings" component={Settings} />

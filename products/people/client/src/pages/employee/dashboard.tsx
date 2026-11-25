@@ -20,8 +20,6 @@ import { useAuth } from "@/hooks/use-auth-hook";
 import { useCheckInReliable, CheckInSession } from "@/hooks/use-checkin-reliable";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
-import { PublishedAnnouncements } from "@/components/published-announcements";
-import { PublishedPolicies } from "@/components/published-policies";
 
 export default function EmployeeDashboard() {
     const { user } = useAuth();
@@ -271,14 +269,10 @@ export default function EmployeeDashboard() {
     const activeSession = todayStatus?.sessions?.find(session => !session.checkout_time);
     return (
         <Layout>
-            <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
-                <PublishedAnnouncements />
-                <PublishedPolicies />
-            </div>
             <div className="employee-dashboard-page w-full min-w-0 space-y-6 pb-16 animate-in fade-in duration-500">
                 {/* Header - greeting is shown in the top nav title bar */}
                 <div className="flex min-w-0 flex-col sm:flex-row justify-between items-stretch sm:items-center gap-5 bg-white p-5 sm:p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-[#3B82F6]/5 rounded-full blur-[80px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-[#4A7BF0]/5 rounded-full blur-[80px] pointer-events-none" />
                     <div className="relative min-w-0">
                         <h1 className="text-2xl sm:text-3xl font-display font-black text-[#1F2937] tracking-tight leading-tight [overflow-wrap:anywhere]">
                             {format(currentTime, "EEEE, dd MMMM yyyy")}
@@ -290,10 +284,10 @@ export default function EmployeeDashboard() {
                             <div className="flex items-center gap-4">
                                 <div className="min-w-0 text-left sm:text-right">
                                     <div className="flex items-center justify-end gap-2 mb-1 opacity-70">
-                                        <Clock className="h-3 w-3 text-[#2563EB]" />
+                                        <Clock className="h-3 w-3 text-[#2456E5]" />
                                         <span className="text-[10px] font-black text-[#6B7280] uppercase tracking-[0.2em]">Current Time</span>
                                     </div>
-                                    <p className="text-2xl font-black text-[#2563EB] tabular-nums leading-none drop-shadow-[0_0_10px_rgba(59,130,246,0.3)]">
+                                    <p className="text-2xl font-black text-[#2456E5] tabular-nums leading-none drop-shadow-[0_0_10px_rgba(74, 123, 240,0.3)]">
                                         {format(currentTime, "hh:mm:ss")}
                                     </p>
                                     <p className="text-[11px] font-black text-[#6B7280]/40 uppercase mt-1 tracking-widest">{format(currentTime, "a")}</p>
@@ -562,7 +556,7 @@ export default function EmployeeDashboard() {
                                         }}
                                         labelStyle={{ fontWeight: '800', color: '#1F2937', marginBottom: '4px' }}
                                     />
-                                    <Bar dataKey="hours" name="Hours Logged" fill="#6366f1" radius={[8, 8, 8, 8]} barSize={32} />
+                                    <Bar dataKey="hours" name="Hours Logged" fill="#4A7BF0" radius={[8, 8, 8, 8]} barSize={32} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </CardContent>

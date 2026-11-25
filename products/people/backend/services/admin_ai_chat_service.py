@@ -341,7 +341,6 @@ class AdminAIChatService:
             conn.close()
 
     @classmethod
-    @classmethod
     def retrieve_policies(cls, query_text: str, tenant_id: int) -> Optional[dict]:
         """Search published company policies for relevant content."""
         logger.info("Knowledge source used: company_policies (SEARCH_POLICY)")

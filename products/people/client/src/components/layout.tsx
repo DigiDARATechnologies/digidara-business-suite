@@ -17,282 +17,317 @@ import {
   FileText,
   CreditCard,
   Settings,
-  ChevronRight,
+  ChevronDown,
   ListChecks,
   Plane,
   HelpCircle,
   Clock,
   User,
+  LogOut as LogOutIcon,
   PanelLeftClose,
   PanelLeftOpen,
-  LogOut as LogOutIcon
+  Search,
 } from "lucide-react";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarTrigger,
-  SidebarMenuSub,
-  SidebarMenuSubItem,
-  SidebarMenuSubButton
-} from "@/components/ui/sidebar";
-import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
-import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+
+type NavItem = {
+  title: string;
+  icon: any;
+  url: string;
+  subItems?: { title: string; url: string }[];
+  section?: string;
+};
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
+  const [searchText, setSearchText] = useState("");
   const { user, logout } = useAuth();
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isAdminChatOpen, setIsAdminChatOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem("sidebar-collapsed") === "1"; } catch { return false; }
+  });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 60000);
     return () => clearInterval(timer);
   }, []);
 
-  const getGreeting = () => {
-    const h = currentTime.getHours();
-    const name = user?.name || user?.username || 'there';
-    if (h >= 6 && h < 12) return `Good Morning, ${name}! ☀️`;
-    if (h >= 12 && h < 17) return `Good Afternoon, ${name}! 🌤️`;
-    if (h >= 17 && h < 21) return `Good Evening, ${name}! 🌙`;
-    return `Good Night, ${name}! 🌙`;
+  useEffect(() => { setMobileOpen(false); }, [location]);
+
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      try { localStorage.setItem("sidebar-collapsed", c ? "0" : "1"); } catch { /* storage unavailable */ }
+      return !c;
+    });
   };
 
-  const isDashboard = location === '/dashboard' || location === '/employee/dashboard';
+  const getGreeting = () => {
+    const h = currentTime.getHours();
+    const name = user?.name || user?.username || "there";
+    if (h >= 6 && h < 12) return `Good morning, ${name}`;
+    if (h >= 12 && h < 17) return `Good afternoon, ${name}`;
+    if (h >= 17 && h < 21) return `Good evening, ${name}`;
+    return `Good night, ${name}`;
+  };
 
-  // GLOBAL CLICK ORCHESTRATOR - DISABLED (Caused interaction bugs)
-  useEffect(() => {
-    /* 
-    const handleGlobalClick = (e: MouseEvent) => { ... }
-    window.addEventListener('mousedown', handleGlobalClick);
-    return () => window.removeEventListener('mousedown', handleGlobalClick);
-    */
-  }, []);
-
+  const isDashboard = location === "/dashboard" || location === "/employee/dashboard";
   const isAdmin = user?.role?.toLowerCase() === "administrator" || user?.role?.toLowerCase() === "admin";
 
   const attendanceSubItems = [
     { title: "Attendance Summary", url: "/attendance/summary" },
     { title: "Detailed Attendance", url: "/attendance/detailed" },
+    { title: "Currently Present", url: "/attendance/present" },
+    { title: "Out of Office", url: "/attendance/out-of-office" },
+    { title: "Work From Home", url: "/attendance/wfh" },
   ];
-
   const employeeSubItems = [
     { title: "Employee Management", url: "/employees/profiles" },
     { title: "Employee Payments", url: "/employees/payments" },
-    { title: "Employee Credentials", url: "/employees/credentials" }
+    { title: "Employee Credentials", url: "/employees/credentials" },
   ];
-
   const approvalSubItems = [
     { title: "Monitor", url: "/approvals/monitor" },
+    { title: "Permission Requests", url: "/approvals/work-requests" },
   ];
-
   const payrollRunSubItems = [
     { title: "Salary Paid History", url: "/payroll-run/history" },
+    { title: "Salary Register", url: "/payroll-run/salary-register" },
   ];
 
-  const menuItems = [
-    { title: "Dashboard", icon: LayoutDashboard, url: "/dashboard" },
+  const menuItems: NavItem[] = [
+    { title: "Dashboard", icon: LayoutDashboard, url: "/dashboard", section: "Main" },
     { title: "Activities", icon: ListChecks, url: "/admin/activities" },
-    { title: "Employees", icon: Users, url: "/employees/profiles", subItems: employeeSubItems },
+    { title: "Employees", icon: Users, url: "/employees/profiles", subItems: employeeSubItems, section: "People" },
     { title: "Attendance", icon: ClipboardCheck, url: "/attendance/summary", subItems: attendanceSubItems },
     { title: "Approvals", icon: ListChecks, url: "/approvals/monitor", subItems: approvalSubItems },
-    { title: "Payroll Run", icon: Receipt, url: "/payroll-run/history", subItems: payrollRunSubItems },
     { title: "Resignations", icon: LogOutIcon, url: "/admin/resignation-management" },
-    { title: "Company Profile", icon: Building2, url: "/company-profile" },
+    { title: "Payroll Run", icon: Receipt, url: "/payroll-run/history", subItems: payrollRunSubItems, section: "Payroll" },
+    { title: "Razorpay Test", icon: CreditCard, url: "/razorpay-test" },
+    { title: "Company Profile", icon: Building2, url: "/company-profile", section: "Company" },
     { title: "Departments", icon: Building2, url: "/departments" },
     { title: "Announcements", icon: Bell, url: "/announcements" },
     { title: "Policies", icon: FileText, url: "/policies" },
-    { title: "Razorpay Test", icon: CreditCard, url: "/razorpay-test" },
     { title: "Settings", icon: Settings, url: "/settings" },
   ];
 
-  const employeeMenuItems = [
-    { title: "Dashboard", icon: LayoutDashboard, url: "/employee/dashboard" },
-    { title: "My Profile", icon: User, url: "/employee/profile" },
+  const employeeMenuItems: NavItem[] = [
+    { title: "Dashboard", icon: LayoutDashboard, url: "/employee/dashboard", section: "Main" },
+    { title: "My Profile", icon: User, url: "/employee/profile", section: "My Work" },
     { title: "My Attendance", icon: Clock, url: "/employee/attendance" },
     { title: "My Activity", icon: ListChecks, url: "/employee/activity" },
     { title: "Leave & Approvals", icon: Plane, url: "/employee/leave" },
-    { title: "Announcements", icon: Bell, url: "/announcements" },
-    { title: "Policies", icon: FileText, url: "/policies" },
     { title: "My Reports", icon: FileText, url: "/employee/reports" },
     { title: "Resignation", icon: LogOutIcon, url: "/employee/resignation" },
+    { title: "Announcements", icon: Bell, url: "/announcements", section: "Company" },
+    { title: "Policies", icon: FileText, url: "/policies" },
     { title: "Settings", icon: Settings, url: "/settings" },
     { title: "Help & Support", icon: HelpCircle, url: "/help-support" },
   ];
 
   const currentMenuItems = isAdmin ? menuItems : employeeMenuItems;
+  const isItemActive = (item: NavItem) =>
+    location === item.url ||
+    (item.subItems ? item.subItems.some((s) => location === s.url || location.startsWith(s.url)) : false);
+  const isGroupOpen = (item: NavItem) => openGroups[item.title] ?? isItemActive(item);
+  const toggleGroup = (item: NavItem) => setOpenGroups((g) => ({ ...g, [item.title]: !isGroupOpen(item) }));
+  const homeUrl = isAdmin ? "/dashboard" : "/employee/dashboard";
+  const displayName = user?.name || user?.username || "User";
 
-  const sidebarStyle = {
-    "--sidebar-width": "18.25rem",
-  } as React.CSSProperties;
+  const PAGE_TITLES: Record<string, string> = {
+    "/dashboard": "Dashboard", "/employee/dashboard": "Dashboard", "/admin/activities": "Activities",
+    "/employees/profiles": "Employee Management", "/employees/payments": "Employee Payments",
+    "/employees/credentials": "Employee Credentials", "/employees/analytics": "Employee Analytics",
+    "/attendance/summary": "Attendance Summary", "/attendance/detailed": "Detailed Attendance",
+    "/attendance/present": "Currently Present", "/attendance/out-of-office": "Out of Office", "/attendance/wfh": "Work From Home",
+    "/approvals/monitor": "Leave Approvals", "/approvals/work-requests": "Permission Requests", "/approvals/workflow": "Approval Workflow",
+    "/payroll-run/history": "Salary Paid History", "/payroll-run/salary-register": "Salary Register",
+    "/payroll-run/calculate-salary": "Salary Calculator", "/payroll-run/final-salary": "Final Salary",
+    "/admin/resignation-management": "Resignations", "/company-profile": "Company Profile", "/departments": "Departments",
+    "/announcements": "Announcements", "/policies": "Policies", "/razorpay-test": "Razorpay Test", "/settings": "Settings",
+    "/employee/profile": "My Profile", "/employee/attendance": "My Attendance", "/employee/activity": "My Activity",
+    "/employee/leave": "Leave & Approvals", "/employee/apply-leave": "Apply for Leave", "/employee/reports": "My Reports",
+    "/employee/resignation": "Resignation", "/help-support": "Help & Support", "/notifications": "Notifications",
+  };
+  const pageTitle = PAGE_TITLES[location] || (currentMenuItems.find(isItemActive)?.title) || "DigiDARA People";
+  const groupOf = currentMenuItems.find((i) => i.subItems?.some((sub) => sub.url === location));
+  const crumbs: { label: string; href?: string }[] = [{ label: "Home", href: homeUrl }];
+  if (groupOf) crumbs.push({ label: groupOf.title });
+  if (location !== homeUrl) crumbs.push({ label: pageTitle });
+
+  const submitSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchText.trim();
+    if (!q) return;
+    navigate(`/employees/profiles?q=${encodeURIComponent(q)}`);
+    setSearchText("");
+  };
+
+  const withTip = (compact: boolean, label: string, node: React.ReactNode) =>
+    compact ? (
+      <Tooltip>
+        <TooltipTrigger asChild>{node as any}</TooltipTrigger>
+        <TooltipContent side="right" className="text-xs">{label}</TooltipContent>
+      </Tooltip>
+    ) : node;
+
+  const renderNav = (compact: boolean) => (
+    <nav className="app-side-nav" aria-label="Main navigation">
+      {currentMenuItems.map((item) => {
+        const active = isItemActive(item);
+        const open = isGroupOpen(item);
+        return (
+          <div key={item.title}>
+            {item.section && !compact && <div className="app-side-section">{item.section}</div>}
+            {item.section && compact && <div className="app-side-divider" />}
+            {item.subItems ? (
+              <>
+                {withTip(compact, item.title, (
+                  <button
+                    type="button"
+                    className={`app-side-link ${active ? "is-active" : ""}`}
+                    onClick={() => (compact ? navigate(item.url) : toggleGroup(item))}
+                    aria-expanded={open}
+                    aria-label={item.title}
+                  >
+                    <item.icon className="app-side-icon" />
+                    {!compact && <span className="flex-1 text-left">{item.title}</span>}
+                    {!compact && <ChevronDown className={`h-4 w-4 opacity-70 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />}
+                  </button>
+                ))}
+                {open && !compact && (
+                  <div className="app-side-sub">
+                    {item.subItems.map((sub) => (
+                      <Link key={sub.url} href={sub.url} className={`app-side-sublink ${location === sub.url ? "is-active" : ""}`}>
+                        {sub.title}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              withTip(compact, item.title, (
+                <Link href={item.url} className={`app-side-link ${active ? "is-active" : ""}`} aria-label={item.title} aria-current={active ? "page" : undefined}>
+                  <item.icon className="app-side-icon" />
+                  {!compact && <span className="flex-1 text-left">{item.title}</span>}
+                </Link>
+              ))
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
+
+  const brand = (compact: boolean) => (
+    <Link href={homeUrl}>
+      <div className="app-brand cursor-pointer">
+        <img src="/DD logo.jpg" alt="DigiDARA Logo" className="app-brand-logo" />
+        {!compact && (
+          <div className="min-w-0 leading-none">
+            <div className="app-brand-name">DigiDARA</div>
+            <div className="app-brand-sub">People</div>
+          </div>
+        )}
+      </div>
+    </Link>
+  );
+
+  const userBlock = (compact: boolean) => (
+    <div className="app-side-foot">
+      <div className="app-side-user">
+        <div className="app-side-avatar">
+          {user?.profile_picture ? (
+            <AuthenticatedImage src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
+          ) : (
+            displayName.charAt(0).toUpperCase()
+          )}
+        </div>
+        {!compact && (
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">{displayName}</p>
+            <p className="truncate text-[10px] font-semibold uppercase tracking-widest ">{user?.role || "Employee"}</p>
+          </div>
+        )}
+      </div>
+      {withTip(compact, "Sign out", (
+        <button type="button" className="app-side-link app-side-signout" onClick={() => logout()} aria-label="Sign out">
+          <LogOut className="app-side-icon" />
+          {!compact && <span>Sign out</span>}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <>
-    <SidebarProvider style={sidebarStyle} className="future-app bg-[var(--bg-main)]">
-      <div className="future-app-shell flex min-h-screen w-full bg-[var(--bg-main)] text-[var(--text-primary)]">
-        {/* Sidebar styled by index.css variables */}
-        <Sidebar className="future-sidebar shadow-2xl z-40 sidebar border-none" data-sidebar="sidebar">
-          <SidebarContent className="bg-transparent text-white">
-            <div className="future-sidebar-brand flex items-center px-6 py-5 border-b border-white/10 sticky top-0 z-50 w-full mb-4 relative bg-[#1E3A8A]">
-              <Link href={isAdmin ? "/dashboard" : "/employee/dashboard"}>
-                <div className="flex items-center cursor-pointer gap-3 group">
-                  <img src="/DD logo.jpg" alt="DigiDARA Logo" className="h-12 w-12 shrink-0 rounded-2xl object-contain shadow-lg ring-1 ring-white/15" />
-                  <div className="min-w-0 text-left">
-                    <h1 className="font-display font-black text-xl tracking-tight text-white uppercase leading-none">DigiDARA</h1>
-                    <div className="flex items-center mt-1">
-                      <span className="text-[11px] font-bold text-cyan-200 tracking-[0.24em] uppercase opacity-90">People</span>
-                    </div>
+      <TooltipProvider delayDuration={120}>
+      <div className="app-shell flex min-h-screen w-full">
+        {/* Left sidebar (desktop) */}
+        <aside className={`app-side hidden lg:flex ${collapsed ? "is-collapsed" : ""}`}>
+          <div className="app-side-head">{brand(collapsed)}</div>
+          <div className="app-side-scroll custom-scrollbar">{renderNav(collapsed)}</div>
+          {userBlock(collapsed)}
+        </aside>
+
+        <div
+          className={`flex min-w-0 flex-1 flex-col transition-[margin] duration-300 ease-out ${
+            isAdmin && isAdminChatOpen ? "xl:mr-[430px]" : ""
+          }`}
+        >
+          <header className="app-topbar sticky top-0 z-30">
+            <div className="app-topbar-inner">
+              <button type="button" className="app-icon-btn hidden lg:grid" onClick={toggleCollapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+                {collapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+              </button>
+              <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+                <SheetTrigger asChild>
+                  <button type="button" className="app-icon-btn lg:hidden" aria-label="Open menu"><Menu className="h-5 w-5" /></button>
+                </SheetTrigger>
+                <SheetContent side="left" className="app-drawer w-[290px] p-0">
+                  <div className="flex h-full flex-col">
+                    <div className="app-side-head">{brand(false)}</div>
+                    <div className="app-side-scroll custom-scrollbar">{renderNav(false)}</div>
+                    {userBlock(false)}
                   </div>
-                </div>
-              </Link>
-            </div>
+                </SheetContent>
+              </Sheet>
 
-            <div className="px-5 py-2">
-              <p className="px-4 text-[11px] font-black text-blue-300 uppercase tracking-[0.2em] mb-6 drop-shadow-md">Enterprise Center</p>
-              <SidebarGroup className="p-0">
-                <SidebarGroupContent>
-                  <SidebarMenu className="gap-2">
-                    {currentMenuItems.map((item: any) => {
-                      const isActive = location === item.url || (item.subItems && item.subItems.some((sub: any) => location === sub.url || location.startsWith(item.url)));
-
-                      if (item.subItems) {
-                        return (
-                          <Collapsible key={item.title} asChild defaultOpen={isActive} className="group/collapsible mb-1">
-                            <SidebarMenuItem>
-                              <CollapsibleTrigger asChild>
-                                <SidebarMenuButton
-                                  tooltip={item.title}
-                                  data-active={isActive}
-                                  className={`rounded-xl px-4 py-6 transition-all duration-300 text-base ${isActive ? 'bg-white/20 text-white shadow-sm font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'}`}
-                                >
-                                  {item.icon && <item.icon className={`h-5 w-5 mr-3 transition-colors ${isActive ? 'text-white' : 'text-blue-300 group-hover/collapsible:text-white'}`} />}
-                                  <span className="flex-1 tracking-wide">{item.title}</span>
-                                  <ChevronRight className={`w-4 h-4 ml-auto transition-transform duration-300 group-data-[state=open]/collapsible:rotate-90 ${isActive ? 'text-white' : 'text-blue-300'}`} />
-                                </SidebarMenuButton>
-                              </CollapsibleTrigger>
-                              <CollapsibleContent>
-                                <SidebarMenuSub className="ml-9 border-l border-white/20 pl-4 mt-2 mb-4 space-y-2 relative">
-                                  {item.subItems.map((subItem: any) => {
-                                    const isSubActive = location === subItem.url;
-                                    return (
-                                      <SidebarMenuSubItem key={subItem.title}>
-                                        <SidebarMenuSubButton asChild data-active={isSubActive} className={`rounded-lg py-2 px-3 transition-all duration-300 ${isSubActive ? 'text-white font-bold bg-white/20' : 'text-blue-200 hover:text-white hover:bg-white/10'}`}>
-                                          <Link href={subItem.url}>
-                                            <span className="text-sm font-medium tracking-wide">{subItem.title}</span>
-                                          </Link>
-                                        </SidebarMenuSubButton>
-                                      </SidebarMenuSubItem>
-                                    );
-                                  })}
-                                </SidebarMenuSub>
-                              </CollapsibleContent>
-                            </SidebarMenuItem>
-                          </Collapsible>
-                        );
-                      }
-
-                      return (
-                        <SidebarMenuItem key={item.title}>
-                          <SidebarMenuButton asChild data-active={isActive} className={`rounded-xl px-4 py-6 transition-all duration-300 text-[15px] ${isActive ? 'bg-white/20 text-white shadow-sm font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'}`}>
-                            <Link href={item.url} className="flex items-center w-full">
-                              <item.icon className={`h-5 w-5 mr-3 transition-colors ${isActive ? 'text-white' : 'text-blue-300 group-hover:text-white'}`} />
-                              <span className="tracking-wide">{item.title}</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      );
-                    })}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            </div>
-
-            <div className="mt-auto p-6 border-t border-white/10 bg-transparent">
-              <div className="flex items-center mb-6 px-2">
-                <div className="h-12 w-12 rounded-2xl bg-white flex items-center justify-center text-[var(--primary)] shadow-lg font-bold mr-4 shrink-0 text-xl overflow-hidden">
-                  {user?.profile_picture ? (
-                      <AuthenticatedImage src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
-                  ) : (
-                      (user?.name || user?.username || 'U').charAt(0).toUpperCase()
-                  )}
-                </div>
-                <div className="overflow-hidden">
-                  <p className="text-sm font-bold text-white truncate">{user?.name || user?.username || 'User'}</p>
-                  <p className="text-[10px] text-blue-200 uppercase tracking-widest font-black truncate mt-0.5">{user?.role || 'Employee'}</p>
-                </div>
+              <div className="app-topbar-title min-w-0">
+                <nav aria-label="Breadcrumb" className="app-crumbs">
+                  {crumbs.map((c, i) => (
+                    <span key={c.label + i} className="flex items-center gap-1.5">
+                      {i > 0 && <span className="sep">/</span>}
+                      {c.href && i < crumbs.length - 1 ? <Link href={c.href}>{c.label}</Link> : <span className={i === crumbs.length - 1 ? "font-medium text-[#0F172A]" : ""}>{c.label}</span>}
+                    </span>
+                  ))}
+                </nav>
+                <h2>{isDashboard ? getGreeting() : pageTitle}</h2>
               </div>
-              <Button
-                variant="ghost"
-                className="w-full justify-start text-red-200 hover:text-white hover:bg-red-500/80 rounded-xl transition-all duration-300 font-bold h-12 px-4 border border-transparent"
-                onClick={() => logout()}
-              >
-                <LogOut className="h-5 w-5 mr-3" />
-                Sign Out Platform
-              </Button>
-            </div>
-          </SidebarContent>
-        </Sidebar>
 
-        <div className={`flex flex-col flex-1 min-w-0 bg-[var(--bg-main)] relative overflow-hidden transition-[margin] duration-300 ease-out ${
-          isAdmin && isAdminChatOpen ? "xl:mr-[430px]" : ""
-        }`}>
-          {/* Main App Header */}
-          <header className="future-app-header h-[72px] flex items-center justify-between px-4 sm:px-6 lg:px-8 bg-white/80 backdrop-blur-xl border-b border-[var(--border)] sticky top-0 z-40 shadow-sm">
-            <div className="flex items-center gap-6">
-              <SidebarTrigger className={`text-[var(--text-secondary)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10 p-2.5 rounded-2xl transition-all duration-300 border border-[var(--border)]`} />
-              <div className="future-app-context-divider h-8 w-px bg-[var(--border)] hidden md:block"></div>
-              <h2 className="future-app-context text-2xl font-black font-display tracking-tight text-[var(--heading)] capitalize hidden sm:block">
-                {isDashboard ? getGreeting() : (() => {
-                  const titleMap: Record<string, string> = {
-                    '/dashboard': 'Dashboard',
-                    '/employee/dashboard': 'Dashboard',
-                    '/admin/activities': 'Activity Log',
-                    '/employee/activity': 'My Activity',
-                    '/employees/profiles': 'Employee Management',
-                    '/employees/payments': 'Employee Payments',
-                    '/employees/credentials': 'Employee Credentials',
-                    '/attendance/detailed': 'Detailed Attendance',
-                    '/approvals/monitor': 'Leave Approvals',
-                    '/payroll-run/history': 'Payroll History',
-                    '/payroll-run/calculate-salary': 'Salary Calculator',
-                    '/company-profile': 'Company Profile',
-                    '/razorpay-test': 'Razorpay Test',
-                    '/settings': 'Settings',
-                    '/employee/profile': 'My Profile',
-                    '/employee/attendance': 'My Attendance',
-                    '/employee/leave': 'Leave & Approvals',
-                    '/announcements': 'Announcements',
-                    '/policies': 'Company Policies',
-                    '/employee/apply-leave': 'Apply for Leave',
-                    '/employee/reports': 'My Reports',
-                    '/help-support': 'Help & Support',
-                    '/notifications': 'Notifications',
-                  };
-                  return titleMap[location] || location.substring(1).replace(/-/g, ' ').replace(/\//g, ' › ');
-                })()}
-              </h2>
-            </div>
-            <div className="flex items-center gap-6">
-              {isAdmin && <NotificationDropdown />}
-              <div className="h-8 w-px bg-[var(--border)]"></div>
-              <ProfileDropdown />
+              {isAdmin && (
+                <form className="app-search ml-auto hidden md:block" onSubmit={submitSearch} role="search">
+                  <Search aria-hidden="true" />
+                  <input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search employees..." aria-label="Search employees" />
+                </form>
+              )}
+
+              <div className={`app-tools ${isAdmin ? "" : "ml-auto"}`}>
+                <NotificationDropdown isAdmin={isAdmin} />
+                <ProfileDropdown />
+              </div>
             </div>
           </header>
 
-          <main className="future-main flex-1 overflow-auto custom-scrollbar px-4 py-5 sm:px-6 sm:py-7 lg:px-8 relative z-10 bg-transparent">
-            <div className="future-page-enter w-full">
-              {children}
-            </div>
+          <main className="app-main flex-1 px-4 py-6 sm:px-6 lg:px-8">
+            <div className="app-page w-full">{children}</div>
           </main>
         </div>
       </div>
-    </SidebarProvider>
+      </TooltipProvider>
       {isAdmin && (
         <ChatbotWidget
           userRole="Admin"
