@@ -485,7 +485,11 @@ def finalize_call_log(
 
             # Call 490 (16 Nov 2026): the summary pass failed, so the call kept
             # lead_score NULL / "unqualified" although this pass rated it warm.
-            if lead_score is None and lead_fields.get("requirement"):
+            # Nov 2026: this used to require a stated "requirement" too, so a
+            # customer who talked but named no product stayed "unqualified"
+            # with no score. Any successful rating of the transcript now fills
+            # the gap; the failure default (score 0) still never does.
+            if lead_score is None and lead_fields.get("extracted"):
                 try:
                     extracted_score = int(lead_fields.get("lead_score") or 0)
                     extracted_tier = lead_fields.get("qualification") or "unqualified"

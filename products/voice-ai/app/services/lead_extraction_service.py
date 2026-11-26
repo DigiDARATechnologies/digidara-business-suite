@@ -118,6 +118,9 @@ def extract_lead_fields(conversation_text: str) -> Dict[str, Any]:
         if result.get("qualification") not in ("hot", "warm", "cold", "unqualified"):
             result["qualification"] = tier_from_score(result["lead_score"])
 
+        # Marks a real model rating, so callers can tell it apart from the
+        # all-zero default returned on failure.
+        result["extracted"] = True
         return result
     except Exception as e:
         print(f"[LeadExtraction] Failed to extract lead fields: {e}")

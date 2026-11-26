@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { CallLog } from "../../types";
+import { isConversation } from "../../utils/leads";
 
 export type Tone = "blue" | "green" | "violet" | "rose" | "amber" | "teal";
 
@@ -154,9 +156,9 @@ export function relativeDay(value?: string | null): string {
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
 }
 
-/** A call the customer actually picked up: completed with talk time. */
-export function isAnswered(call: { status?: string | null; duration?: number | null }): boolean {
-  return call.status === "completed" && Number(call.duration || 0) > 0;
+/** A call where the customer actually talked (see utils/leads isConversation). */
+export function isAnswered(call: CallLog): boolean {
+  return isConversation(call);
 }
 
 /** Hot or warm lead from the AI's qualification of the call. */

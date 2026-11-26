@@ -276,7 +276,7 @@ function CallPreview({ log, name, campaign, onOpen }: { log: CallLog; name: stri
       <div className="calls-prev-pills">
         <StatusPill log={log} />
         {log.call_direction && <DirectionPill value={log.call_direction} />}
-        <LeadPill value={log.qualification} />
+        {log.qualification && <LeadPill value={log.qualification} />}
       </div>
       <button type="button" className="ux-btn ux-btn-primary wide calls-prev-open" onClick={onOpen}><ExternalLink size={17} />Open full call</button>
 

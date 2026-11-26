@@ -1,4 +1,4 @@
-import { Ban, Download, Eye, FileSpreadsheet, PhoneOff, RefreshCw, RotateCcw, Sheet, Trash2, UploadCloud } from "lucide-react";
+import { Ban, CheckCircle2, Clock, Download, Eye, FileSpreadsheet, Files, PhoneCall, PhoneOff, Play, RefreshCw, Rocket, RotateCcw, Sheet, Trash2, UploadCloud, XCircle } from "lucide-react";
 import { ChangeEvent, FormEvent, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useCampaigns } from "../api/campaigns";
@@ -15,9 +15,7 @@ import {
   useStopBulkUpload
 } from "../api/calls";
 import { getErrorMessage } from "../api/client";
-import { Badge } from "../components/ui/Badge";
-import { Button } from "../components/ui/Button";
-import { Card } from "../components/ui/Card";
+import { Empty, Kpi, KpiRow, PageHeader, UxCard } from "../components/ux/Ux";
 import "./BulkCalling.css";
 
 // Business-neutral: what the call is about comes from the campaign, so the sample
@@ -75,6 +73,8 @@ function rowGroup(status: string): RowGroup {
   if (["cancelled", "canceled"].includes(value)) return "stopped";
   return "pending";
 }
+
+const PILL_TONE: Record<RowGroup, string> = { pending: "tone-blue", calling: "tone-amber", completed: "tone-green", failed: "tone-rose", stopped: "plain" };
 
 function badgeText(status: string, group: RowGroup): string {
   const value = (status || "").trim().toLowerCase();
@@ -224,291 +224,251 @@ export function BulkCalling() {
     }
   }
 
+  const files = uploads.data || [];
+  const totals = files.reduce(
+    (t, u) => ({ pending: t.pending + (u.pending || 0), calling: t.calling + (u.in_progress || 0), completed: t.completed + (u.completed || 0), failed: t.failed + (u.failed || 0) }),
+    { pending: 0, calling: 0, completed: 0, failed: 0 },
+  );
+  const activeUpload = files.find((u) => u.sheet_url === triggeredUrl);
+  const progressDone = groupedRows.length ? Math.round(((groupCounts.completed + groupCounts.failed + groupCounts.stopped) * 100) / groupedRows.length) : 0;
+
   return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1 className="text-2xl font-extrabold">Bulk Calling</h1>
-          <p className="text-sm text-slate-500">Launch queued calls from a Google Sheet or an uploaded file.</p>
-        </div>
-      </div>
-      <section className="bulk-grid">
-        <Card>
-          <div className="source-toggle" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={source === "sheet"}
-              className={source === "sheet" ? "active" : ""}
-              onClick={() => setSource("sheet")}
-            >
-              <Sheet size={15} /> Google Sheet URL
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={source === "upload"}
-              className={source === "upload" ? "active" : ""}
-              onClick={() => setSource("upload")}
-            >
-              <FileSpreadsheet size={15} /> Upload file
-            </button>
-          </div>
-          <form className="space-y-4" onSubmit={submit}>
-            {source === "sheet" ? (
-              <label>
-                <span className="label">Google Sheet URL</span>
-                <input className="field" value={sheetUrl} onChange={(event) => setSheetUrl(event.target.value)} placeholder="https://docs.google.com/spreadsheets/d/..." />
-              </label>
-            ) : (
-              <label>
-                <span className="label">Lead list (.csv or .xlsx)</span>
-                <input className="field" type="file" accept=".csv,.xlsx,.xlsm" onChange={handleFileChange} />
-                {file && <span className="upload-filename">{file.name}</span>}
-              </label>
-            )}
-            <label>
-              <span className="label">Campaign</span>
-              <select className="field" value={campaignId} onChange={(event) => setCampaignId(event.target.value)}>
-                <option value="">Select campaign</option>
-                {(campaigns.data || []).map((campaign) => (
-                  <option key={campaign.id} value={campaign.id}>{campaign.campaign_name}</option>
-                ))}
-              </select>
-            </label>
-            <Button disabled={busy}>
-              <UploadCloud size={16} />
-              {busy ? "Starting…" : source === "sheet" ? "Run sheet" : "Run upload"}
-            </Button>
+    <div className="bulk-page">
+      <PageHeader
+        title="Bulk Calling"
+        subtitle="Call a list of customers one after another from a Google Sheet or an uploaded file."
+        actions={
+          <>
+            <button type="button" className="ux-btn" onClick={downloadSampleCsv}><Download size={16} />Sample CSV</button>
+            <a className="ux-btn" href="/samples/bulk_calling_sample.xlsx" download="bulk_calling_sample.xlsx"><FileSpreadsheet size={16} />Sample Excel</a>
+          </>
+        }
+      />
+
+      <KpiRow cols={5}>
+        <Kpi icon={Files} tone="violet" label="Files uploaded" value={files.length.toLocaleString("en-IN")} />
+        <Kpi icon={Clock} tone="blue" label="Waiting in queue" value={totals.pending.toLocaleString("en-IN")} />
+        <Kpi icon={PhoneCall} tone="amber" label="Calling now" value={totals.calling.toLocaleString("en-IN")} />
+        <Kpi icon={CheckCircle2} tone="green" label="Completed" value={totals.completed.toLocaleString("en-IN")} />
+        <Kpi icon={XCircle} tone="rose" label="Failed" value={totals.failed.toLocaleString("en-IN")} />
+      </KpiRow>
+
+      <section className="bulk-start">
+        <UxCard title="Start a calling run" icon={Rocket}>
+          <form className="bulk-form" onSubmit={submit}>
+            <div className="bulk-step">
+              <span className="bulk-step-no">1</span>
+              <div className="bulk-step-body">
+                <b>Choose where the numbers come from</b>
+                <div className="ux-tabs" role="tablist" aria-label="Source">
+                  <button type="button" role="tab" aria-selected={source === "sheet"} className={source === "sheet" ? "active" : ""} onClick={() => setSource("sheet")}><Sheet size={15} />Google Sheet</button>
+                  <button type="button" role="tab" aria-selected={source === "upload"} className={source === "upload" ? "active" : ""} onClick={() => setSource("upload")}><FileSpreadsheet size={15} />Upload file</button>
+                </div>
+              </div>
+            </div>
+
+            <div className="bulk-step">
+              <span className="bulk-step-no">2</span>
+              <div className="bulk-step-body">
+                {source === "sheet" ? (
+                  <label className="bulk-field">
+                    <b>Google Sheet link</b>
+                    <input className="field" value={sheetUrl} onChange={(event) => setSheetUrl(event.target.value)} placeholder="https://docs.google.com/spreadsheets/d/..." />
+                    <small>The sheet must be shared so the service account can read it.</small>
+                  </label>
+                ) : (
+                  <label className={`bulk-drop ${file ? "has-file" : ""}`}>
+                    <input type="file" accept=".csv,.xlsx,.xlsm" onChange={handleFileChange} />
+                    <UploadCloud size={26} />
+                    <b>{file ? file.name : "Choose a .csv or .xlsx file"}</b>
+                    <small>{file ? `${(file.size / 1024).toFixed(1)} KB · click to change` : "Click to browse your computer"}</small>
+                  </label>
+                )}
+              </div>
+            </div>
+
+            <div className="bulk-step">
+              <span className="bulk-step-no">3</span>
+              <div className="bulk-step-body">
+                <label className="bulk-field">
+                  <b>Campaign the AI agent will follow</b>
+                  <select className="field" value={campaignId} onChange={(event) => setCampaignId(event.target.value)}>
+                    <option value="">Select campaign</option>
+                    {(campaigns.data || []).map((campaign) => (
+                      <option key={campaign.id} value={campaign.id}>{campaign.campaign_name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className="bulk-submit">
+              <button className="ux-btn ux-btn-primary" disabled={busy}><Play size={16} />{busy ? "Starting…" : "Start calling"}</button>
+              <small>Numbers are called one after another — each call starts when the previous one ends.</small>
+            </div>
           </form>
           {lastResult && (
-            <div className="mt-6 table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Result</th>
-                    <th>Value</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>Message</td>
-                    <td>{lastResult.message}</td>
-                  </tr>
-                  <tr>
-                    <td>Calls triggered</td>
-                    <td>{lastResult.count}</td>
-                  </tr>
-                </tbody>
-              </table>
+            <div className="bulk-result" role="status">
+              <CheckCircle2 size={18} />
+              <span><b>{lastResult.count} call{lastResult.count === 1 ? "" : "s"} triggered</b>{lastResult.message}</span>
             </div>
           )}
-        </Card>
-        <Card>
-          <div className="mb-4 flex items-center gap-3">
-            <div className="rounded-lg bg-indigo-50 p-3 text-indigo-600">
-              <Sheet size={20} />
-            </div>
-            <h2 className="text-lg font-bold">Expected columns</h2>
-          </div>
-          <div className="sheet-columns">
+        </UxCard>
+
+        <UxCard title="File format" icon={Sheet}>
+          <p className="bulk-hint">Your file or sheet needs these columns. Header names like "Phone No" or "Ph No" are recognised automatically.</p>
+          <div className="bulk-columns">
             {columns.map((column) => (
-              <span key={column} className="rounded-lg bg-slate-50 px-3 py-2 font-semibold">{column}</span>
+              <span key={column}>{column}{column === "Interested In" && <em>optional</em>}</span>
             ))}
           </div>
-          <p className="upload-hint">Same column recognition applies to uploaded files as to Google Sheets — header names like "Phone No" or "Ph No" are matched automatically either way. What the AI calls about comes from the campaign; "Interested In" is optional. Education leads can still use Investigated Course, Internship or Course and Course Duration.</p>
-          <div className="sample-downloads">
-            <Button type="button" variant="secondary" onClick={downloadSampleCsv}>
-              <Download size={16} /> Sample CSV
-            </Button>
-            <a className="btn btn-secondary" href="/samples/bulk_calling_sample.xlsx" download="bulk_calling_sample.xlsx">
-              <FileSpreadsheet size={16} /> Sample Excel
-            </a>
-          </div>
-          <p className="upload-hint">Replace the sample phone numbers with real customer numbers before running an upload.</p>
-        </Card>
+          <ul className="bulk-notes">
+            <li>What the AI talks about comes from the campaign you choose.</li>
+            <li>Education leads can also use Investigated Course, Internship or Course and Course Duration.</li>
+            <li>Replace the sample numbers with real, consented customer numbers before uploading.</li>
+          </ul>
+        </UxCard>
       </section>
-      <section className="mt-6">
-        <Card>
-          <h2 className="mb-4 text-lg font-bold">Uploaded files</h2>
-          {uploads.isLoading ? (
-            <p className="text-sm text-slate-500">Loading…</p>
-          ) : !(uploads.data || []).length ? (
-            <p className="text-sm text-slate-500">No files uploaded yet. Files you upload above appear here.</p>
-          ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>File</th>
-                    <th>Campaign</th>
-                    <th>Uploaded</th>
-                    <th>Numbers</th>
-                    <th>Progress</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(uploads.data || []).map((upload) => (
-                    <tr key={upload.upload_id} className={triggeredUrl === upload.sheet_url ? "row-active" : ""}>
-                      <td>{upload.filename}</td>
-                      <td>{upload.campaign_name || "—"}</td>
-                      <td>{upload.uploaded_at ? new Date(upload.uploaded_at.replace(" ", "T")).toLocaleString() : "—"}</td>
-                      <td>{upload.total_rows}</td>
-                      <td className="text-xs">
-                        {upload.completed} done · {upload.failed} failed · {upload.pending} pending
-                        {upload.in_progress ? ` · ${upload.in_progress} calling` : ""}
-                        {upload.cancelled ? ` · ${upload.cancelled} stopped` : ""}
+
+      <UxCard title="Uploaded files" icon={Files}>
+        {uploads.isLoading ? (
+          <p className="ux-muted">Loading…</p>
+        ) : !files.length ? (
+          <Empty icon={UploadCloud} title="No files uploaded yet" text="Files you upload above appear here with their progress." />
+        ) : (
+          <div className="ux-table-wrap">
+            <table className="ux-table bulk-files">
+              <thead>
+                <tr><th>File</th><th>Uploaded</th><th className="num">Numbers</th><th>Progress</th><th className="center">Actions</th></tr>
+              </thead>
+              <tbody>
+                {files.map((upload) => {
+                  const total = upload.total_rows || 0;
+                  const pct = (n: number) => (total ? (n * 100) / total : 0);
+                  return (
+                    <tr key={upload.upload_id} className={triggeredUrl === upload.sheet_url ? "selected" : ""}>
+                      <td>
+                        <div className="ux-person">
+                          <span className="bulk-file-icon"><FileSpreadsheet size={18} /></span>
+                          <div><b>{upload.filename}</b><small>{upload.campaign_name || "No campaign"}</small></div>
+                        </div>
+                      </td>
+                      <td className="ux-muted nowrap">{upload.uploaded_at ? new Date(upload.uploaded_at.replace(" ", "T")).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—"}</td>
+                      <td className="num">{total}</td>
+                      <td className="bulk-progress-cell">
+                        <div className="bulk-bar" aria-hidden="true">
+                          <i className="done" style={{ width: `${pct(upload.completed)}%` }} />
+                          <i className="fail" style={{ width: `${pct(upload.failed)}%` }} />
+                          <i className="live" style={{ width: `${pct(upload.in_progress)}%` }} />
+                        </div>
+                        <small>
+                          {upload.completed} done · {upload.failed} failed · {upload.pending} pending
+                          {upload.in_progress ? ` · ${upload.in_progress} calling` : ""}
+                          {upload.cancelled ? ` · ${upload.cancelled} stopped` : ""}
+                        </small>
                       </td>
                       <td>
-                        <div className="flex items-center gap-1">
-                          <Button type="button" variant="ghost" onClick={() => viewUpload(upload.sheet_url)}>
-                            <Eye size={14} /> View
-                          </Button>
-                          <Button type="button" variant="ghost" onClick={() => downloadResults(upload.sheet_url)} disabled={downloading}>
-                            <Download size={14} /> Results
-                          </Button>
-                          <Button
+                        <div className="bulk-actions">
+                          <button type="button" className="ux-btn small" onClick={() => viewUpload(upload.sheet_url)}><Eye size={15} />View</button>
+                          <button type="button" className="ux-icon-btn" title="Download results" aria-label={`Download results for ${upload.filename}`} onClick={() => downloadResults(upload.sheet_url)} disabled={downloading}><Download size={16} /></button>
+                          <button
                             type="button"
-                            variant="ghost"
+                            className="ux-icon-btn danger"
                             onClick={() => removeUpload(upload)}
                             disabled={deleteUpload.isPending || upload.in_progress > 0}
                             title={upload.in_progress ? "A call from this file is in progress" : "Delete this file"}
+                            aria-label={`Delete ${upload.filename}`}
                           >
-                            <Trash2 size={14} /> Delete
-                          </Button>
+                            <Trash2 size={16} />
+                          </button>
                         </div>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </UxCard>
+
+      {triggeredUrl && (
+        <section className="ux-card bulk-run" id="bulk-progress">
+          <div className="bulk-run-head">
+            <div>
+              <h2>Calling progress</h2>
+              <p>{activeUpload ? `${activeUpload.filename} · ${activeUpload.campaign_name || "No campaign"}` : isUploadedBatch ? "Uploaded file" : "Google Sheet"}</p>
+            </div>
+            <div className="bulk-run-tools">
+              {isUploadedBatch && groupCounts.pending > 0 && (
+                <button type="button" className="ux-btn" onClick={stopRemaining} disabled={controlBusy}><Ban size={15} />Stop remaining</button>
+              )}
+              {isUploadedBatch && groupCounts.stopped > 0 && (
+                <button type="button" className="ux-btn" onClick={resumeAll} disabled={controlBusy}><RotateCcw size={15} />Resume stopped ({groupCounts.stopped})</button>
+              )}
+              {isUploadedBatch && (
+                <button type="button" className="ux-btn" onClick={() => downloadResults()} disabled={downloading}><Download size={15} />{downloading ? "Downloading…" : "Results"}</button>
+              )}
+              <button type="button" className="ux-icon-btn" onClick={() => sheetStatus.refetch()} disabled={sheetStatus.isFetching} title="Refresh now" aria-label="Refresh now">
+                <RefreshCw size={16} className={sheetStatus.isFetching ? "animate-spin" : ""} />
+              </button>
+            </div>
+          </div>
+
+          {groupedRows.length > 0 && (
+            <div className="bulk-run-meter">
+              <div><span>{progressDone}% handled</span><span>{groupCounts.completed} completed · {groupCounts.failed} failed · {groupCounts.pending} waiting</span></div>
+              <i><em style={{ width: `${progressDone}%` }} /></i>
             </div>
           )}
-        </Card>
-      </section>
-      {triggeredUrl && (
-        <section className="mt-6" id="bulk-progress">
-          <Card>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-bold">Campaign progress</h2>
-              <div className="flex flex-wrap items-center gap-2">
-                {isUploadedBatch && groupCounts.pending > 0 && (
-                  <Button type="button" variant="secondary" onClick={stopRemaining} disabled={controlBusy}>
-                    <Ban size={14} /> Stop remaining calls
-                  </Button>
-                )}
-                {isUploadedBatch && groupCounts.stopped > 0 && (
-                  <Button type="button" variant="ghost" onClick={resumeAll} disabled={controlBusy}>
-                    <RotateCcw size={14} /> Resume stopped ({groupCounts.stopped})
-                  </Button>
-                )}
-                {isUploadedBatch && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => downloadResults()}
-                    disabled={downloading}
-                  >
-                    <Download size={14} />
-                    {downloading ? "Downloading…" : "Download results"}
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => sheetStatus.refetch()}
-                  disabled={sheetStatus.isFetching}
-                >
-                  <RefreshCw size={14} className={sheetStatus.isFetching ? "animate-spin" : ""} />
-                  Refresh now
-                </Button>
-              </div>
-            </div>
-            {sheetStatus.isLoading ? (
-              <p className="text-sm text-slate-500">Loading status…</p>
-            ) : statusRows.length === 0 ? (
-              <p className="text-sm text-slate-500">No rows found yet.</p>
-            ) : (
-              <>
-                <div className="row-filters" role="tablist" aria-label="Filter numbers by status">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={rowFilter === "all"}
-                    className={rowFilter === "all" ? "active" : ""}
-                    onClick={() => setRowFilter("all")}
-                  >
-                    All <span>{groupedRows.length}</span>
+
+          {sheetStatus.isLoading ? (
+            <p className="ux-muted">Loading status…</p>
+          ) : statusRows.length === 0 ? (
+            <Empty icon={Sheet} title="No rows found yet" />
+          ) : (
+            <>
+              <div className="ux-tabs bulk-run-tabs" role="tablist" aria-label="Filter numbers by status">
+                <button type="button" role="tab" aria-selected={rowFilter === "all"} className={rowFilter === "all" ? "active" : ""} onClick={() => setRowFilter("all")}>All<span>{groupedRows.length}</span></button>
+                {ROW_GROUPS.map((group) => (
+                  <button key={group.key} type="button" role="tab" aria-selected={rowFilter === group.key} className={rowFilter === group.key ? "active" : ""} onClick={() => setRowFilter(group.key)}>
+                    {group.label}<span>{groupCounts[group.key]}</span>
                   </button>
-                  {ROW_GROUPS.map((group) => (
-                    <button
-                      key={group.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={rowFilter === group.key}
-                      className={`${rowFilter === group.key ? "active" : ""} chip-${group.key}`}
-                      onClick={() => setRowFilter(group.key)}
-                    >
-                      {group.label} <span>{groupCounts[group.key]}</span>
-                    </button>
-                  ))}
-                </div>
-                {visibleRows.length === 0 ? (
-                  <p className="text-sm text-slate-500">No numbers in this group.</p>
-                ) : (
-                  <div className="table-wrap">
-                    <table className="table">
-                      <thead>
-                        <tr>
-                          <th>Row</th>
-                          <th>Name</th>
-                          <th>Phone</th>
-                          <th>Language</th>
-                          <th>Status</th>
-                          {isUploadedBatch && <th>Action</th>}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {visibleRows.map((row) => (
-                          <tr key={row.row_number} className={row.group === "calling" ? "row-active" : ""}>
-                            <td>{row.row_number}</td>
-                            <td>{row.name || "—"}</td>
-                            <td>{row.phone || "—"}</td>
-                            <td>{row.language || "—"}</td>
-                            <td>
-                              <Badge tone={GROUP_BADGE[row.group].tone}>{badgeText(row.status, row.group)}</Badge>
+                ))}
+              </div>
+              {visibleRows.length === 0 ? (
+                <p className="ux-muted">No numbers in this group.</p>
+              ) : (
+                <div className="ux-table-wrap">
+                  <table className="ux-table">
+                    <thead>
+                      <tr><th className="num">Row</th><th>Customer</th><th>Phone</th><th>Language</th><th>Status</th>{isUploadedBatch && <th className="center">Action</th>}</tr>
+                    </thead>
+                    <tbody>
+                      {visibleRows.map((row) => (
+                        <tr key={row.row_number} className={row.group === "calling" ? "selected" : ""}>
+                          <td className="num ux-muted">{row.row_number}</td>
+                          <td><b>{row.name || "—"}</b></td>
+                          <td className="nowrap">{row.phone || "—"}</td>
+                          <td className="cap">{row.language || "—"}</td>
+                          <td><span className={`ux-pill dot cap ${PILL_TONE[row.group]}`}>{badgeText(row.status, row.group)}</span></td>
+                          {isUploadedBatch && (
+                            <td className="center">
+                              {row.group === "pending" && <button type="button" className="ux-btn small" onClick={() => stopNumber(row)} disabled={controlBusy}><Ban size={14} />Stop</button>}
+                              {row.group === "calling" && <button type="button" className="ux-btn small bulk-hangup" onClick={() => hangUpNumber(row)} disabled={controlBusy}><PhoneOff size={14} />Hang up</button>}
+                              {row.group === "stopped" && <button type="button" className="ux-btn small" onClick={() => resumeNumber(row)} disabled={controlBusy}><RotateCcw size={14} />Resume</button>}
                             </td>
-                            {isUploadedBatch && (
-                              <td>
-                                {row.group === "pending" && (
-                                  <Button type="button" variant="ghost" onClick={() => stopNumber(row)} disabled={controlBusy}>
-                                    <Ban size={14} /> Stop
-                                  </Button>
-                                )}
-                                {row.group === "calling" && (
-                                  <Button type="button" variant="ghost" className="hangup-btn" onClick={() => hangUpNumber(row)} disabled={controlBusy}>
-                                    <PhoneOff size={14} /> Hang up
-                                  </Button>
-                                )}
-                                {row.group === "stopped" && (
-                                  <Button type="button" variant="ghost" onClick={() => resumeNumber(row)} disabled={controlBusy}>
-                                    <RotateCcw size={14} /> Resume
-                                  </Button>
-                                )}
-                              </td>
-                            )}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )}
-          </Card>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
         </section>
       )}
-    </>
+    </div>
   );
 }

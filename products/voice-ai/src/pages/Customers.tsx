@@ -69,6 +69,12 @@ export function Customers() {
   const [leadFilter, setLeadFilter] = useState<"all" | LeadTier>("all");
   const [languageFilter, setLanguageFilter] = useState("all");
   const [snapshotId, setSnapshotId] = useState<number | null>(null);
+  // Checkboxes only appear in selection mode, so the table stays clean day to day.
+  const [selecting, setSelecting] = useState(false);
+  function stopSelecting() {
+    setSelecting(false);
+    setSelectedIds(new Set());
+  }
   const pageSize = 8;
   const showCourseFields = isDigidaraWorkspace();
   const formFields = showCourseFields
@@ -364,6 +370,9 @@ export function Customers() {
         subtitle="Manage contacts, prioritise leads, and start better conversations."
         actions={
           <>
+            <button type="button" className={`ux-btn ${selecting ? "ux-btn-soft" : ""}`} aria-pressed={selecting} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
+              {selecting ? <><X size={18} />Done</> : <><ListChecks size={18} />Select</>}
+            </button>
             <button type="button" className="ux-btn" onClick={exportCustomers} disabled={!filtered.length}><Download size={18} />Export</button>
             <button type="button" className="ux-btn ux-btn-primary" onClick={() => openForm()}><Plus size={18} />Add customer</button>
           </>
@@ -407,12 +416,13 @@ export function Customers() {
               {filtersActive && <button type="button" className="ux-link" onClick={() => { setLeadFilter("all"); setLanguageFilter("all"); setSearch(""); setPage(1); }}>Clear filters</button>}
             </div>
 
-            {selectedIds.size > 0 && (
+            {selecting && (
               <div className="cust-selection">
-                <b>{selectedIds.size} selected</b>
-                <button type="button" className="ux-btn ux-btn-soft small" onClick={() => setBulkOpen(true)}><PhoneCall size={16} />Call selected</button>
+                <b>{selectedIds.size ? `${selectedIds.size} selected` : "Select customers to call"}</b>
+                <button type="button" className="ux-btn ux-btn-soft small" disabled={!selectedIds.size} onClick={() => setBulkOpen(true)}><PhoneCall size={16} />Call selected</button>
                 <span className="cust-sel-sep" />
-                <button type="button" className="ux-link muted" onClick={() => setSelectedIds(new Set())}>Clear</button>
+                <button type="button" className="ux-link muted" disabled={!selectedIds.size} onClick={() => setSelectedIds(new Set())}>Clear</button>
+                <button type="button" className="ux-link muted cust-sel-done" onClick={stopSelecting}>Done</button>
               </div>
             )}
 
@@ -420,7 +430,7 @@ export function Customers() {
               <table className="ux-table cust-table">
                 <thead>
                   <tr>
-                    <th className="w-10"><input type="checkbox" className="ux-check" aria-label="Select all customers on this page" checked={paged.length > 0 && paged.every((c) => selectedIds.has(c.id))} onChange={(e) => togglePage(e.target.checked)} /></th>
+                    {selecting && <th className="w-10"><input type="checkbox" className="ux-check" aria-label="Select all customers on this page" checked={paged.length > 0 && paged.every((c) => selectedIds.has(c.id))} onChange={(e) => togglePage(e.target.checked)} /></th>}
                     <th>Customer</th>
                     <th>Type</th>
                     <th>Language</th>
@@ -435,7 +445,7 @@ export function Customers() {
                     const lead = leadByCustomerId.get(customer.id);
                     return (
                       <tr key={customer.id} className={snapshot?.id === customer.id ? "selected" : ""} onClick={() => setSnapshotId(customer.id)}>
-                        <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="ux-check" aria-label={`Select ${customer.name}`} checked={selectedIds.has(customer.id)} onChange={() => toggleSelected(customer.id)} /></td>
+                        {selecting && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="ux-check" aria-label={`Select ${customer.name}`} checked={selectedIds.has(customer.id)} onChange={() => toggleSelected(customer.id)} /></td>}
                         <td>
                           <div className="ux-person">
                             <span className="ux-avatar">{initials(customer.name)}</span>
@@ -479,12 +489,12 @@ export function Customers() {
             <span className="cust-cta-icon"><Megaphone size={26} /></span>
             <div>
               <b>Turn contacts into conversations</b>
-              <small>{selectedIds.size ? `Call the ${selectedIds.size} selected customers with one of your campaigns.` : "Select customers to launch a personalised English or Tamil calling campaign."}</small>
+              <small>{selectedIds.size ? `Call the ${selectedIds.size} selected customers with one of your campaigns.` : "Pick customers and call them with one of your English or Tamil campaigns."}</small>
             </div>
             {selectedIds.size ? (
               <button type="button" className="ux-btn ux-btn-primary" onClick={() => setBulkOpen(true)}><PhoneCall size={18} />Call selected</button>
             ) : (
-              <button type="button" className="ux-btn ux-btn-primary" onClick={() => navigate("/campaigns/new")}><Megaphone size={18} />Create campaign</button>
+              <button type="button" className="ux-btn ux-btn-primary" onClick={() => setSelecting(true)}><ListChecks size={18} />Select customers</button>
             )}
           </section>
         </div>

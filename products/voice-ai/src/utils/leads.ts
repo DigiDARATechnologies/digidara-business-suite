@@ -30,6 +30,22 @@ export function tierFromScore(score: number | null, status: string | null): Lead
   return "cold";
 }
 
+/** The customer actually talked on this call. The provider's hang-up callback
+ *  can rewrite status after a real conversation (e.g. to "failed" when the
+ *  hang-up cause mentions an error), so a rated call or a transcript with the
+ *  customer's own words also counts -- not only status "completed". */
+const IN_FLIGHT = new Set(["queued", "initiated", "ringing", "answered", "in-progress", "ongoing", "calling"]);
+
+export function isConversation(call: CallLog): boolean {
+  // A call still in progress has no rating yet; it must not replace the
+  // customer's previous, already-scored conversation.
+  if (IN_FLIGHT.has(String(call.call_status || call.status || "").toLowerCase())) return false;
+  if (call.lead_score !== null && call.lead_score !== undefined) return true;
+  if (call.qualification && call.qualification !== "unqualified") return true;
+  if (/^\s*(user|customer)\s*:\s*\S/im.test(call.transcript || "")) return true;
+  return call.status === "completed" && Number(call.duration || 0) > 0;
+}
+
 export function buildLeads(customers: Customer[], callLogs: CallLog[]): DerivedLead[] {
   const callsByCustomer = new Map<number, CallLog[]>();
   callLogs.forEach((log) => {
@@ -47,9 +63,7 @@ export function buildLeads(customers: Customer[], callLogs: CallLog[]): DerivedL
     });
     // Failed, busy, and zero-duration attempts are operational history, not
     // customer interactions. They must not assign a Cold Lead tier.
-    const latestCall = calls.find(
-      (call) => call.status === "completed" && Number(call.duration || 0) > 0
-    ) || null;
+    const latestCall = calls.find(isConversation) || null;
     const leadScore = latestCall?.lead_score ?? null;
     const leadStatus = latestCall?.lead_status ?? null;
 

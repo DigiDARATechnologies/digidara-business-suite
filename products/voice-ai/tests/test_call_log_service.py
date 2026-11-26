@@ -215,3 +215,55 @@ class CrmOutboxEnqueueGatingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExtractedLeadScoreFallbackTests(unittest.TestCase):
+    """Nov 2026: customers who talked on a call still showed "unqualified"
+    with no score. When the post-call analysis fails, the separate lead
+    extraction pass is the backup rating -- but it was only used if the
+    customer had also named a specific "requirement"."""
+
+    def _copy_updates(self, cursor):
+        return [
+            call.args[1] for call in cursor.execute.call_args_list
+            if "SET lead_score=%s, qualification=%s" in call.args[0]
+        ]
+
+    def _finalize(self, lead_fields):
+        from app.services import lead_extraction_service
+        db, cursor = _mock_db(_base_row())
+        with patch.object(groq_service, "analyze_conversation", return_value="not json"), \
+             patch.object(lead_extraction_service, "extract_lead_fields", return_value=lead_fields):
+            call_log_service.finalize_call_log(
+                db, "sid-extracted", "completed", 95,
+                transcript="user: what does the course cover?\nassistant: python and django",
+            )
+        return cursor
+
+    def test_successful_rating_without_requirement_fills_missing_score(self):
+        cursor = self._finalize({
+            "requirement": None, "lead_score": 62, "qualification": "warm", "extracted": True,
+        })
+        self.assertEqual([(62, "warm", 53)], self._copy_updates(cursor))
+
+    def test_failed_extraction_default_never_overwrites_the_score(self):
+        cursor = self._finalize({
+            "requirement": None, "lead_score": 0, "qualification": "unqualified",
+        })
+        self.assertEqual([], self._copy_updates(cursor))
+
+
+class ExtractLeadFieldsMarkerTests(unittest.TestCase):
+    def test_success_is_marked_and_failure_default_is_not(self):
+        from app.services import lead_extraction_service
+        with patch.object(lead_extraction_service, "client", None), \
+             patch.object(groq_service, "_chat_completion_via_openai",
+                          return_value='{"lead_score": 55, "qualification": "warm"}'):
+            ok = lead_extraction_service.extract_lead_fields("user: tell me more")
+        self.assertTrue(ok.get("extracted"))
+        self.assertEqual(("warm", 55), (ok["qualification"], ok["lead_score"]))
+
+        with patch.object(lead_extraction_service, "client", None), \
+             patch.object(groq_service, "_chat_completion_via_openai", side_effect=RuntimeError("down")):
+            failed = lead_extraction_service.extract_lead_fields("user: tell me more")
+        self.assertNotIn("extracted", failed)

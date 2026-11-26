@@ -9,8 +9,8 @@
      (CSS files and Tailwind text-xs..text-lg) is multiplied by --font-scale,
      and every lucide icon by --icon-scale. Tune these two numbers to make
      the whole product larger or smaller in one place. */
-  --font-scale: 1.12;
-  --icon-scale: 1.15;
+  --font-scale: 1.05;
+  --icon-scale: 1.06;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 
   /* Brand palette derived from the real DigiDARA Technologies logo

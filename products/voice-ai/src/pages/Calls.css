@@ -141,3 +141,8 @@
   .calls-date { flex: 1; }
 }
 .calls-prev-open { margin-bottom: 14px; }
+/* The preview panel needs ~1600px next to the full call table. */
+@media (max-width: 1600px) {
+  .calls-layout { grid-template-columns: 1fr !important; }
+  .calls-side { display: none !important; }
+}
