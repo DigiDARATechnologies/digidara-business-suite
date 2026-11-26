@@ -124,3 +124,4 @@
 }
 .cust-sel-done { margin-left: auto; color: var(--accent) !important; }
 .ux-link:disabled { opacity: .45; cursor: not-allowed; text-decoration: none; }
+.cust-main { display: grid; gap: 18px; min-width: 0; }

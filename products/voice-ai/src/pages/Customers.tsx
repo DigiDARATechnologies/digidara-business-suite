@@ -1,4 +1,4 @@
-import { Activity, CalendarClock, ChevronRight, Download, Edit3, Globe, History, ListChecks, Mail, Megaphone, Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, Plus, Route, Search, SlidersHorizontal, Trash2, UserCheck, UserRound, Users, X } from "lucide-react";
+import { Download, Edit3, History, ListChecks, Megaphone, Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, Plus, Search, SlidersHorizontal, Trash2, UserCheck, Users, X } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -68,7 +68,6 @@ export function Customers() {
   const [page, setPage] = useState(1);
   const [leadFilter, setLeadFilter] = useState<"all" | LeadTier>("all");
   const [languageFilter, setLanguageFilter] = useState("all");
-  const [snapshotId, setSnapshotId] = useState<number | null>(null);
   // Checkboxes only appear in selection mode, so the table stays clean day to day.
   const [selecting, setSelecting] = useState(false);
   function stopSelecting() {
@@ -336,20 +335,7 @@ export function Customers() {
   if (customers.isLoading) return <Skeleton className="h-[70vh]" />;
 
   const all = customers.data || [];
-  const snapshot = all.find((c) => c.id === snapshotId) || paged[0] || null;
-  const snapshotLead = snapshot ? leadByCustomerId.get(snapshot.id) : undefined;
-  const lastAnswered = snapshot
-    ? (calls.data || []).filter((log) => log.customer_id === snapshot.id && Number(log.duration || 0) > 0)
-        .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))[0]
-    : undefined;
   const qualifiedCount = leads.filter((l) => l.tier === "hot" || l.tier === "warm").length;
-  const unscoredCount = leads.filter((l) => l.tier === "unscored").length;
-  const followUps = (calls.data || [])
-    .filter((log) => log.followup_status === "requested" && log.followup_time && log.customer_id)
-    .sort((a, b) => String(a.followup_time).localeCompare(String(b.followup_time)))
-    .filter((log, i, list) => list.findIndex((x) => x.customer_id === log.customer_id) === i)
-    .slice(0, 3);
-  const nameById = new Map(all.map((c) => [c.id, c]));
   const filtersActive = leadFilter !== "all" || languageFilter !== "all" || search !== "";
 
   function exportCustomers() {
@@ -379,8 +365,7 @@ export function Customers() {
         }
       />
 
-      <div className="cust-layout">
-        <div className="cust-main">
+      <div className="cust-main">
           <KpiRow cols={4}>
             <Kpi icon={Users} tone="violet" label="Total customers" value={sourceCounts.all.toLocaleString("en-IN")} />
             <Kpi icon={PhoneIncoming} tone="green" label="Inbound" value={sourceCounts.inbound.toLocaleString("en-IN")} />
@@ -444,7 +429,7 @@ export function Customers() {
                   {paged.map((customer) => {
                     const lead = leadByCustomerId.get(customer.id);
                     return (
-                      <tr key={customer.id} className={snapshot?.id === customer.id ? "selected" : ""} onClick={() => setSnapshotId(customer.id)}>
+                      <tr key={customer.id} className={selectedIds.has(customer.id) ? "selected" : ""} onClick={() => (selecting ? toggleSelected(customer.id) : navigate(`/customers/${customer.id}`))}>
                         {selecting && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="ux-check" aria-label={`Select ${customer.name}`} checked={selectedIds.has(customer.id)} onChange={() => toggleSelected(customer.id)} /></td>}
                         <td>
                           <div className="ux-person">
@@ -497,60 +482,6 @@ export function Customers() {
               <button type="button" className="ux-btn ux-btn-primary" onClick={() => setSelecting(true)}><ListChecks size={18} />Select customers</button>
             )}
           </section>
-        </div>
-
-        <aside className="cust-side">
-          <section className="ux-card">
-            <div className="ux-card-head"><h2>Customer snapshot</h2></div>
-            {snapshot ? (
-              <>
-                <div className="cust-snap-head">
-                  <span className="ux-avatar lg">{initials(snapshot.name)}</span>
-                  <div><b>{snapshot.name}</b>{snapshotLead && <LeadPill tier={snapshotLead.tier} />}</div>
-                </div>
-                <dl className="cust-snap">
-                  <div><dt><Phone size={17} /></dt><dd>{snapshot.phone || "No phone"}</dd></div>
-                  <div><dt><Mail size={17} /></dt><dd>{snapshot.email}</dd></div>
-                  <div><dt><Globe size={17} />Preferred language</dt><dd className="cap">{snapshot.language || "—"}</dd></div>
-                  <div><dt><Route size={17} />Source</dt><dd className="cap">{snapshot.source}</dd></div>
-                  <div><dt><Activity size={17} />Last call</dt><dd className="t-green">{lastAnswered ? formatDuration(lastAnswered.duration) : "—"}</dd></div>
-                </dl>
-                <button type="button" className="ux-btn ux-btn-primary wide" onClick={() => setCallCustomer(snapshot)}><Phone size={18} />Call customer</button>
-                <button type="button" className="ux-link cust-snap-more" onClick={() => navigate(`/customers/${snapshot.id}`)}>Open Customer 360 →</button>
-              </>
-            ) : (
-              <Empty icon={Users} title="No customer selected" />
-            )}
-          </section>
-
-          <section className="ux-card">
-            <div className="ux-card-head"><h2><CalendarClock size={20} />Follow-up reminders</h2></div>
-            <ul className="cust-reminders">
-              {followUps.map((log) => {
-                const person = nameById.get(log.customer_id!);
-                return (
-                  <li key={log.id}>
-                    <button type="button" onClick={() => person && setSnapshotId(person.id)}>
-                      <span className="cust-rem-icon tone-violet"><UserRound size={19} /></span>
-                      <span><b>{person?.name || `Customer #${log.customer_id}`}</b><small>{relativeDay(log.followup_time)}</small></span>
-                      <ChevronRight size={18} />
-                    </button>
-                  </li>
-                );
-              })}
-              {unscoredCount > 0 && (
-                <li>
-                  <button type="button" onClick={() => { setLeadFilter("unscored"); setPage(1); }}>
-                    <span className="cust-rem-icon tone-blue"><ListChecks size={19} /></span>
-                    <span><b>Review {unscoredCount} unscored contacts</b><small>Show customers without a lead score</small></span>
-                    <ChevronRight size={18} />
-                  </button>
-                </li>
-              )}
-              {!followUps.length && !unscoredCount && <li className="ux-muted cust-rem-empty">No follow-ups requested on calls yet.</li>}
-            </ul>
-          </section>
-        </aside>
       </div>
 
       <Modal title={editing ? "Edit customer" : "Add customer"} open={formOpen} onClose={() => setFormOpen(false)}>

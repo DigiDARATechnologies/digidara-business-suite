@@ -386,3 +386,8 @@
   .page-wrap { padding: 76px 14px 90px !important; }
   .cust-side, .camp-side { grid-template-columns: 1fr !important; }
 }
+
+/* The search wrapper draws the focus ring; the bare input inside must not
+   get the global input focus border/shadow too (double border). */
+:root .ux-search input, :root .ux-search input:focus, :root .top-search input:focus,
+:root .calls-date input, :root .calls-date input:focus { border: 0 !important; box-shadow: none !important; outline: 0; padding: 0; }

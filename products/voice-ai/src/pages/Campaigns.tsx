@@ -1,6 +1,6 @@
 import {
-  ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BookOpen, Circle, Edit3, FileText, Globe, Headphones, LayoutGrid, List,
-  Megaphone, MessageSquareText, Phone, PhoneCall, Pencil, Play, Plus, Rocket, Search, Trash2, Users,
+  ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BookOpen, Edit3, FileText, Globe, Headphones, LayoutGrid, List,
+  Megaphone, MessageSquareText, Phone, PhoneCall, Pencil, Play, Plus, Search, Trash2, Users,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
@@ -8,6 +8,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useCampaigns, useDeleteCampaign } from "../api/campaigns";
 import { useCallLogs } from "../api/calls";
 import { getErrorMessage } from "../api/client";
+import { Modal } from "../components/ui/Modal";
 import { Skeleton } from "../components/ui/Skeleton";
 import { Empty, Kpi, KpiRow, MoreMenu, PageHeader, isAnswered, isQualified, languageLabel } from "../components/ux/Ux";
 import type { Campaign, CallDirection } from "../types";
@@ -34,7 +35,8 @@ export function Campaigns() {
   const [search, setSearch] = useState(params.get("search") || "");
   const [direction, setDirection] = useState<"all" | CallDirection>("all");
   const [view, setView] = useState<"grid" | "list">("grid");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  // The campaign whose prompt is open in the dialog.
+  const [promptId, setPromptId] = useState<number | null>(null);
 
   const stats = useMemo(() => {
     const map = new Map<number, { calls: number; answered: number; leads: number; languages: Array<string | null | undefined> }>();
@@ -74,11 +76,12 @@ export function Campaigns() {
     .filter((c) => tab === "all" || (tab === "called" ? statsFor(c.id).calls > 0 : statsFor(c.id).calls === 0))
     .filter((c) => direction === "all" || (c.call_direction || "outbound") === direction)
     .filter((c) => !term || `${c.campaign_name} ${c.objective}`.toLowerCase().includes(term));
-  const selected = all.find((c) => c.id === selectedId) || shown[0] || all[0] || null;
+  const promptCampaign = all.find((c) => c.id === promptId) || null;
   const totals = all.reduce((t, c) => { const s = statsFor(c.id); return { calls: t.calls + s.calls, answered: t.answered + s.answered, leads: t.leads + s.leads }; }, { calls: 0, answered: 0, leads: 0 });
   const statCell = (n: number, has: boolean) => (has ? fmt(n) : "—");
 
   const menu = (c: Campaign) => [
+    { label: "View prompt", icon: FileText, onClick: () => setPromptId(c.id) },
     { label: "Test in Playground", icon: MessageSquareText, onClick: () => navigate(`/playground?campaign=${c.id}`) },
     { label: "Edit campaign", icon: Edit3, onClick: () => navigate(`/campaigns/${c.id}/edit`) },
     { label: "Delete", icon: Trash2, onClick: () => remove(c), danger: true },
@@ -92,8 +95,7 @@ export function Campaigns() {
         actions={<button type="button" className="ux-btn ux-btn-primary" onClick={() => navigate("/campaigns/new")}><Plus size={18} />New campaign</button>}
       />
 
-      <div className="camp-layout">
-        <div className="camp-main">
+      <div className="camp-main">
           <KpiRow cols={4}>
             <Kpi icon={Megaphone} tone="violet" label="Total campaigns" value={fmt(all.length)} />
             <Kpi icon={Play} tone="green" label="With calls" value={fmt(counts.called)} />
@@ -130,7 +132,7 @@ export function Campaigns() {
                   const dir = DIRECTION[c.call_direction || "outbound"];
                   const has = s.calls > 0;
                   return (
-                    <article key={c.id} className={`camp-card ${selected?.id === c.id ? "selected" : ""}`} onClick={() => setSelectedId(c.id)}>
+                    <article key={c.id} className="camp-card">
                       <div className="camp-card-top">
                         <span className={`camp-icon ${ICON_TONES[i % ICON_TONES.length]}`}><Megaphone size={20} /></span>
                         <span className={`ux-pill ${dir.tone}`}><dir.icon size={14} />{dir.label}</span>
@@ -145,8 +147,8 @@ export function Campaigns() {
                         <div><small>Answered</small><b className="t-green">{statCell(s.answered, has)}</b></div>
                         <div><small>Leads</small><b className="t-green">{statCell(s.leads, has)}</b></div>
                       </div>
-                      <div className="camp-card-foot" onClick={(e) => e.stopPropagation()}>
-                        <button type="button" className="ux-link camp-view-prompt" onClick={() => setSelectedId(c.id)}><FileText size={16} />View prompt</button>
+                      <div className="camp-card-foot">
+                        <button type="button" className="ux-link camp-view-prompt" onClick={() => setPromptId(c.id)}><FileText size={16} />View prompt</button>
                         <button type="button" className={`ux-btn small ${has ? "ux-btn-primary" : "ux-btn-soft"}`} onClick={() => navigate(`/campaigns/${c.id}/edit`)}>
                           {has ? "Manage campaign" : <><Play size={14} />Continue setup</>}
                         </button>
@@ -164,8 +166,8 @@ export function Campaigns() {
                       const s = statsFor(c.id);
                       const dir = DIRECTION[c.call_direction || "outbound"];
                       return (
-                        <tr key={c.id} className={selected?.id === c.id ? "selected" : ""} onClick={() => setSelectedId(c.id)} style={{ cursor: "pointer" }}>
-                          <td><b>{c.campaign_name}</b></td>
+                        <tr key={c.id} onClick={() => setPromptId(c.id)} style={{ cursor: "pointer" }}>
+                          <td><b>{c.campaign_name}</b><small className="camp-row-sub">{c.objective}</small></td>
                           <td><span className={`ux-pill ${dir.tone}`}><dir.icon size={14} />{dir.label}</span></td>
                           <td>{s.language || <span className="ux-muted">—</span>}</td>
                           <td className="num">{statCell(s.calls, s.calls > 0)}</td>
@@ -190,24 +192,18 @@ export function Campaigns() {
               <span><em>{fmt(totals.leads)}</em> qualified leads</span>
             </section>
           )}
-        </div>
-
-        <aside className="camp-side">
-          <section className="ux-card">
-            <div className="ux-card-head"><h2>Campaign details</h2></div>
-            {selected ? <CampaignDetails campaign={selected} stats={statsFor(selected.id)} onEdit={() => navigate(`/campaigns/${selected.id}/edit`)} onTest={() => navigate(`/playground?campaign=${selected.id}`)} /> : <Empty icon={Megaphone} title="No campaign selected" />}
-          </section>
-
-          <section className="ux-card camp-launch">
-            <div className="ux-card-head"><h2><Rocket size={22} />Before you launch</h2></div>
-            <ul>
-              <li><Circle size={18} />Review your prompt</li>
-              <li><Circle size={18} />Test both languages in the Playground</li>
-              <li><Circle size={18} />Confirm your audience and calling number</li>
-            </ul>
-          </section>
-        </aside>
       </div>
+
+      <Modal title={promptCampaign ? promptCampaign.campaign_name : "Campaign prompt"} open={Boolean(promptCampaign)} onClose={() => setPromptId(null)}>
+        {promptCampaign && (
+          <CampaignDetails
+            campaign={promptCampaign}
+            stats={statsFor(promptCampaign.id)}
+            onEdit={() => navigate(`/campaigns/${promptCampaign.id}/edit`)}
+            onTest={() => navigate(`/playground?campaign=${promptCampaign.id}`)}
+          />
+        )}
+      </Modal>
     </div>
   );
 }
@@ -217,8 +213,6 @@ function CampaignDetails({ campaign, stats, onEdit, onTest }: { campaign: Campai
   return (
     <>
       <div className="camp-detail-head">
-        <span className="camp-icon tone-violet"><Megaphone size={20} /></span>
-        <b>{campaign.campaign_name}</b>
         <span className={`ux-pill ${dir.tone}`}><dir.icon size={14} />{dir.label}</span>
       </div>
       <dl className="camp-detail">
@@ -231,7 +225,7 @@ function CampaignDetails({ campaign, stats, onEdit, onTest }: { campaign: Campai
       <p className="camp-objective">{campaign.objective}</p>
       <h3 className="camp-preview-title">Prompt preview</h3>
       <pre className="camp-prompt">{campaign.ai_prompt}</pre>
-      <div className="camp-detail-actions">
+      <div className="camp-detail-actions two">
         <button type="button" className="ux-btn ux-btn-primary" onClick={onEdit}><Pencil size={16} />Edit prompt</button>
         <button type="button" className="ux-btn" onClick={onTest}><MessageSquareText size={16} />Test in Playground</button>
       </div>
