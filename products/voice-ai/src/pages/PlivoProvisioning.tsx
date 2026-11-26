@@ -13,6 +13,7 @@ import { getErrorMessage } from "../api/client";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
+import "../styles/admin.css";
 import "./PlivoProvisioning.css";
 
 function statusTone(status: string): "green" | "amber" | "red" | "gray" {
@@ -317,6 +318,32 @@ function Provisioned({ number, subaccountAuthId }: { number: string; subaccountA
   );
 }
 
+const STEPS = [
+  { title: "Business details", text: "KYC documents" },
+  { title: "Plivo review", text: "Usually 1–2 days" },
+  { title: "Choose number", text: "Pick a prefix" },
+  { title: "Live", text: "Calls use your number" },
+];
+
+function ProvisioningSteps({ current, rejected }: { current: number; rejected: boolean }) {
+  return (
+    <ol className="provision-steps" aria-label="Setup progress">
+      {STEPS.map((step, index) => {
+        const state = index < current || current === STEPS.length - 1 ? "done" : index === current ? (rejected ? "error" : "current") : "todo";
+        return (
+          <li key={step.title} className={`provision-step ${state}`} aria-current={index === current ? "step" : undefined}>
+            <span className="provision-step-dot">{state === "done" ? <CheckCircle2 size={16} /> : index + 1}</span>
+            <span>
+              <b>{step.title}</b>
+              <small>{state === "error" ? "Needs changes" : step.text}</small>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function PlivoProvisioning() {
   const status = useProvisioningStatus();
   const [forceForm, setForceForm] = useState(false);
@@ -324,12 +351,12 @@ export function PlivoProvisioning() {
   if (status.isLoading) {
     return (
       <>
-        <div className="page-head">
+        <header className="provision-head">
           <div>
-            <h1 className="text-2xl font-extrabold">Dedicated Calling Number</h1>
-            <p className="text-sm text-slate-500">Provision your own Plivo number for outbound calls.</p>
+            <h2>Dedicated calling number</h2>
+            <p>Provision your own Plivo number for outbound calls.</p>
           </div>
-        </div>
+        </header>
         <Card>
           <p className="text-sm text-slate-500">Loading…</p>
         </Card>
@@ -340,24 +367,24 @@ export function PlivoProvisioning() {
   const data = status.data;
   const currentStatus = data?.status || "not_started";
   const showForm = forceForm || currentStatus === "not_started" || currentStatus === "rejected";
+  const approved = currentStatus.toLowerCase().includes("accept") || currentStatus.toLowerCase().includes("approv");
+  const stepIndex = data?.provisioned_number ? 3 : showForm ? 0 : approved ? 2 : 1;
 
   return (
     <>
-      <div className="page-head">
+      <header className="provision-head">
         <div>
-          <h1 className="text-2xl font-extrabold">Dedicated Calling Number</h1>
-          <p className="text-sm text-slate-500">
-            Provision your own Plivo number so outbound calls use your business identity and billing instead of the
-            shared default.
-          </p>
+          <h2>Dedicated calling number</h2>
+          <p>Get your own Plivo number so outbound calls use your business identity and billing instead of the shared default.</p>
         </div>
         {data?.updated_at && (
-          <Button variant="ghost" onClick={() => status.refetch()} disabled={status.isFetching}>
+          <Button variant="secondary" onClick={() => status.refetch()} disabled={status.isFetching}>
             <RefreshCw size={14} className={status.isFetching ? "animate-spin" : ""} />
             Refresh
           </Button>
         )}
-      </div>
+      </header>
+      <ProvisioningSteps current={stepIndex} rejected={currentStatus === "rejected"} />
 
       {data?.provisioned_number ? (
         <Provisioned number={data.provisioned_number} subaccountAuthId={data.subaccount_auth_id} />

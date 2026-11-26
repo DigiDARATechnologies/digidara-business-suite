@@ -8,6 +8,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const [dark,setDark]=useState(()=>localStorage.getItem("digidara-theme")==="dark");
   const [search,setSearch]=useState("");
   useEffect(()=>{document.documentElement.dataset.theme=dark?"dark":"light";localStorage.setItem("digidara-theme",dark?"dark":"light")},[dark]);
+  useEffect(()=>{const sync=(e:Event)=>setDark((e as CustomEvent<string>).detail==="dark");window.addEventListener("digidara-theme-change",sync);return()=>window.removeEventListener("digidara-theme-change",sync)},[]);
 
   function runSearch(event: React.FormEvent) {
     event.preventDefault();

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Building2, Coins, CreditCard, LayoutDashboard, LogOut, Users } from "lucide-react";
+import { ArrowLeft, Building2, Coins, CreditCard, LayoutDashboard, LogOut, ShieldCheck, Users } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import { isPlatformOnly } from "../../utils/role";
 
@@ -28,26 +28,33 @@ export function PlatformLayout() {
 
   return (
     <div className="platform-shell">
-      <header className="platform-topbar">
+      <aside className="platform-sidebar">
         <div className="platform-brand">
-          <b>BizDARA Voice AI</b>
-          <span>Platform admin</span>
+          <span className="platform-brand-icon" aria-hidden="true"><ShieldCheck size={20} /></span>
+          <div>
+            <b>BizDARA Voice AI</b>
+            <span>Platform admin</span>
+          </div>
         </div>
         <nav className="platform-tabs" aria-label="Platform admin sections">
+          <small className="platform-nav-label">MANAGE</small>
           {TABS.map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => (isActive ? "active" : "")}>
-              <Icon size={16} /> {label}
+              <Icon size={18} /> {label}
             </NavLink>
           ))}
         </nav>
         <div className="platform-account">
           {!isPlatformOnly() && (
-            <NavLink to="/dashboard" className="platform-back"><ArrowLeft size={14} /> My workspace</NavLink>
+            <NavLink to="/dashboard" className="platform-back"><ArrowLeft size={16} /> My workspace</NavLink>
           )}
-          <span title={email}>{email}</span>
+          <div className="platform-user" title={email}>
+            <span aria-hidden="true">{(email[0] || "A").toUpperCase()}</span>
+            <small>{email}</small>
+          </div>
           <button type="button" onClick={() => void logout()}><LogOut size={16} /> Log out</button>
         </div>
-      </header>
+      </aside>
       <main className="platform-main">
         <Outlet />
       </main>

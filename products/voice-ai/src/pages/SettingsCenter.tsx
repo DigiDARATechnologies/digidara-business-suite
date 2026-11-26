@@ -1,4 +1,4 @@
-import { Bot, Building2, PhoneCall, Plug, ShieldCheck, Users } from "lucide-react";
+import { Bot, Building2, PhoneCall, Plug, Settings as SettingsIcon, ShieldCheck, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CrmConnectionForm } from "../components/CrmConnectionForm";
@@ -7,6 +7,8 @@ import { TenantNameForm } from "../components/TenantNameForm";
 import { WebhookForm } from "../components/WebhookForm";
 import { AssistantAccessSettings } from "./Settings";
 import { AdminPage } from "./ProductPages";
+import { AccountDetails, ThemeChooser } from "./AdminPages";
+import { AdminHero } from "../components/admin/AdminHero";
 import { PlivoProvisioning } from "./PlivoProvisioning";
 import "./SettingsCenter.css";
 
@@ -40,12 +42,7 @@ export function SettingsCenter() {
 
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <h1>Settings</h1>
-          <p>Manage your workspace, connections to other tools, role permissions and assistant access.</p>
-        </div>
-      </div>
+      <AdminHero icon={SettingsIcon} title="Settings" description="Manage your workspace, team, calling number, connections to other tools, role permissions and assistant access." />
       {params.get("setup") === "1" && <section className="settings-welcome" aria-label="Welcome setup"><h2>Welcome! Set up your business greeting</h2><p>Confirm the name customers should hear, listen to the greeting, then complete setup.</p></section>}
       <section className="settings-shell">
         <nav className="panel settings-menu" aria-label="Settings sections">
@@ -72,9 +69,14 @@ export function SettingsCenter() {
               <SettingsPanel title="Organization">
                 <TenantNameForm onboarding={params.get("setup") === "1"} />
               </SettingsPanel>
-              <SettingsPanel title="Theme">
-                <p className="text-sm text-slate-500">Use the sun/moon button in the top bar. Your choice is saved in this browser.</p>
-              </SettingsPanel>
+              <div className="settings-pair">
+                <SettingsPanel title="Appearance" description="Saved in this browser. The sun/moon button in the top bar switches it too.">
+                  <ThemeChooser />
+                </SettingsPanel>
+                <SettingsPanel title="Your account" description="The account you are signed in with.">
+                  <AccountDetails />
+                </SettingsPanel>
+              </div>
             </>
           )}
           {section === "team" && <AdminPage type="team" />}

@@ -14,7 +14,7 @@
 .upload-filename {
   display: block;
   margin-top: 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
   color: var(--muted);
 }
 
@@ -53,12 +53,12 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .prefix-option-code {
-  font-size: 16px;
+  font-size: calc(16px * var(--font-scale));
   font-weight: 800;
 }
 .prefix-option-note {
   margin-left: auto;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
   color: var(--muted);
   text-align: right;
 }

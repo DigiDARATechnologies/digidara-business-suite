@@ -5,6 +5,6 @@
 .upload-filename {
   display: block;
   margin-top: 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
   color: var(--muted);
 }
