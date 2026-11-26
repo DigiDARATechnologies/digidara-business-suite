@@ -50,3 +50,8 @@
   .leads-view { margin-left: 0; }
   .leads-board { grid-template-columns: repeat(4, 270px); }
 }
+
+/* date filter (last contacted) */
+.leads-date { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted); }
+.leads-date .calls-date { height: 38px; border-radius: 10px; }
+@media (max-width: 767px) { .leads-date { flex-basis: 100%; } .leads-date .ux-select { flex: 1; } }

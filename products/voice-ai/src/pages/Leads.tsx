@@ -1,4 +1,4 @@
-import { CircleDashed, Download, Flame, LayoutGrid, List, Phone, PhoneCall, Search, Snowflake, Sun, Users, type LucideIcon } from "lucide-react";
+import { CalendarDays, CircleDashed, Download, Flame, LayoutGrid, List, Phone, PhoneCall, Search, Snowflake, Sun, Users, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
@@ -8,7 +8,7 @@ import { getErrorMessage } from "../api/client";
 import { useCustomers } from "../api/customers";
 import { Modal } from "../components/ui/Modal";
 import { Skeleton } from "../components/ui/Skeleton";
-import { Empty, Kpi, KpiRow, PageHeader, downloadCsv, initials, relativeDay, type Tone } from "../components/ux/Ux";
+import { Empty, Kpi, KpiRow, PageHeader, downloadCsv, initials, parseDate, relativeDay, type Tone } from "../components/ux/Ux";
 import { buildCallListFile } from "../utils/callQueue";
 import { buildLeads, tierLabel, type DerivedLead, type LeadTier } from "../utils/leads";
 import { isDigidaraWorkspace } from "../utils/workspace";
@@ -20,6 +20,26 @@ const STAGES: Array<{ tier: LeadTier; title: string; hint: string; icon: LucideI
   { tier: "cold", title: "Cold", hint: "Low interest for now", icon: Snowflake, tone: "blue" },
   { tier: "unscored", title: "Not yet scored", hint: "No completed conversation yet", icon: CircleDashed, tone: "violet" },
 ];
+type Range = "all" | "today" | "7" | "30" | "90" | "custom";
+const RANGES: Array<[Range, string]> = [
+  ["all", "Any time"], ["today", "Today"], ["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["custom", "Custom range"],
+];
+
+/** Start/end (inclusive) of the chosen "last contacted" window, or null for any time. */
+function rangeBounds(range: Range, from: string, to: string): [Date | null, Date | null] | null {
+  const today = new Date();
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  if (range === "all") return null;
+  if (range === "custom") {
+    if (!from && !to) return null;
+    return [from ? new Date(`${from}T00:00:00`) : null, to ? new Date(`${to}T23:59:59.999`) : null];
+  }
+  const days = range === "today" ? 0 : Number(range) - 1;
+  const start = startOfDay(today);
+  start.setDate(start.getDate() - days);
+  return [start, null];
+}
+
 const PILL: Record<LeadTier, string> = { hot: "tone-rose", warm: "tone-amber", cold: "tone-blue", unscored: "plain" };
 
 function ScoreBar({ score }: { score: number | null }) {
@@ -43,6 +63,9 @@ export function LeadsPipeline() {
   const [view, setView] = useState<"board" | "list">("board");
   const [search, setSearch] = useState("");
   const [tierFilter, setTierFilter] = useState<"all" | LeadTier>("all");
+  const [range, setRange] = useState<Range>("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   // "Call all" per lead category: the column's customers are called one after
   // another through the Bulk Calling queue.
   const [callStage, setCallStage] = useState<LeadTier | null>(null);
@@ -51,16 +74,24 @@ export function LeadsPipeline() {
   const leads = useMemo(() => buildLeads(customers.data || [], calls.data || []), [customers.data, calls.data]);
   if (customers.isLoading || calls.isLoading) return <Skeleton className="h-[70vh]" />;
 
+  const bounds = rangeBounds(range, from, to);
+  const dated = bounds
+    ? leads.filter((l) => {
+        const d = parseDate(l.lastContacted);
+        if (!d) return false; // never contacted: outside any date window
+        return (!bounds[0] || d >= bounds[0]) && (!bounds[1] || d <= bounds[1]);
+      })
+    : leads;
   const term = search.trim().toLowerCase();
   const matches = (l: DerivedLead) => !term || `${l.customer.name} ${l.customer.email} ${l.customer.phone || ""}`.toLowerCase().includes(term);
-  const inStage = (tier: LeadTier) => leads.filter((l) => l.tier === tier);
+  const inStage = (tier: LeadTier) => dated.filter((l) => l.tier === tier);
   const shownIn = (tier: LeadTier) =>
     inStage(tier).filter(matches).sort((a, b) => (b.leadScore ?? -1) - (a.leadScore ?? -1));
   const callable = (tier: LeadTier) => inStage(tier).filter((l) => l.customer.phone);
   const count = (tier: LeadTier) => inStage(tier).length;
-  const scored = leads.filter((l) => l.leadScore !== null);
+  const scored = dated.filter((l) => l.leadScore !== null);
   const avgScore = scored.length ? Math.round(scored.reduce((t, l) => t + (l.leadScore || 0), 0) / scored.length) : null;
-  const listRows = leads
+  const listRows = dated
     .filter((l) => tierFilter === "all" || l.tier === tierFilter)
     .filter(matches)
     .sort((a, b) => (b.leadScore ?? -1) - (a.leadScore ?? -1));
@@ -101,15 +132,28 @@ export function LeadsPipeline() {
       />
 
       <KpiRow cols={5}>
-        <Kpi icon={Users} tone="violet" label="All leads" value={leads.length.toLocaleString("en-IN")} sub={avgScore !== null ? <>Avg. score <b>{avgScore}</b></> : "No scores yet"} />
+        <Kpi icon={Users} tone="violet" label={bounds ? "Leads in range" : "All leads"} value={dated.length.toLocaleString("en-IN")} sub={avgScore !== null ? <>Avg. score <b>{avgScore}</b></> : "No scores yet"} />
         {STAGES.map((s) => (
-          <Kpi key={s.tier} icon={s.icon} tone={s.tone} label={s.title} value={count(s.tier).toLocaleString("en-IN")} sub={leads.length ? `${Math.round((count(s.tier) * 100) / leads.length)}% of leads` : undefined} />
+          <Kpi key={s.tier} icon={s.icon} tone={s.tone} label={s.title} value={count(s.tier).toLocaleString("en-IN")} sub={dated.length ? `${Math.round((count(s.tier) * 100) / dated.length)}% of leads` : undefined} />
         ))}
       </KpiRow>
 
       <section className="ux-card leads-board-card">
         <div className="ux-toolbar leads-toolbar">
           <label className="ux-search"><Search size={18} /><input placeholder="Search name, phone or email" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search leads" /></label>
+          <div className="leads-date">
+            <CalendarDays size={17} />
+            <select className="ux-select" value={range} onChange={(e) => setRange(e.target.value as Range)} aria-label="Last contacted">
+              {RANGES.map(([key, label]) => <option key={key} value={key}>{key === "all" ? "Last contacted: any time" : label}</option>)}
+            </select>
+            {range === "custom" && (
+              <>
+                <label className="calls-date"><span>From</span><input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" /></label>
+                <label className="calls-date"><span>To</span><input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" /></label>
+              </>
+            )}
+            {range !== "all" && <button type="button" className="ux-link" onClick={() => { setRange("all"); setFrom(""); setTo(""); }}>Clear</button>}
+          </div>
           {view === "list" && (
             <select className="ux-select" value={tierFilter} onChange={(e) => setTierFilter(e.target.value as typeof tierFilter)} aria-label="Lead tier">
               <option value="all">All tiers</option>
@@ -124,6 +168,8 @@ export function LeadsPipeline() {
 
         {!leads.length ? (
           <Empty icon={Users} title="No leads yet" text="Add customers and complete calls to create lead scores." />
+        ) : !dated.length ? (
+          <Empty icon={CalendarDays} title="No leads contacted in this period" text="Choose a wider date range or clear the filter." />
         ) : view === "board" ? (
           <div className="leads-board">
             {STAGES.map((s) => {
