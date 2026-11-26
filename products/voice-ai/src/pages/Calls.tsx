@@ -1,20 +1,30 @@
 import { endOfDay, format, isAfter, isBefore, parseISO } from "date-fns";
-import { Search } from "lucide-react";
+import {
+  AlertTriangle, ArrowDownLeft, ArrowUpRight, Download, ExternalLink, Headphones, Phone, PhoneCall, Radio, Search, Timer, Users,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useCallLogs } from "../api/calls";
+import { useCampaigns } from "../api/campaigns";
 import { useCustomers } from "../api/customers";
-import { Badge } from "../components/ui/Badge";
-import { Card } from "../components/ui/Card";
-import { Drawer } from "../components/ui/Drawer";
 import { LiveDuration } from "../components/ui/LiveDuration";
 import { Skeleton } from "../components/ui/Skeleton";
+import { Empty, Kpi, KpiRow, PageHeader, Pager, downloadCsv, initials, isAnswered, isQualified } from "../components/ux/Ux";
 import type { CallLog } from "../types";
 import { formatDuration } from "../utils/formatDuration";
 import { callFullSummary, callQuickSummary } from "../utils/callSummary";
 import { inboundCallerLabel } from "../utils/callHeading";
 import { isLiveStatus, normalizedStatus, statusTone } from "../utils/statusBadge";
 import "./Calls.css";
+
+const PAGE_SIZE = 15;
+const TONE: Record<string, string> = { green: "tone-green", amber: "tone-amber", red: "tone-rose", blue: "tone-blue", gray: "plain" };
+const LEAD: Record<string, { label: string; tone: string }> = {
+  hot: { label: "Hot", tone: "tone-green" },
+  warm: { label: "Warm", tone: "tone-amber" },
+  cold: { label: "Cold", tone: "tone-blue" },
+  unqualified: { label: "Unqualified", tone: "plain" },
+};
 
 function parsed(value?: string | null): Date | null {
   if (!value) return null;
@@ -25,12 +35,27 @@ function parsed(value?: string | null): Date | null {
 function DurationCell({ log }: { log: CallLog }) {
   const live = isLiveStatus(log.status, log.call_status, log.created_at);
   if (live) return (
-    <span className="flex items-center gap-1.5">
+    <span className="calls-live-duration">
       <span className="live-dot" />
       <LiveDuration createdAt={log.created_at} />
     </span>
   );
   return <>{formatDuration(log.duration)}</>;
+}
+
+function StatusPill({ log }: { log: CallLog }) {
+  return <span className={`ux-pill dot status-pill ${TONE[statusTone(log.status, log.call_status)] || "plain"}`}>{normalizedStatus(log.status, log.call_status)}</span>;
+}
+
+function LeadPill({ value }: { value?: string | null }) {
+  const lead = value ? LEAD[value] : undefined;
+  return lead ? <span className={`ux-pill ${lead.tone}`}>{lead.label}</span> : <span className="ux-muted">—</span>;
+}
+
+function DirectionPill({ value }: { value?: string | null }) {
+  if (value === "inbound") return <span className="ux-pill tone-green"><ArrowDownLeft size={14} />Inbound</span>;
+  if (value === "outbound") return <span className="ux-pill tone-violet"><ArrowUpRight size={14} />Outbound</span>;
+  return <span className="ux-muted">—</span>;
 }
 
 export function Calls() {
@@ -42,7 +67,8 @@ export function Calls() {
   const [alertsOnly, setAlertsOnly] = useState(searchParams.get("alerts") === "1");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [selected, setSelected] = useState<CallLog | null>(null);
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const initialCalls = useCallLogs(false);
   const hasLive = (initialCalls.data || []).some((log) => isLiveStatus(log.status, log.call_status, log.created_at));
@@ -51,15 +77,12 @@ export function Calls() {
   const liveCalls = logs.filter((log) => isLiveStatus(log.status, log.call_status, log.created_at));
 
   const customers = useCustomers();
-  const customerMap = useMemo(() => {
-    const map = new Map<number, string>();
-    (customers.data || []).forEach((c) => map.set(c.id, c.name));
-    return map;
-  }, [customers.data]);
+  const campaigns = useCampaigns();
+  const customerMap = useMemo(() => new Map((customers.data || []).map((c) => [c.id, c.name])), [customers.data]);
   const customerPhones = useMemo(() => new Map((customers.data || []).map((c) => [c.id, c.phone])), [customers.data]);
-  const customerLabel = (log: CallLog, fallback: string) => inboundCallerLabel(
-    log.call_direction, customerPhones.get(log.customer_id || 0), fallback,
-  );
+  const campaignMap = useMemo(() => new Map((campaigns.data || []).map((c) => [c.id, c.campaign_name])), [campaigns.data]);
+  const customerLabel = (log: CallLog, fallback: string) => inboundCallerLabel(log.call_direction, customerPhones.get(log.customer_id || 0), fallback);
+  const nameOf = (log: CallLog) => customerLabel(log, log.customer_id ? (customerMap.get(log.customer_id) || `Customer #${log.customer_id}`) : `Call #${log.id}`);
 
   const filtered = useMemo(() => {
     return logs
@@ -72,9 +95,7 @@ export function Calls() {
           callQuickSummary(log),
           log.customer_id ? (customerMap.get(log.customer_id) || "") : "",
           log.call_direction === "inbound" ? customerPhones.get(log.customer_id || 0) || "" : "",
-        ]
-          .join(" ")
-          .toLowerCase();
+        ].join(" ").toLowerCase();
         if (search && !haystack.includes(search.toLowerCase())) return false;
         if (statusFilter && normalizedStatus(log.status, log.call_status) !== statusFilter) return false;
         if (directionFilter !== "all" && (log.call_direction || "") !== directionFilter) return false;
@@ -84,22 +105,13 @@ export function Calls() {
         if (to && created && isAfter(created, endOfDay(parseISO(to)))) return false; // "To" includes that whole day
         return true;
       })
-      .sort((a, b) => {
-        const ta = parsed(a.created_at)?.getTime() || 0;
-        const tb = parsed(b.created_at)?.getTime() || 0;
-        return tb - ta;
-      });
+      .sort((a, b) => (parsed(b.created_at)?.getTime() || 0) - (parsed(a.created_at)?.getTime() || 0));
   }, [logs, search, statusFilter, directionFilter, alertsOnly, from, to, customerMap, customerPhones]);
 
-  const uniqueStatuses = useMemo(
-    () => Array.from(new Set(logs.map((log) => normalizedStatus(log.status, log.call_status)))).sort(),
-    [logs]
-  );
-
+  const uniqueStatuses = useMemo(() => Array.from(new Set(logs.map((log) => normalizedStatus(log.status, log.call_status)))).sort(), [logs]);
   const directionCounts = useMemo(() => {
-    const counts = { all: 0, inbound: 0, outbound: 0 };
+    const counts = { all: logs.length, inbound: 0, outbound: 0 };
     logs.forEach((log) => {
-      counts.all += 1;
       if (log.call_direction === "inbound") counts.inbound += 1;
       else if (log.call_direction === "outbound") counts.outbound += 1;
     });
@@ -108,330 +120,211 @@ export function Calls() {
 
   if (initialCalls.isLoading) return <Skeleton className="h-[70vh]" />;
 
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const paged = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const selected = logs.find((log) => log.id === selectedId) || paged[0] || null;
+  const answered = logs.filter(isAnswered);
+  const avgDuration = answered.length ? Math.round(answered.reduce((t, l) => t + Number(l.duration || 0), 0) / answered.length) : 0;
+  const reviewCount = logs.filter((l) => l.is_abnormal).length;
+  const filtersActive = Boolean(search || statusFilter || alertsOnly || from || to);
+  const resetPage = () => setPage(1);
+
+  // Wide screens show the call in the side panel; narrow ones open the full call page.
+  function openRow(log: CallLog) {
+    if (window.matchMedia("(min-width: 1201px)").matches) setSelectedId(log.id);
+    else navigate(`/calls/${log.id}`);
+  }
+
+  function exportCalls() {
+    downloadCsv(
+      "call-history",
+      ["Date", "Customer", "Campaign", "Direction", "Status", "Lead", "Lead score", "Duration (s)", "Health", "Summary"],
+      filtered.map((l) => [
+        parsed(l.created_at) ? format(parsed(l.created_at) as Date, "yyyy-MM-dd HH:mm") : "",
+        nameOf(l), l.campaign_id ? campaignMap.get(l.campaign_id) || "" : "", l.call_direction || "",
+        normalizedStatus(l.status, l.call_status), l.qualification || "", l.lead_score ?? "", l.duration ?? "",
+        l.is_abnormal ? "Review" : "Normal", callQuickSummary(l),
+      ]),
+    );
+  }
+
   return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1 className="text-2xl font-extrabold">Calls</h1>
-          <p className="text-sm text-slate-500">
-            {logs.length} total · filter, inspect transcripts, and watch live calls.
-          </p>
-        </div>
-      </div>
+    <div className="calls-page">
+      <PageHeader
+        title="Call History"
+        subtitle="Every call your AI agent made or answered. Review outcomes, transcripts and anything that needs attention."
+        actions={
+          <>
+            {liveCalls.length > 0 && <button type="button" className="ux-btn" onClick={() => navigate("/live-calls")}><Radio size={18} />Live calls ({liveCalls.length})</button>}
+            <button type="button" className="ux-btn" onClick={exportCalls} disabled={!filtered.length}><Download size={18} />Export</button>
+          </>
+        }
+      />
+
+      <KpiRow cols={5}>
+        <Kpi icon={Phone} tone="violet" label="Total calls" value={logs.length.toLocaleString("en-IN")} />
+        <Kpi icon={Headphones} tone="green" label="Answered" value={answered.length.toLocaleString("en-IN")} sub={<>Answer rate <b>{logs.length ? Math.round((answered.length * 100) / logs.length) : 0}%</b></>} />
+        <Kpi icon={Users} tone="violet" label="Qualified leads" value={logs.filter(isQualified).length.toLocaleString("en-IN")} />
+        <Kpi icon={Timer} tone="blue" label="Avg. duration" value={formatDuration(avgDuration)} sub="Answered calls" />
+        <Kpi icon={AlertTriangle} tone={reviewCount ? "amber" : "green"} label="Needs review" value={reviewCount.toLocaleString("en-IN")} sub={reviewCount ? <button type="button" className="ux-link" onClick={() => { setAlertsOnly(true); resetPage(); }}>Show these calls</button> : "All calls look normal"} />
+      </KpiRow>
 
       {liveCalls.length > 0 && (
-        <div className="live-strip mb-4">
-          <p className="calls-live-label">
-            🔴 {liveCalls.length} live call{liveCalls.length > 1 ? "s" : ""}
-          </p>
+        <section className="calls-live">
+          <span className="calls-live-badge"><span className="live-dot" />{liveCalls.length} live call{liveCalls.length > 1 ? "s" : ""}</span>
           {liveCalls.map((log) => (
-            <button
-              key={log.id}
-              className="flex min-w-56 items-center gap-3 rounded-xl bg-white px-4 py-3 text-left shadow-sm transition hover:shadow-md"
-              onClick={() => setSelected(log)}
-            >
-              <span className="live-dot" />
-              <span>
-                <strong className="block text-sm font-bold text-slate-900">
-                  {customerLabel(log, log.customer_id ? (customerMap.get(log.customer_id) || `Call #${log.id}`) : `Call #${log.id}`)}
-                </strong>
-                <small className="text-xs font-semibold text-amber-700">
-                  LIVE · <LiveDuration createdAt={log.created_at} />
-                </small>
-              </span>
+            <button key={log.id} type="button" onClick={() => openRow(log)}>
+              <span className="ux-avatar">{initials(nameOf(log))}</span>
+              <span><b>{nameOf(log)}</b><small>LIVE · <LiveDuration createdAt={log.created_at} /></small></span>
             </button>
           ))}
+        </section>
+      )}
+
+      <div className="calls-layout">
+        <section className="ux-card calls-list">
+          <div className="calls-list-top">
+            <div className="ux-tabs" role="tablist" aria-label="Filter calls by direction">
+              {(["all", "inbound", "outbound"] as const).map((key) => (
+                <button key={key} type="button" role="tab" aria-selected={directionFilter === key} className={directionFilter === key ? "active" : ""} onClick={() => { setDirectionFilter(key); resetPage(); }}>
+                  {key === "all" ? "All" : key === "inbound" ? "Inbound" : "Outbound"}<span>{directionCounts[key]}</span>
+                </button>
+              ))}
+            </div>
+            <label className={`calls-alert-toggle ${alertsOnly ? "active" : ""}`}>
+              <input type="checkbox" checked={alertsOnly} onChange={(e) => { setAlertsOnly(e.target.checked); resetPage(); }} />
+              <AlertTriangle size={16} />Needs review only
+            </label>
+          </div>
+
+          <div className="ux-toolbar ch-filters">
+            <label className="ux-search"><Search size={18} /><input placeholder="Search customer, summary or call ID" value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }} aria-label="Search calls" /></label>
+            <select className="ux-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); resetPage(); }} aria-label="Status">
+              <option value="">All statuses</option>
+              {uniqueStatuses.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <label className="calls-date"><span>From</span><input type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); resetPage(); }} aria-label="From date" /></label>
+            <label className="calls-date"><span>To</span><input type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); resetPage(); }} aria-label="To date" /></label>
+            {filtersActive && <button type="button" className="ux-link" onClick={() => { setSearch(""); setStatusFilter(""); setAlertsOnly(false); setFrom(""); setTo(""); resetPage(); }}>Clear filters</button>}
+          </div>
+
+          <div className="ux-table-wrap">
+            <table className="ux-table ch-table">
+              <thead>
+                <tr>
+                  <th>Customer</th>
+                  <th>Direction</th>
+                  <th>Status</th>
+                  <th>Lead</th>
+                  <th>Health</th>
+                  <th className="num" title="Recorded by the telephony provider when the call ends.">Duration</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paged.map((log) => (
+                  <tr key={log.id} className={selected?.id === log.id ? "selected" : ""} onClick={() => openRow(log)}>
+                    <td>
+                      <div className="ux-person">
+                        <span className="ux-avatar">{initials(nameOf(log))}</span>
+                        <div><b>{nameOf(log)}</b><small>{log.campaign_id ? campaignMap.get(log.campaign_id) || "Campaign" : "No campaign"}</small></div>
+                      </div>
+                    </td>
+                    <td><DirectionPill value={log.call_direction} /></td>
+                    <td><StatusPill log={log} /></td>
+                    <td><LeadPill value={log.qualification} /></td>
+                    <td>{log.is_abnormal ? <span className="ux-pill tone-rose"><AlertTriangle size={13} />Review</span> : <span className="ux-pill tone-green">Normal</span>}</td>
+                    <td className="num calls-strong"><DurationCell log={log} /></td>
+                    <td className="calls-date-cell">{parsed(log.created_at) ? <><b>{format(parsed(log.created_at) as Date, "d MMM yyyy")}</b><small>{format(parsed(log.created_at) as Date, "h:mm a")}</small></> : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!paged.length && <Empty icon={PhoneCall} title={logs.length ? "No calls match your filters" : "No calls yet"} text={logs.length ? "Try a different tab, date or search." : "Calls appear here after your first campaign call."} />}
+          </div>
+
+          <div className="ux-pager">
+            <span>{filtered.length ? `Showing ${(current - 1) * PAGE_SIZE + 1}–${Math.min(current * PAGE_SIZE, filtered.length)} of ${filtered.length} calls` : "No calls"}</span>
+            <Pager page={current} pages={pages} onPage={setPage} />
+          </div>
+        </section>
+
+        <aside className="calls-side">
+          <section className="ux-card">
+            <div className="ux-card-head"><h2>Call preview</h2></div>
+            {selected ? <CallPreview log={selected} name={nameOf(selected)} campaign={selected.campaign_id ? campaignMap.get(selected.campaign_id) : undefined} onOpen={() => navigate(`/calls/${selected.id}`)} /> : <Empty icon={PhoneCall} title="No call selected" />}
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function CallPreview({ log, name, campaign, onOpen }: { log: CallLog; name: string; campaign?: string; onOpen: () => void }) {
+  const created = parsed(log.created_at);
+  const turns = (log.transcript || "").split("\n").filter(Boolean).slice(0, 6);
+  return (
+    <>
+      <div className="calls-prev-head">
+        <span className="ux-avatar lg">{initials(name)}</span>
+        <div>
+          <b>{name}</b>
+          <small>{created ? format(created, "d MMM yyyy, h:mm a") : "—"}</small>
+        </div>
+      </div>
+      <div className="calls-prev-pills">
+        <StatusPill log={log} />
+        {log.call_direction && <DirectionPill value={log.call_direction} />}
+        <LeadPill value={log.qualification} />
+      </div>
+      <button type="button" className="ux-btn ux-btn-primary wide calls-prev-open" onClick={onOpen}><ExternalLink size={17} />Open full call</button>
+
+      {log.is_abnormal && (
+        <div className="calls-prev-alert">
+          <AlertTriangle size={16} />
+          <span><b>Needs review</b>{(log.abnormal_reasons || []).map((r) => r.replace(/_/g, " ")).join(", ")}</span>
         </div>
       )}
 
-      <Card>
-        <div className="source-filter-tabs" role="tablist" aria-label="Filter calls by direction">
-          {(["all", "inbound", "outbound"] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={directionFilter === key}
-              className={`source-filter-tab ${directionFilter === key ? "active" : ""}`}
-              onClick={() => setDirectionFilter(key)}
-            >
-              {key === "all" ? "All" : key === "inbound" ? "Inbound" : "Outbound"}
-              <span className="source-filter-count">{directionCounts[key]}</span>
-            </button>
-          ))}
+      <dl className="calls-prev-meta">
+        <div><dt>Campaign</dt><dd>{campaign || "—"}</dd></div>
+        <div><dt>Duration</dt><dd><DurationCell log={log} /></dd></div>
+        <div><dt>Language</dt><dd className="cap">{log.language || "—"}</dd></div>
+        <div><dt>Interruptions</dt><dd>{log.interruption_count ?? 0}</dd></div>
+      </dl>
+
+      {log.lead_score != null && (
+        <div className="calls-prev-score">
+          <div><span>Lead score</span><b>{log.lead_score}/100</b></div>
+          <i><em style={{ width: `${Math.max(0, Math.min(100, log.lead_score))}%` }} /></i>
         </div>
+      )}
 
-        <div className="calls-filters">
-          <label className="relative">
-            <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
-            <input
-              className="field pl-9"
-              placeholder="Search calls, SID, customer…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          <select className="field" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="">All statuses</option>
-            {uniqueStatuses.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-          <label className="flex items-center gap-2 text-sm font-semibold text-slate-600">
-            <input
-              type="checkbox"
-              checked={alertsOnly}
-              onChange={(e) => setAlertsOnly(e.target.checked)}
-            />
-            Alerts only
-          </label>
-          <label className="flex items-center gap-2 text-sm font-semibold text-slate-600">
-            From
-            <input className="field" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
-          </label>
-          <label className="flex items-center gap-2 text-sm font-semibold text-slate-600">
-            To
-            <input className="field" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
-          </label>
-          {(from || to) && (
-            <button type="button" className="text-sm font-semibold text-indigo-600" onClick={() => { setFrom(""); setTo(""); }}>
-              Clear dates
-            </button>
-          )}
+      {callQuickSummary(log) && (
+        <div className="calls-prev-block">
+          <h3>Outcome</h3>
+          <p>{callQuickSummary(log)}</p>
         </div>
+      )}
 
-        {/* Desktop table */}
-        <div className="calls-table table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Customer</th>
-                <th>Direction</th>
-                <th>Status</th>
-                <th>Lead</th>
-                <th>Health</th>
-                <th title="Recorded by the telephony provider when the call ends.">Duration ⓘ</th>
-                <th>Created</th>
-                <th>Call summary</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-sm text-slate-400">
-                    No calls match your filters.
-                  </td>
-                </tr>
-              )}
-              {filtered.map((log) => (
-                <tr
-                  key={log.id}
-                  className="cursor-pointer transition hover:bg-slate-50"
-                  onClick={() => navigate(`/calls/${log.id}`)}
-                >
-                  <td className="font-semibold text-slate-900">
-                    {customerLabel(log, log.customer_id ? (customerMap.get(log.customer_id) || `#${log.customer_id}`) : "--")}
-                  </td>
-                  <td>
-                    <Badge tone={log.call_direction === "inbound" ? "blue" : "gray"}>
-                      {log.call_direction === "inbound" ? "Inbound" : log.call_direction === "outbound" ? "Outbound" : "--"}
-                    </Badge>
-                  </td>
-                  <td>
-                    <Badge tone={statusTone(log.status, log.call_status)}>
-                      {normalizedStatus(log.status, log.call_status)}
-                    </Badge>
-                  </td>
-                  <td>
-                    {log.qualification && (
-                      <Badge tone={
-                        log.qualification === "hot" ? "green" :
-                        log.qualification === "warm" ? "amber" :
-                        log.qualification === "cold" ? "red" : "gray"
-                      }>
-                        {log.qualification}
-                      </Badge>
-                    )}
-                  </td>
-                  <td>
-                    <Badge tone={log.is_abnormal ? "red" : "green"}>
-                      {log.is_abnormal ? "Review" : "Normal"}
-                    </Badge>
-                  </td>
-                  <td className="font-semibold tabular-nums">
-                    <DurationCell log={log} />
-                  </td>
-                  <td className="whitespace-nowrap text-slate-500">
-                    {parsed(log.created_at) ? format(parsed(log.created_at) as Date, "PP p") : "--"}
-                  </td>
-                  <td className="max-w-xs truncate text-slate-500">{callQuickSummary(log)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Mobile cards */}
-        <div className="space-y-3 md:hidden">
-          {filtered.map((log) => (
-            <button
-              key={log.id}
-              className="w-full rounded-xl border border-slate-100 bg-white p-4 text-left shadow-sm"
-              onClick={() => setSelected(log)}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Badge tone={statusTone(log.status, log.call_status)}>
-                    {normalizedStatus(log.status, log.call_status)}
-                  </Badge>
-                  {log.call_direction && (
-                    <Badge tone={log.call_direction === "inbound" ? "blue" : "gray"}>
-                      {log.call_direction === "inbound" ? "Inbound" : "Outbound"}
-                    </Badge>
-                  )}
-                </div>
-                <span className="text-sm font-bold tabular-nums">
-                  <DurationCell log={log} />
-                </span>
-              </div>
-              <p className="mt-2 font-semibold text-slate-900">
-                {customerLabel(log, log.customer_id ? (customerMap.get(log.customer_id) || `Call #${log.id}`) : `Call #${log.id}`)}
-              </p>
-              <p className="mt-1 truncate text-xs text-slate-500">{callQuickSummary(log)}</p>
-            </button>
-          ))}
-          {filtered.length === 0 && (
-            <p className="py-8 text-center text-sm text-slate-400">No calls match your filters.</p>
-          )}
-        </div>
-      </Card>
-
-      <Drawer title="Call detail" open={Boolean(selected)} onClose={() => setSelected(null)}>
-        {selected && (
-          <div className="space-y-4">
-
-            {/* Status + duration + lead tier row */}
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={statusTone(selected.status, selected.call_status)}>
-                {normalizedStatus(selected.status, selected.call_status)}
-              </Badge>
-              {selected.qualification && (
-                <Badge tone={
-                  selected.qualification === "hot" ? "green" :
-                  selected.qualification === "warm" ? "amber" :
-                  selected.qualification === "cold" ? "red" : "gray"
-                }>
-                  {selected.qualification === "hot" ? "🔥 Hot Lead" :
-                   selected.qualification === "warm" ? "☀️ Warm Lead" :
-                   selected.qualification === "cold" ? "❄️ Cold Lead" : "Unqualified"}
-                </Badge>
-              )}
-              <span className="ml-auto text-sm font-bold tabular-nums text-slate-700">
-                <DurationCell log={selected} />
-              </span>
-            </div>
-
-            {/* Quick summary — most important, shown first */}
-            {callQuickSummary(selected) && (
-              <div className="rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3">
-                <p className="text-xs font-bold uppercase tracking-wide text-indigo-500 mb-1">Outcome</p>
-                <p className="text-sm font-semibold text-indigo-900">{callQuickSummary(selected)}</p>
-              </div>
-            )}
-
-            {selected.is_abnormal && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-                <p className="mb-1 text-xs font-bold uppercase tracking-wide text-red-600">Guardrail alert</p>
-                <p className="text-sm font-semibold text-red-900">
-                  {(selected.abnormal_reasons || []).map((reason) => reason.replace(/_/g, " ")).join(", ")}
-                </p>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm">
-              <div><p className="label">Turns / minute</p><p className="font-semibold">{selected.turns_per_minute ?? "--"}</p></div>
-              <div><p className="label">Interruptions</p><p className="font-semibold">{selected.interruption_count ?? 0}</p></div>
-              <div><p className="label">False turns</p><p className="font-semibold">{selected.false_turn_count ?? 0}</p></div>
-              <div><p className="label">Estimated ₹ / minute</p><p className="font-semibold">{selected.estimated_cost_per_minute_inr != null ? `₹${selected.estimated_cost_per_minute_inr.toFixed(2)}` : "--"}</p></div>
-            </div>
-
-            {/* Lead score bar */}
-            {selected.lead_score != null && (
-              <div className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-3">
-                <div className="flex items-center justify-between mb-1">
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Lead Score</p>
-                  <span className="text-sm font-extrabold text-slate-900">{selected.lead_score}/100</span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all"
-                    style={{ width: `${selected.lead_score}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Call meta */}
-            <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm">
-              <div>
-                <p className="label">Customer</p>
-                <p className="font-semibold text-slate-900">
-                  {customerLabel(selected, selected.customer_id ? (customerMap.get(selected.customer_id) || `#${selected.customer_id}`) : "--")}
-                </p>
-              </div>
-              <div>
-                <p className="label">Date & Time</p>
-                <p className="font-semibold text-slate-900">
-                  {parsed(selected.created_at) ? format(parsed(selected.created_at) as Date, "PPp") : "--"}
-                </p>
-              </div>
-              <div className="col-span-2">
-                <p className="label">Provider call ID</p>
-                <p className="break-all font-mono text-xs text-slate-600">{selected.provider_call_id || selected.call_sid || "--"}</p>
-              </div>
-            </div>
-
-            {/* Full summary */}
-            {callFullSummary(selected) && (
-              <Card>
-                <p className="label">AI Summary</p>
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{callFullSummary(selected)}</p>
-              </Card>
-            )}
-
-            {/* Transcript */}
-            {selected.transcript ? (
-              <Card>
-                <p className="label">Full Transcript</p>
-                <div className="mt-3 space-y-2 text-sm max-h-96 overflow-y-auto">
-                  {selected.transcript.split("\n").filter(Boolean).map((line, i) => {
-                    const lower = line.toLowerCase();
-                    const isAssistant = lower.startsWith("assistant:");
-                    const isUser = lower.startsWith("user:") || lower.startsWith("customer:");
-                    const label = isAssistant ? "AI" : isUser ? "Customer" : null;
-                    const content = line.includes(":") ? line.split(":").slice(1).join(":").trim() : line;
-                    return (
-                      <div key={i} className={isAssistant
-                        ? "transcript-turn transcript-assistant"
-                        : isUser ? "transcript-turn transcript-user" : "transcript-turn transcript-unknown"}>
-                        {label && (
-                          <span className="transcript-speaker">{label}</span>
-                        )}
-                        <p>{content || line}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </Card>
-            ) : (
-              <Card>
-                <p className="label">Transcript</p>
-                <p className="mt-2 text-sm text-slate-400">No transcript recorded yet. The call may still be in progress.</p>
-              </Card>
-            )}
+      <div className="calls-prev-block">
+        <h3>Transcript</h3>
+        {turns.length ? (
+          <div className="calls-prev-transcript">
+            {turns.map((line, i) => {
+              const lower = line.toLowerCase();
+              const ai = lower.startsWith("assistant:");
+              const user = lower.startsWith("user:") || lower.startsWith("customer:");
+              const text = line.includes(":") ? line.split(":").slice(1).join(":").trim() : line;
+              return <p key={i} className={ai ? "ai" : user ? "user" : ""}><b>{ai ? "AI" : user ? "Customer" : ""}</b>{text || line}</p>;
+            })}
           </div>
+        ) : (
+          <p className="ux-muted">No transcript recorded yet.</p>
         )}
-      </Drawer>
+      </div>
+
     </>
   );
 }

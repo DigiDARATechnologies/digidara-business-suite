@@ -22,7 +22,8 @@ import { AdminOnboarding } from "./pages/AdminOnboarding";
 import { Playground } from "./pages/Playground";
 import { TenantKnowledgeBase } from "./pages/TenantKnowledgeBase";
 import { Settings } from "./pages/Settings";
-import { AdminPage, Analytics, CallDetail, CampaignBuilder, Customer360, KnowledgeCollections, LeadsPipeline, LiveOperations, PlaygroundLab } from "./pages/ProductPages";
+import { AdminPage, Analytics, CallDetail, CampaignBuilder, Customer360, KnowledgeCollections, LiveOperations, PlaygroundLab } from "./pages/ProductPages";
+import { LeadsPipeline } from "./pages/Leads";
 import { OverviewPage } from "./pages/Dashboard";
 
 export default function App() {
