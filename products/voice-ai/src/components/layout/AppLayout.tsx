@@ -43,7 +43,7 @@ export function AppLayout() {
         </>
       )}
       <main className="page-wrap">
-        {parts.length > 0 && (
+        {parts.length > 1 && (
           <nav className="page-navigation" aria-label="Page navigation">
             <button type="button" className="back-btn" onClick={goBack}>
               <ArrowLeft size={16}/> Back

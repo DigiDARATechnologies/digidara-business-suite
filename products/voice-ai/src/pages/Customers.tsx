@@ -1,4 +1,4 @@
-import { Edit3, History, PhoneCall, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { Activity, CalendarClock, ChevronRight, Download, Edit3, Globe, History, ListChecks, Mail, Megaphone, Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, Plus, Route, Search, SlidersHorizontal, Trash2, UserCheck, UserRound, Users, X } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -8,13 +8,13 @@ import { getErrorMessage } from "../api/client";
 import { useAddCustomerField, useCustomerFields, useCustomers, useDeleteCustomer, useDeleteCustomerField, useSaveCustomer, useUpdateCustomerField } from "../api/customers";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
-import { Card } from "../components/ui/Card";
 import { Drawer } from "../components/ui/Drawer";
 import { Modal } from "../components/ui/Modal";
 import { Skeleton } from "../components/ui/Skeleton";
 import type { Customer, CustomerField, CustomerPayload } from "../types";
 import { formatDuration } from "../utils/formatDuration";
-import { buildLeads, tierLabel, tierTone } from "../utils/leads";
+import { buildLeads, tierLabel, type LeadTier } from "../utils/leads";
+import { Empty, Kpi, KpiRow, MoreMenu, PageHeader, Pager, downloadCsv, initials, relativeDay } from "../components/ux/Ux";
 import { normalizedStatus, statusTone } from "../utils/statusBadge";
 import { isDigidaraWorkspace } from "../utils/workspace";
 import { buildCallListFile } from "../utils/callQueue";
@@ -35,6 +35,12 @@ const emptyCustomer: CustomerPayload = {
   course_duration: "",
   custom_fields: {}
 };
+
+const LEAD_TONE: Record<LeadTier, string> = { hot: "tone-green", warm: "tone-amber", cold: "tone-blue", unscored: "plain" };
+
+function LeadPill({ tier }: { tier: LeadTier }) {
+  return <span className={`ux-pill dot ${LEAD_TONE[tier]}`}>{tierLabel[tier]}</span>;
+}
 
 export function Customers() {
   const navigate = useNavigate();
@@ -60,6 +66,9 @@ export function Customers() {
   const [historyCustomer, setHistoryCustomer] = useState<Customer | null>(null);
   const [campaignId, setCampaignId] = useState("");
   const [page, setPage] = useState(1);
+  const [leadFilter, setLeadFilter] = useState<"all" | LeadTier>("all");
+  const [languageFilter, setLanguageFilter] = useState("all");
+  const [snapshotId, setSnapshotId] = useState<number | null>(null);
   const pageSize = 8;
   const showCourseFields = isDigidaraWorkspace();
   const formFields = showCourseFields
@@ -74,17 +83,33 @@ export function Customers() {
   const [fieldsOpen, setFieldsOpen] = useState(false);
   const [newField, setNewField] = useState({ label: "", type: "text" as CustomerField["type"], options: [] as string[], draft: "" });
 
+  const leads = useMemo(
+    () => buildLeads(customers.data || [], calls.data || []),
+    [customers.data, calls.data]
+  );
+  const leadByCustomerId = useMemo(() => {
+    const map = new Map<number, (typeof leads)[number]>();
+    leads.forEach((l) => map.set(l.customer.id, l));
+    return map;
+  }, [leads]);
+  const languages = useMemo(
+    () => [...new Set((customers.data || []).map((c) => (c.language || "").trim()).filter(Boolean))].sort(),
+    [customers.data]
+  );
+
   const filtered = useMemo(() => {
     const term = search.toLowerCase();
     return (customers.data || [])
       .filter((customer) => sourceFilter === "all" || customer.source === sourceFilter)
+      .filter((customer) => leadFilter === "all" || (leadByCustomerId.get(customer.id)?.tier ?? "unscored") === leadFilter)
+      .filter((customer) => languageFilter === "all" || (customer.language || "").trim() === languageFilter)
       .filter((customer) =>
         [customer.name, customer.email, customer.phone || "", customer.language || ""]
           .join(" ")
           .toLowerCase()
           .includes(term)
       );
-  }, [customers.data, search, sourceFilter]);
+  }, [customers.data, search, sourceFilter, leadFilter, languageFilter, leadByCustomerId]);
 
   const sourceCounts = useMemo(() => {
     const counts = { all: 0, inbound: 0, outbound: 0 };
@@ -104,15 +129,6 @@ export function Customers() {
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const history = (calls.data || []).filter((log) => log.customer_id === historyCustomer?.id);
 
-  const leads = useMemo(
-    () => buildLeads(customers.data || [], calls.data || []),
-    [customers.data, calls.data]
-  );
-  const leadByCustomerId = useMemo(() => {
-    const map = new Map<number, (typeof leads)[number]>();
-    leads.forEach((l) => map.set(l.customer.id, l));
-    return map;
-  }, [leads]);
 
   function openForm(customer?: Customer) {
     setEditing(customer || null);
@@ -313,169 +329,219 @@ export function Customers() {
 
   if (customers.isLoading) return <Skeleton className="h-[70vh]" />;
 
+  const all = customers.data || [];
+  const snapshot = all.find((c) => c.id === snapshotId) || paged[0] || null;
+  const snapshotLead = snapshot ? leadByCustomerId.get(snapshot.id) : undefined;
+  const lastAnswered = snapshot
+    ? (calls.data || []).filter((log) => log.customer_id === snapshot.id && Number(log.duration || 0) > 0)
+        .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))[0]
+    : undefined;
+  const qualifiedCount = leads.filter((l) => l.tier === "hot" || l.tier === "warm").length;
+  const unscoredCount = leads.filter((l) => l.tier === "unscored").length;
+  const followUps = (calls.data || [])
+    .filter((log) => log.followup_status === "requested" && log.followup_time && log.customer_id)
+    .sort((a, b) => String(a.followup_time).localeCompare(String(b.followup_time)))
+    .filter((log, i, list) => list.findIndex((x) => x.customer_id === log.customer_id) === i)
+    .slice(0, 3);
+  const nameById = new Map(all.map((c) => [c.id, c]));
+  const filtersActive = leadFilter !== "all" || languageFilter !== "all" || search !== "";
+
+  function exportCustomers() {
+    downloadCsv(
+      "customers",
+      ["Name", "Email", "Phone", "Type", "Language", "Lead status", "Last contact"],
+      filtered.map((c) => {
+        const lead = leadByCustomerId.get(c.id);
+        return [c.name, c.email, c.phone || "", c.source, c.language || "", lead ? tierLabel[lead.tier] : "", lead?.lastContacted || ""];
+      }),
+    );
+  }
+
   return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1 className="text-2xl font-extrabold">Customers</h1>
-          <p className="text-sm text-slate-500">Manage leads and launch campaign calls.</p>
-        </div>
-        <Button onClick={() => openForm()}>
-          <Plus size={16} />
-          Add customer
-        </Button>
-      </div>
+    <div className="cust">
+      <PageHeader
+        title="Customers"
+        subtitle="Manage contacts, prioritise leads, and start better conversations."
+        actions={
+          <>
+            <button type="button" className="ux-btn" onClick={exportCustomers} disabled={!filtered.length}><Download size={18} />Export</button>
+            <button type="button" className="ux-btn ux-btn-primary" onClick={() => openForm()}><Plus size={18} />Add customer</button>
+          </>
+        }
+      />
 
-      <Card>
-        <div className="source-filter-tabs" role="tablist" aria-label="Filter customers by source">
-          {(["all", "inbound", "outbound"] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={sourceFilter === key}
-              className={`source-filter-tab ${sourceFilter === key ? "active" : ""}`}
-              onClick={() => selectSourceFilter(key)}
-            >
-              {key === "all" ? "All" : key === "inbound" ? "Inbound" : "Outbound"}
-              <span className="source-filter-count">{sourceCounts[key]}</span>
-            </button>
-          ))}
-        </div>
+      <div className="cust-layout">
+        <div className="cust-main">
+          <KpiRow cols={4}>
+            <Kpi icon={Users} tone="violet" label="Total customers" value={sourceCounts.all.toLocaleString("en-IN")} />
+            <Kpi icon={PhoneIncoming} tone="green" label="Inbound" value={sourceCounts.inbound.toLocaleString("en-IN")} />
+            <Kpi icon={PhoneOutgoing} tone="violet" label="Outbound" value={sourceCounts.outbound.toLocaleString("en-IN")} />
+            <Kpi icon={UserCheck} tone="green" label="Qualified leads" value={qualifiedCount.toLocaleString("en-IN")} />
+          </KpiRow>
 
-        <div className="customers-toolbar">
-          <label className="relative w-full md:max-w-sm">
-            <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
-            <input className="field pl-10" placeholder="Search customers" value={search} onChange={(event) => setSearch(event.target.value)} />
-          </label>
-          <p className="text-sm font-semibold text-slate-500">{filtered.length} customers</p>
-          {selectedIds.size > 0 && (
-            <div className="flex items-center gap-2">
-              <Button onClick={() => setBulkOpen(true)}>
-                <PhoneCall size={16} />
-                Call selected ({selectedIds.size})
-              </Button>
-              <Button variant="secondary" onClick={() => setSelectedIds(new Set())}>Clear</Button>
-            </div>
-          )}
-        </div>
-
-        <div className="customers-table table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th className="w-10">
-                  <input
-                    type="checkbox"
-                    aria-label="Select all customers on this page"
-                    checked={paged.length > 0 && paged.every((customer) => selectedIds.has(customer.id))}
-                    onChange={(event) => togglePage(event.target.checked)}
-                  />
-                </th>
-                <th>Name</th>
-                <th>Phone</th>
-                <th className="type-cell">Type</th>
-                <th>Language</th>
-                {showCourseFields && <th>Course</th>}
-                <th>Lead</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paged.map((customer) => (
-                <tr key={customer.id}>
-                  <td>
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${customer.name}`}
-                      checked={selectedIds.has(customer.id)}
-                      onChange={() => toggleSelected(customer.id)}
-                    />
-                  </td>
-                  <td>
-                    <p className="font-bold text-slate-900">{customer.name}</p>
-                    <p className="text-xs text-slate-500">{customer.email}</p>
-                  </td>
-                  <td>{customer.phone || "--"}</td>
-                  <td className="type-cell">
-                    <Badge tone={customer.source === "inbound" ? "blue" : "gray"}>
-                      {customer.source === "inbound" ? "Inbound" : "Outbound"}
-                    </Badge>
-                  </td>
-                  <td>{customer.language || "--"}</td>
-                  {showCourseFields && <td>{customer.investigated_course || "--"}</td>}
-                  <td>
-                    {leadByCustomerId.get(customer.id) && (
-                      <Badge tone={tierTone[leadByCustomerId.get(customer.id)!.tier]}>
-                        {tierLabel[leadByCustomerId.get(customer.id)!.tier]}
-                      </Badge>
-                    )}
-                  </td>
-                  <td>
-                    <div className="flex gap-2">
-                      <button className="icon-btn" title="Call now" onClick={() => setCallCustomer(customer)}>
-                        <PhoneCall size={16} />
-                      </button>
-                      <button className="icon-btn" title="Customer 360" onClick={() => navigate(`/customers/${customer.id}`)}>
-                        <History size={16} />
-                      </button>
-                      <button className="icon-btn" title="Edit" onClick={() => openForm(customer)}>
-                        <Edit3 size={16} />
-                      </button>
-                      <button className="icon-btn" title="Delete" onClick={() => removeCustomer(customer)}>
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+          <section className="ux-card cust-list">
+            <div className="ux-tabs" role="tablist" aria-label="Filter customers by source">
+              {(["all", "inbound", "outbound"] as const).map((key) => (
+                <button key={key} type="button" role="tab" aria-selected={sourceFilter === key} className={sourceFilter === key ? "active" : ""} onClick={() => selectSourceFilter(key)}>
+                  {key === "all" ? "All" : key === "inbound" ? "Inbound" : "Outbound"}<span>{sourceCounts[key]}</span>
+                </button>
               ))}
-            </tbody>
-          </table>
+            </div>
+
+            <div className="ux-toolbar cust-filters">
+              <label className="ux-search">
+                <Search size={18} />
+                <input placeholder="Search name, phone or email" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} aria-label="Search customers" />
+              </label>
+              <select className="ux-select" value={leadFilter} onChange={(e) => { setLeadFilter(e.target.value as typeof leadFilter); setPage(1); }} aria-label="Lead status">
+                <option value="all">Lead status</option>
+                <option value="hot">{tierLabel.hot}</option>
+                <option value="warm">{tierLabel.warm}</option>
+                <option value="cold">{tierLabel.cold}</option>
+                <option value="unscored">{tierLabel.unscored}</option>
+              </select>
+              <select className="ux-select" value={languageFilter} onChange={(e) => { setLanguageFilter(e.target.value); setPage(1); }} aria-label="Language">
+                <option value="all">Language</option>
+                {languages.map((l) => <option key={l} value={l}>{l}</option>)}
+              </select>
+              {filtersActive && <button type="button" className="ux-link" onClick={() => { setLeadFilter("all"); setLanguageFilter("all"); setSearch(""); setPage(1); }}>Clear filters</button>}
+            </div>
+
+            {selectedIds.size > 0 && (
+              <div className="cust-selection">
+                <b>{selectedIds.size} selected</b>
+                <button type="button" className="ux-btn ux-btn-soft small" onClick={() => setBulkOpen(true)}><PhoneCall size={16} />Call selected</button>
+                <span className="cust-sel-sep" />
+                <button type="button" className="ux-link muted" onClick={() => setSelectedIds(new Set())}>Clear</button>
+              </div>
+            )}
+
+            <div className="ux-table-wrap">
+              <table className="ux-table cust-table">
+                <thead>
+                  <tr>
+                    <th className="w-10"><input type="checkbox" className="ux-check" aria-label="Select all customers on this page" checked={paged.length > 0 && paged.every((c) => selectedIds.has(c.id))} onChange={(e) => togglePage(e.target.checked)} /></th>
+                    <th>Customer</th>
+                    <th>Type</th>
+                    <th>Language</th>
+                    {showCourseFields && <th>Course</th>}
+                    <th>Lead status</th>
+                    <th>Last contact</th>
+                    <th className="center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paged.map((customer) => {
+                    const lead = leadByCustomerId.get(customer.id);
+                    return (
+                      <tr key={customer.id} className={snapshot?.id === customer.id ? "selected" : ""} onClick={() => setSnapshotId(customer.id)}>
+                        <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="ux-check" aria-label={`Select ${customer.name}`} checked={selectedIds.has(customer.id)} onChange={() => toggleSelected(customer.id)} /></td>
+                        <td>
+                          <div className="ux-person">
+                            <span className="ux-avatar">{initials(customer.name)}</span>
+                            <div><b>{customer.name}</b><small>{customer.email}</small></div>
+                          </div>
+                        </td>
+                        <td><span className={`ux-pill ${customer.source === "inbound" ? "tone-green" : "tone-violet"}`}>{customer.source === "inbound" ? "Inbound" : "Outbound"}</span></td>
+                        <td className="cap">{customer.language || "—"}</td>
+                        {showCourseFields && <td>{customer.investigated_course || "—"}</td>}
+                        <td>{lead ? <LeadPill tier={lead.tier} /> : <span className="ux-muted">—</span>}</td>
+                        <td className="ux-muted nowrap">{relativeDay(lead?.lastContacted)}</td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <div className="cust-actions">
+                            <button type="button" className="ux-icon-btn call" title="Call now" aria-label={`Call ${customer.name}`} onClick={() => setCallCustomer(customer)}><Phone size={17} /></button>
+                            <MoreMenu
+                              label={`More actions for ${customer.name}`}
+                              items={[
+                                { label: "Customer 360", icon: History, onClick: () => navigate(`/customers/${customer.id}`) },
+                                { label: "Call history", icon: PhoneCall, onClick: () => setHistoryCustomer(customer) },
+                                { label: "Edit", icon: Edit3, onClick: () => openForm(customer) },
+                                { label: "Delete", icon: Trash2, onClick: () => removeCustomer(customer), danger: true },
+                              ]}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {!paged.length && <Empty icon={Users} title={all.length ? "No customers match these filters" : "No customers yet"} text={all.length ? "Try a different search or filter." : "Add your first customer to start calling."} />}
+            </div>
+
+            <div className="ux-pager">
+              <span>{filtered.length ? `Showing ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)} of ${filtered.length} customers` : "No customers"}</span>
+              <Pager page={page} pages={pages} onPage={setPage} />
+            </div>
+          </section>
+
+          <section className="ux-card cust-cta">
+            <span className="cust-cta-icon"><Megaphone size={26} /></span>
+            <div>
+              <b>Turn contacts into conversations</b>
+              <small>{selectedIds.size ? `Call the ${selectedIds.size} selected customers with one of your campaigns.` : "Select customers to launch a personalised English or Tamil calling campaign."}</small>
+            </div>
+            {selectedIds.size ? (
+              <button type="button" className="ux-btn ux-btn-primary" onClick={() => setBulkOpen(true)}><PhoneCall size={18} />Call selected</button>
+            ) : (
+              <button type="button" className="ux-btn ux-btn-primary" onClick={() => navigate("/campaigns/new")}><Megaphone size={18} />Create campaign</button>
+            )}
+          </section>
         </div>
 
-        <div className="space-y-3 md:hidden">
-          {paged.map((customer) => (
-            <article className="customer-mobile-card" key={customer.id}>
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${customer.name}`}
-                    checked={selectedIds.has(customer.id)}
-                    onChange={() => toggleSelected(customer.id)}
-                  />
-                  <span className="font-bold">{customer.name}</span>
-                </label>
-                <Badge tone={customer.source === "inbound" ? "blue" : "gray"}>
-                  {customer.source === "inbound" ? "Inbound" : "Outbound"}
-                </Badge>
-              </div>
-              <p className="text-sm text-slate-500">{customer.email}</p>
-              <p className="mt-2 text-sm">{customer.phone || "--"} · {customer.language || "--"}</p>
-              <div className="mt-3 flex gap-2">
-                <Button variant="secondary" onClick={() => setCallCustomer(customer)}>
-                  <PhoneCall size={15} />
-                  Call
-                </Button>
-                <Button variant="ghost" onClick={() => openForm(customer)}>
-                  <Edit3 size={15} />
-                  Edit
-                </Button>
-              </div>
-            </article>
-          ))}
-        </div>
+        <aside className="cust-side">
+          <section className="ux-card">
+            <div className="ux-card-head"><h2>Customer snapshot</h2></div>
+            {snapshot ? (
+              <>
+                <div className="cust-snap-head">
+                  <span className="ux-avatar lg">{initials(snapshot.name)}</span>
+                  <div><b>{snapshot.name}</b>{snapshotLead && <LeadPill tier={snapshotLead.tier} />}</div>
+                </div>
+                <dl className="cust-snap">
+                  <div><dt><Phone size={17} /></dt><dd>{snapshot.phone || "No phone"}</dd></div>
+                  <div><dt><Mail size={17} /></dt><dd>{snapshot.email}</dd></div>
+                  <div><dt><Globe size={17} />Preferred language</dt><dd className="cap">{snapshot.language || "—"}</dd></div>
+                  <div><dt><Route size={17} />Source</dt><dd className="cap">{snapshot.source}</dd></div>
+                  <div><dt><Activity size={17} />Last call</dt><dd className="t-green">{lastAnswered ? formatDuration(lastAnswered.duration) : "—"}</dd></div>
+                </dl>
+                <button type="button" className="ux-btn ux-btn-primary wide" onClick={() => setCallCustomer(snapshot)}><Phone size={18} />Call customer</button>
+                <button type="button" className="ux-link cust-snap-more" onClick={() => navigate(`/customers/${snapshot.id}`)}>Open Customer 360 →</button>
+              </>
+            ) : (
+              <Empty icon={Users} title="No customer selected" />
+            )}
+          </section>
 
-        <div className="mt-4 flex items-center justify-between">
-          <Button variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>
-            Previous
-          </Button>
-          <span className="text-sm font-semibold text-slate-500">Page {page} of {pages}</span>
-          <Button variant="secondary" disabled={page === pages} onClick={() => setPage(page + 1)}>
-            Next
-          </Button>
-        </div>
-      </Card>
+          <section className="ux-card">
+            <div className="ux-card-head"><h2><CalendarClock size={20} />Follow-up reminders</h2></div>
+            <ul className="cust-reminders">
+              {followUps.map((log) => {
+                const person = nameById.get(log.customer_id!);
+                return (
+                  <li key={log.id}>
+                    <button type="button" onClick={() => person && setSnapshotId(person.id)}>
+                      <span className="cust-rem-icon tone-violet"><UserRound size={19} /></span>
+                      <span><b>{person?.name || `Customer #${log.customer_id}`}</b><small>{relativeDay(log.followup_time)}</small></span>
+                      <ChevronRight size={18} />
+                    </button>
+                  </li>
+                );
+              })}
+              {unscoredCount > 0 && (
+                <li>
+                  <button type="button" onClick={() => { setLeadFilter("unscored"); setPage(1); }}>
+                    <span className="cust-rem-icon tone-blue"><ListChecks size={19} /></span>
+                    <span><b>Review {unscoredCount} unscored contacts</b><small>Show customers without a lead score</small></span>
+                    <ChevronRight size={18} />
+                  </button>
+                </li>
+              )}
+              {!followUps.length && !unscoredCount && <li className="ux-muted cust-rem-empty">No follow-ups requested on calls yet.</li>}
+            </ul>
+          </section>
+        </aside>
+      </div>
 
       <Modal title={editing ? "Edit customer" : "Add customer"} open={formOpen} onClose={() => setFormOpen(false)}>
         <form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
@@ -672,6 +738,6 @@ export function Customers() {
           ))}
         </div>
       </Drawer>
-    </>
+    </div>
   );
 }

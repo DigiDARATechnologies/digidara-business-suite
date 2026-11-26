@@ -68,3 +68,57 @@
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------- redesign (Nov 2026) */
+.cust-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.cust-main { display: grid; gap: 18px; min-width: 0; }
+.cust-main .ux-kpis { margin-bottom: 0; }
+.cust-side { display: grid; gap: 18px; position: sticky; top: 88px; }
+.cust-list { display: grid; gap: 14px; }
+.cust-filters .ux-search { max-width: 430px; }
+.cust-selection { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 16px; border-radius: 13px; background: var(--accent-soft); color: var(--ink); }
+.cust-selection b { font-size: calc(14.5px * var(--font-scale)); }
+.cust-sel-sep { width: 1px; height: 24px; background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.ux-link.muted { color: var(--muted); font-weight: 600; }
+.cust-table tbody tr { cursor: pointer; }
+.cust-table .cap, .cust-snap .cap { text-transform: capitalize; }
+.cust-table .nowrap { white-space: nowrap; }
+.cust-actions { display: flex; justify-content: center; gap: 8px; }
+.cust-cta { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; background: linear-gradient(100deg, var(--surface), color-mix(in srgb, var(--accent-soft) 70%, var(--surface))) !important; }
+.cust-cta > div { flex: 1; min-width: 220px; }
+.cust-cta b { display: block; color: var(--ink); font-size: calc(17px * var(--font-scale)); font-weight: 750; }
+.cust-cta small { display: block; margin-top: 3px; color: var(--muted); font-size: calc(14px * var(--font-scale)); }
+.cust-cta-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--accent-soft); color: var(--accent); }
+
+.cust-snap-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.cust-snap-head b { display: block; margin-bottom: 4px; color: var(--ink); font-size: calc(16px * var(--font-scale)); font-weight: 750; }
+.cust-snap { display: grid; margin: 0 0 16px; }
+.cust-snap > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: calc(14px * var(--font-scale)); }
+.cust-snap dt { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+.cust-snap dt svg { color: var(--muted); }
+.cust-snap > div:nth-child(-n+2) { justify-content: flex-start; }
+.cust-snap dd { margin: 0; min-width: 0; color: var(--ink); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.cust-snap > div:nth-child(-n+2) dd { text-align: left; font-weight: 500; }
+.ux-btn.wide { width: 100%; }
+.cust-snap-more { display: block; margin: 12px auto 0; font-size: calc(13.5px * var(--font-scale)); }
+.t-green { color: var(--t-green) !important; }
+
+.cust-reminders { display: grid; margin: 0; padding: 0; list-style: none; }
+.cust-reminders li + li { border-top: 1px solid var(--line); }
+.cust-reminders button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }
+.cust-reminders button:hover { background: var(--surface-2); }
+.cust-reminders button > span:nth-child(2) { flex: 1; min-width: 0; }
+.cust-reminders b { display: block; color: var(--ink); font-size: calc(14.5px * var(--font-scale)); font-weight: 700; }
+.cust-reminders small { display: block; color: var(--muted); font-size: calc(13px * var(--font-scale)); }
+.cust-rem-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; }
+.cust-rem-empty { padding: 12px 4px; font-size: calc(13.5px * var(--font-scale)); }
+
+@media (max-width: 1200px) {
+  .cust-layout { grid-template-columns: 1fr; }
+  .cust-side { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .cust-side { grid-template-columns: 1fr; }
+  .cust-filters .ux-search { max-width: none; flex-basis: 100%; }
+  .cust-filters .ux-select { flex: 1; }
+}
