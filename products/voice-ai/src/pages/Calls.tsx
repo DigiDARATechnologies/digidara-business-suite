@@ -14,16 +14,19 @@ import type { CallLog } from "../types";
 import { formatDuration } from "../utils/formatDuration";
 import { callFullSummary, callQuickSummary } from "../utils/callSummary";
 import { inboundCallerLabel } from "../utils/callHeading";
+import { callLeadTier } from "../utils/leads";
 import { isLiveStatus, normalizedStatus, statusTone } from "../utils/statusBadge";
 import "./Calls.css";
 
 const PAGE_SIZE = 15;
+/** Must match the Calls.css breakpoint that shows the preview panel. Below
+ *  it the panel is hidden, so a row click opens the full call page instead. */
+const PREVIEW_MEDIA = "(min-width: 1601px)";
 const TONE: Record<string, string> = { green: "tone-green", amber: "tone-amber", red: "tone-rose", blue: "tone-blue", gray: "plain" };
 const LEAD: Record<string, { label: string; tone: string }> = {
   hot: { label: "Hot", tone: "tone-green" },
   warm: { label: "Warm", tone: "tone-amber" },
   cold: { label: "Cold", tone: "tone-blue" },
-  unqualified: { label: "Unqualified", tone: "plain" },
 };
 
 function parsed(value?: string | null): Date | null {
@@ -47,8 +50,9 @@ function StatusPill({ log }: { log: CallLog }) {
   return <span className={`ux-pill dot status-pill ${TONE[statusTone(log.status, log.call_status)] || "plain"}`}>{normalizedStatus(log.status, log.call_status)}</span>;
 }
 
-function LeadPill({ value }: { value?: string | null }) {
-  const lead = value ? LEAD[value] : undefined;
+function LeadPill({ log }: { log: CallLog }) {
+  const tier = callLeadTier(log);
+  const lead = tier ? LEAD[tier] : undefined;
   return lead ? <span className={`ux-pill ${lead.tone}`}>{lead.label}</span> : <span className="ux-muted">—</span>;
 }
 
@@ -132,7 +136,7 @@ export function Calls() {
 
   // Wide screens show the call in the side panel; narrow ones open the full call page.
   function openRow(log: CallLog) {
-    if (window.matchMedia("(min-width: 1201px)").matches) setSelectedId(log.id);
+    if (window.matchMedia(PREVIEW_MEDIA).matches) setSelectedId(log.id);
     else navigate(`/calls/${log.id}`);
   }
 
@@ -143,7 +147,7 @@ export function Calls() {
       filtered.map((l) => [
         parsed(l.created_at) ? format(parsed(l.created_at) as Date, "yyyy-MM-dd HH:mm") : "",
         nameOf(l), l.campaign_id ? campaignMap.get(l.campaign_id) || "" : "", l.call_direction || "",
-        normalizedStatus(l.status, l.call_status), l.qualification || "", l.lead_score ?? "", l.duration ?? "",
+        normalizedStatus(l.status, l.call_status), callLeadTier(l) || "", l.lead_score ?? "", l.duration ?? "",
         l.is_abnormal ? "Review" : "Normal", callQuickSummary(l),
       ]),
     );
@@ -233,7 +237,7 @@ export function Calls() {
                     </td>
                     <td><DirectionPill value={log.call_direction} /></td>
                     <td><StatusPill log={log} /></td>
-                    <td><LeadPill value={log.qualification} /></td>
+                    <td><LeadPill log={log} /></td>
                     <td>{log.is_abnormal ? <span className="ux-pill tone-rose"><AlertTriangle size={13} />Review</span> : <span className="ux-pill tone-green">Normal</span>}</td>
                     <td className="num calls-strong"><DurationCell log={log} /></td>
                     <td className="calls-date-cell">{parsed(log.created_at) ? <><b>{format(parsed(log.created_at) as Date, "d MMM yyyy")}</b><small>{format(parsed(log.created_at) as Date, "h:mm a")}</small></> : "—"}</td>
@@ -276,7 +280,7 @@ function CallPreview({ log, name, campaign, onOpen }: { log: CallLog; name: stri
       <div className="calls-prev-pills">
         <StatusPill log={log} />
         {log.call_direction && <DirectionPill value={log.call_direction} />}
-        {log.qualification && <LeadPill value={log.qualification} />}
+        {callLeadTier(log) && <LeadPill log={log} />}
       </div>
       <button type="button" className="ux-btn ux-btn-primary wide calls-prev-open" onClick={onOpen}><ExternalLink size={17} />Open full call</button>
 

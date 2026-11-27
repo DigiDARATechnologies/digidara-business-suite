@@ -295,7 +295,7 @@ Required fields:
   "quick_summary": "One specific sentence under 120 characters describing the customer and outcome",
   "lead_score": 0,
   "lead_status": "interested",
-  "qualification": "unqualified",
+  "qualification": "hot, warm or cold",
   "commitment_evidence": null,
   "unresolved_requests": "Unanswered requests and expressed frustration, or null",
   "status": "completed",
@@ -311,8 +311,8 @@ Required fields:
 Lead scoring rules — be precise:
 - lead_score 80-100 → qualification "hot": Customer explicitly confirmed a purchase, booking, enrolment or service commitment with a specific timeline
 - lead_score 50-79 → qualification "warm": Showed genuine interest, asked detailed questions about the offered products/services/prices, no firm date yet
-- lead_score 20-49 → qualification "cold": Lukewarm, hesitant, needs more convincing, asked for callback without commitment
-- lead_score 0-19 → qualification "unqualified": Not interested, wrong number, didn't engage, busy and hung up
+- lead_score 0-49 → qualification "cold": Lukewarm, hesitant, needs more convincing, asked for callback without commitment, not interested, wrong number, didn't engage, busy and hung up
+- qualification is ALWAYS exactly one of "hot", "warm" or "cold" — never "unqualified" or any other value.
 - Do not default to "cold" just because the call ended without a firm date. A customer who asked several substantive questions and engaged without hesitation or objection is "warm", even if they end the call politely without committing. Reserve "cold" for calls where the customer actually showed hesitation, reluctance, or needed convincing.
 
 lead_status values (pick exactly one):

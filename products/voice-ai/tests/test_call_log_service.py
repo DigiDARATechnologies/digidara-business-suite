@@ -267,3 +267,56 @@ class ExtractLeadFieldsMarkerTests(unittest.TestCase):
              patch.object(groq_service, "_chat_completion_via_openai", side_effect=RuntimeError("down")):
             failed = lead_extraction_service.extract_lead_fields("user: tell me more")
         self.assertNotIn("extracted", failed)
+
+
+class ThreeTierLeadTests(unittest.TestCase):
+    """Nov 2026: Call History showed "Unqualified" for customers who talked.
+    Every call where the customer spoke must be rated hot, warm or cold."""
+
+    def test_analysis_unqualified_becomes_cold_when_customer_spoke(self):
+        db, cursor = _mock_db(_base_row())
+        analysis = json.dumps({
+            "summary": "s", "quick_summary": "q", "lead_score": 10,
+            "lead_status": "not_interested", "qualification": "unqualified",
+            "status": "completed", "followup_date": "N/A",
+            "joining_date": "N/A", "reminder_consent": "not_asked",
+        })
+        with patch.object(groq_service, "analyze_conversation", return_value=analysis):
+            call_log_service.finalize_call_log(db, "sid-3t", "completed", 84, transcript="user: not now\nassistant: ok")
+        self.assertEqual("cold", _update_params(cursor)[8])
+
+    def test_skipped_analysis_with_column_default_is_rated(self):
+        # Analysis skipped (summary reusable) and the column still holds its
+        # 'unqualified' default: the stored score decides the tier.
+        db, cursor = _mock_db(_base_row(
+            summary="Asked about plans.", quick_summary="Asked about plans.",
+            lead_score=64, qualification="unqualified",
+        ))
+        with patch.object(groq_service, "analyze_conversation") as analyze:
+            call_log_service.finalize_call_log(db, "sid-3s", "completed", 84, transcript="user: what plans?\nassistant: two")
+            analyze.assert_not_called()
+        self.assertEqual("warm", _update_params(cursor)[8])
+
+    def test_tier_rules(self):
+        tier = call_log_service.three_tier_lead
+        self.assertEqual("hot", tier("hot", 90, "user: yes"))
+        self.assertEqual("hot", tier(None, 85, "user: yes"))
+        self.assertEqual("warm", tier("unqualified", 55, "user: tell me"))
+        self.assertEqual("cold", tier("unqualified", 5, "user: no"))
+        self.assertEqual("cold", tier(None, None, "customer: hmm"))
+        self.assertEqual("warm", tier(None, None, "user: sure", "interested"))
+        # No customer words: nothing to rate.
+        self.assertEqual("unqualified", tier("unqualified", None, "assistant: hello?\nuser:   "))
+
+    def test_extraction_never_returns_unqualified_for_a_rating(self):
+        from app.services import lead_extraction_service
+        self.assertEqual("cold", lead_extraction_service.tier_from_score(5))
+        with patch.object(lead_extraction_service, "client", None), \
+             patch.object(groq_service, "_chat_completion_via_openai",
+                          return_value='{"lead_score": 8, "qualification": "unqualified"}'):
+            out = lead_extraction_service.extract_lead_fields("user: no thanks")
+        self.assertEqual("cold", out["qualification"])
+
+    def test_analysis_prompt_offers_only_three_tiers(self):
+        self.assertNotIn('qualification "unqualified"', groq_service.ANALYSIS_PROMPT)
+        self.assertIn('exactly one of "hot", "warm" or "cold"', groq_service.ANALYSIS_PROMPT)

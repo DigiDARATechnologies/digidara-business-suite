@@ -14,6 +14,7 @@ import { Skeleton } from "../components/ui/Skeleton";
 import { Empty, PageHeader, UxCard, downloadCsv, initials, isAnswered, isQualified, parseDate } from "../components/ux/Ux";
 import type { CallLog } from "../types";
 import { formatDuration } from "../utils/formatDuration";
+import { callLeadTier } from "../utils/leads";
 import { normalizedStatus } from "../utils/statusBadge";
 import "./Analytics.css";
 
@@ -27,7 +28,7 @@ const TIERS: Array<{ key: string; label: string; color: string }> = [
   { key: "hot", label: "Hot", color: C.rose },
   { key: "warm", label: "Warm", color: C.amber },
   { key: "cold", label: "Cold", color: C.blue },
-  { key: "unqualified", label: "Unqualified", color: C.gray },
+  { key: "none", label: "Not rated", color: C.gray },
 ];
 const DURATION_BUCKETS: Array<{ label: string; min: number; max: number }> = [
   { label: "< 15s", min: 0, max: 15 },
@@ -190,7 +191,7 @@ export function Analytics() {
 
   /* --------------------------- lead mix */
   const rated = current.filter(isAnswered);
-  const mix = TIERS.map((t) => ({ ...t, calls: rated.filter((c) => (t.key === "unqualified" ? !c.qualification || c.qualification === "unqualified" : c.qualification === t.key)) }))
+  const mix = TIERS.map((t) => ({ ...t, calls: rated.filter((c) => (callLeadTier(c) || "none") === t.key) }))
     .map((t) => ({ ...t, value: t.calls.length }));
 
   /* --------------------------- heatmap (weekday x hour) */
@@ -577,7 +578,7 @@ function DrillDown({ drill, onClose, customerName, campaignName, onOpenCall }: {
         </div>
         <div className="an-drawer-actions">
           <button type="button" className="ux-btn small" onClick={() => downloadCsv("analytics-drilldown", ["Date", "Customer", "Campaign", "Status", "Lead", "Score", "Duration (s)", "Spend (INR)"],
-            rows.map((c) => [c.created_at || "", name(c), c.campaign_id ? campaignName.get(c.campaign_id) || "" : "", normalizedStatus(c.status, c.call_status), c.qualification || "", c.lead_score ?? "", c.duration ?? "", cost(c).toFixed(2)]))}>
+            rows.map((c) => [c.created_at || "", name(c), c.campaign_id ? campaignName.get(c.campaign_id) || "" : "", normalizedStatus(c.status, c.call_status), callLeadTier(c) || "", c.lead_score ?? "", c.duration ?? "", cost(c).toFixed(2)]))}>
             <Download size={15} />Export these calls
           </button>
         </div>
@@ -592,7 +593,7 @@ function DrillDown({ drill, onClose, customerName, campaignName, onOpenCall }: {
                 </span>
                 <span className="an-drawer-meta">
                   <span className={`ux-pill dot cap ${isAnswered(c) ? "tone-green" : "tone-rose"}`}>{normalizedStatus(c.status, c.call_status)}</span>
-                  <small>{formatDuration(c.duration)}{c.qualification && c.qualification !== "unqualified" ? ` · ${c.qualification}` : ""}</small>
+                  <small>{formatDuration(c.duration)}{callLeadTier(c) ? ` · ${callLeadTier(c)}` : ""}</small>
                 </span>
                 <ChevronRight size={16} className="ux-muted" />
               </button>

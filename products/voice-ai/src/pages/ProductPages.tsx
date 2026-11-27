@@ -9,7 +9,7 @@ import { sendChatMessage } from "../api/chat";
 import { useAnalyticsReport, useDashboardSummary, useSystemData, useUsageSummary } from "../api/insights";
 import { useKBDocuments, useKBStatus } from "../api/knowledgeBase";
 import { getErrorMessage } from "../api/client";
-import { buildLeads, tierLabel } from "../utils/leads";
+import { buildLeads, callLeadTier, tierLabel } from "../utils/leads";
 import type { LeadTier } from "../utils/leads";
 import { buildCallListFile } from "../utils/callQueue";
 import { Modal } from "../components/ui/Modal";
@@ -180,7 +180,7 @@ export function CallDetail(){
         <h2>Call summary</h2>
         <p className="whitespace-pre-wrap leading-7">{callFullSummary(x)}</p>
         <h2>Outcome & usage</h2>
-        <Table headers={["Field","Value"]} rows={[["Provider",x.provider||"—"],["Qualification",x.qualification||"—"],["End reason",x.conversation_end_reason?.replace(/_/g," ")||"—"],["Model",x.realtime_model||"—"],["Input audio tokens",x.input_audio_tokens||0],["Output audio tokens",x.output_audio_tokens||0],["Estimated OpenAI (USD)",`$${Number(x.estimated_openai_cost_usd||0).toFixed(6)}`],["Recorded Plivo (USD)",`$${Number(x.estimated_telephony_cost_usd||0).toFixed(6)}`]]}/>
+        <Table headers={["Field","Value"]} rows={[["Provider",x.provider||"—"],["Lead",callLeadTier(x)?`${callLeadTier(x)} lead`:"—"],["End reason",x.conversation_end_reason?.replace(/_/g," ")||"—"],["Model",x.realtime_model||"—"],["Input audio tokens",x.input_audio_tokens||0],["Output audio tokens",x.output_audio_tokens||0],["Estimated OpenAI (USD)",`$${Number(x.estimated_openai_cost_usd||0).toFixed(6)}`],["Recorded Plivo (USD)",`$${Number(x.estimated_telephony_cost_usd||0).toFixed(6)}`]]}/>
       </article>
     </section>
   </>

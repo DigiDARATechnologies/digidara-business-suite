@@ -39,14 +39,14 @@ these fields:
   "budget": "Any budget or pricing constraint the customer mentioned, else null",
   "timeline": "When the customer wants to start/join/be contacted, else null",
   "lead_score": 0,
-  "qualification": "One of: hot, warm, cold, unqualified"
+  "qualification": "Exactly one of: hot, warm, cold"
 }
 
 Scoring guide for lead_score (0-100):
 - 80-100 (hot): explicitly confirmed interest AND a concrete timeline/joining date.
 - 50-79 (warm): genuine interest expressed but timeline/budget still undecided.
-- 20-49 (cold): lukewarm interest, lots of hesitation, or asked to be called back much later.
-- 0-19 (unqualified): explicitly not interested, wrong number, or no answer.
+- 0-49 (cold): lukewarm interest, lots of hesitation, asked to be called back much later, explicitly not interested, wrong number, or no answer.
+- qualification is always hot, warm or cold — never "unqualified".
 
 Rules:
 - If a field was never mentioned, use null (not an empty string, not a guess).
@@ -115,7 +115,7 @@ def extract_lead_fields(conversation_text: str) -> Dict[str, Any]:
         except (TypeError, ValueError):
             result["lead_score"] = 0
 
-        if result.get("qualification") not in ("hot", "warm", "cold", "unqualified"):
+        if result.get("qualification") not in ("hot", "warm", "cold"):
             result["qualification"] = tier_from_score(result["lead_score"])
 
         # Marks a real model rating, so callers can tell it apart from the
@@ -132,6 +132,4 @@ def tier_from_score(score: int) -> str:
         return "hot"
     if score >= 50:
         return "warm"
-    if score >= 20:
-        return "cold"
-    return "unqualified"
+    return "cold"

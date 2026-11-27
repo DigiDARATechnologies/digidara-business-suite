@@ -46,6 +46,21 @@ export function isConversation(call: CallLog): boolean {
   return call.status === "completed" && Number(call.duration || 0) > 0;
 }
 
+/** Hot / warm / cold for one call, or null when the customer never talked.
+ *  Older calls were stored as "unqualified" (a fourth tier the analysis no
+ *  longer uses); a real conversation among them is shown by its score, the
+ *  same rule the backend now applies (80+ hot, 50+ warm, else cold). */
+export function callLeadTier(call: CallLog): "hot" | "warm" | "cold" | null {
+  const q = String(call.qualification || "").toLowerCase();
+  if (q === "hot" || q === "warm" || q === "cold") return q;
+  if (!isConversation(call)) return null;
+  const score = call.lead_score;
+  if (score === null || score === undefined) return call.lead_status === "interested" ? "warm" : "cold";
+  if (score >= 80) return "hot";
+  if (score >= 50) return "warm";
+  return "cold";
+}
+
 export function buildLeads(customers: Customer[], callLogs: CallLog[]): DerivedLead[] {
   const callsByCustomer = new Map<number, CallLog[]>();
   callLogs.forEach((log) => {

@@ -18,6 +18,45 @@ def verified_lead_rating(analysis, transcript, score, qualification):
     return score, qualification
 
 
+LEAD_TIERS = ("hot", "warm", "cold")
+
+
+def customer_spoke(transcript: str) -> bool:
+    """True when the transcript holds at least one non-empty customer turn."""
+    for line in (transcript or "").splitlines():
+        speaker, sep, text = line.partition(":")
+        if sep and speaker.strip().lower() in ("user", "customer") and text.strip():
+            return True
+    return False
+
+
+def three_tier_lead(qualification, score, transcript, lead_status=None) -> str:
+    """Rate every call where the customer spoke as hot, warm or cold.
+
+    Nov 2026: Call History showed "Unqualified" for customers who talked
+    (the analysis prompt had a fourth 0-19 tier, and the call_logs column
+    defaults to 'unqualified' when the analysis is skipped or fails). Only a
+    call with no customer words keeps 'unqualified', which the UI shows as
+    no rating rather than a lead tier.
+    """
+    tier = str(qualification or "").strip().lower()
+    if tier in LEAD_TIERS:
+        return tier
+    if not customer_spoke(transcript):
+        return "unqualified"
+    try:
+        value = int(score) if score is not None else None
+    except (TypeError, ValueError):
+        value = None
+    if value is None:
+        return "warm" if lead_status == "interested" else "cold"
+    if value >= 80:
+        return "hot"
+    if value >= 50:
+        return "warm"
+    return "cold"
+
+
 def row_to_dict(row: Any) -> Dict[str, Any]:
     """Helper to convert a row object to a standard Python dictionary."""
     if not row:
@@ -412,6 +451,8 @@ def finalize_call_log(
         ]
         summary = "\n".join(part for part in [summary, *appointment_lines] if part)
 
+    qualification = three_tier_lead(qualification, lead_score, transcript or "", lead_status)
+
     cursor.execute(
         """UPDATE call_logs
            SET status = %s, call_status = %s, duration = GREATEST(COALESCE(duration,0),%s),
@@ -492,7 +533,7 @@ def finalize_call_log(
             if lead_score is None and lead_fields.get("extracted"):
                 try:
                     extracted_score = int(lead_fields.get("lead_score") or 0)
-                    extracted_tier = lead_fields.get("qualification") or "unqualified"
+                    extracted_tier = three_tier_lead(lead_fields.get("qualification"), extracted_score, transcript)
                     cursor.execute(
                         "UPDATE call_logs SET lead_score=%s, qualification=%s WHERE id=%s AND lead_score IS NULL",
                         (extracted_score, extracted_tier, log["id"]),
