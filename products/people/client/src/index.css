@@ -1394,16 +1394,28 @@
   overflow-wrap: anywhere;
 }
 
-/* 9 columns: # | Employee | Basic | Allowances | PF | Net | Status | Paid on | Actions */
-.employee-payments-page .salary-records-table th:nth-child(1) { width: 5%; }
-.employee-payments-page .salary-records-table th:nth-child(2) { width: 15%; }
-.employee-payments-page .salary-records-table th:nth-child(3) { width: 9%; }
-.employee-payments-page .salary-records-table th:nth-child(4) { width: 9%; }
-.employee-payments-page .salary-records-table th:nth-child(5) { width: 9%; }
-.employee-payments-page .salary-records-table th:nth-child(6) { width: 10%; }
-.employee-payments-page .salary-records-table th:nth-child(7) { width: 9%; }
-.employee-payments-page .salary-records-table th:nth-child(8) { width: 10%; }
-.employee-payments-page .salary-records-table th:nth-child(9) { width: 24%; }
+/* 8 columns: Employee | Basic | Allowances | PF | Net | Status | Paid on | Actions */
+.employee-payments-page .salary-records-table th:nth-child(1) { width: 17%; }
+.employee-payments-page .salary-records-table th:nth-child(2) { width: 10%; }
+.employee-payments-page .salary-records-table th:nth-child(3) { width: 10%; }
+.employee-payments-page .salary-records-table th:nth-child(4) { width: 8%; }
+.employee-payments-page .salary-records-table th:nth-child(5) { width: 10%; }
+.employee-payments-page .salary-records-table th:nth-child(6) { width: 9%; }
+.employee-payments-page .salary-records-table th:nth-child(7) { width: 11%; }
+.employee-payments-page .salary-records-table th:nth-child(8) { width: 25%; }
+
+.employee-payments-page .salary-records-table td { vertical-align: middle; }
+.employee-payments-page .salary-records-table td:first-child { overflow-wrap: normal; word-break: normal; }
+.employee-payments-page .salary-records-table td:last-child > div {
+  flex-wrap: nowrap !important;
+  gap: 0.4rem !important;
+}
+.employee-payments-page .salary-records-table td:last-child .salary-row-btn,
+.employee-payments-page .salary-records-table td:last-child button {
+  padding-left: 0.55rem !important;
+  padding-right: 0.55rem !important;
+  white-space: nowrap;
+}
 
 .employee-payments-page .salary-record-actions {
   width: 100%;
@@ -1478,7 +1490,7 @@
     text-transform: uppercase;
   }
 
-  .employee-payments-page .salary-records-row td:nth-child(2),
+  .employee-payments-page .salary-records-row td:nth-child(1),
   .employee-payments-page .salary-records-row td:last-child {
     grid-column: 1 / -1;
   }
@@ -1512,7 +1524,7 @@
   }
 
   .employee-payments-page .salary-records-row td,
-  .employee-payments-page .salary-records-row td:nth-child(2),
+  .employee-payments-page .salary-records-row td:nth-child(1),
   .employee-payments-page .salary-records-row td:last-child {
     grid-column: 1;
   }

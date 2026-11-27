@@ -382,7 +382,7 @@ export default function SalaryHistory() {
                                                     </Avatar>
                                                     <div className="min-w-0">
                                                         <div className="truncate font-black text-sm text-[#1F2937] uppercase tracking-tight">{r.first_name} {r.last_name}</div>
-                                                        <div className="truncate text-[10px] text-[#6B7280] font-bold">#{r.employee_id} · {r.department || "Department not set"}</div>
+                                                        <div className="truncate text-[10px] text-[#6B7280] font-bold">{r.department || "Department not set"}</div>
                                                     </div>
                                                 </div>
                                             </TableCell>
@@ -569,7 +569,7 @@ export default function SalaryHistory() {
                             return (
                                 <div className="p-6 space-y-2">
                                     <div className="flex items-center justify-between pb-2">
-                                        <span className="text-xs font-bold text-[#6B7280]">#{receiptEmp.employee_id} · {receiptEmp.department || "-"}</span>
+                                        <span className="text-xs font-bold text-[#6B7280]">{receiptEmp.department || "-"}</span>
                                         <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest ${statusBadge(receiptEmp.status)}`}>
                                             {paid ? `Paid ${formatPaymentDate(receiptEmp.payment_date)}` : "Not paid yet"}
                                         </span>
