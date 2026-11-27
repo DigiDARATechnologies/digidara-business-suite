@@ -169,7 +169,6 @@ export default function Leads() {
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
   const [exporting, setExporting] = useState(false);
-  const [duplicates, setDuplicates] = useState([]);
   const [leadTimeline, setLeadTimeline] = useState([]);
   const [followupData, setFollowupData] = useState({ history: [] });
   const [followupDraft, setFollowupDraft] = useState("");
@@ -689,15 +688,6 @@ export default function Leads() {
       .catch(() => setToast({ type: "error", message: "AI classification failed" }));
   };
 
-  const scoreAll = () => {
-    api.post("/leads/score-all")
-      .then(({ data }) => {
-        setToast({ type: "success", message: `${data.updated} leads scored` });
-        load();
-      })
-      .catch(() => setToast({ type: "error", message: "Bulk AI scoring failed" }));
-  };
-
   const openLead = (lead) => {
     setDrawer(lead);
     api.get(`/leads/${lead.id}/timeline`)
@@ -916,15 +906,6 @@ export default function Leads() {
       .finally(() => setCallingLeadId(null));
   };
 
-  const findDuplicates = () => {
-    api.get("/leads/duplicates")
-      .then(({ data }) => {
-        setDuplicates(data);
-        setToast({ type: data.length ? "success" : "success", message: data.length ? `${data.length} duplicate groups found` : "No duplicates found" });
-      })
-      .catch(() => setToast({ type: "error", message: "Duplicate check failed" }));
-  };
-
   const generateFollowup = () => {
     api.post(`/ai-followups/lead/${drawer.id}/generate`)
       .then(({ data }) => {
@@ -1090,8 +1071,6 @@ export default function Leads() {
             {syncingAutomation[channel] ? `Syncing ${label}...` : `Sync ${label}`}
           </button>
         ))}
-        <button type="button" onClick={findDuplicates}>Find duplicates</button>
-        {hasAIScoring && can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
       </div>
       {searchParams.get("source_system") === "voice_ai" && <div className="filter-chip-row"><Badge tone="teal">Showing Voice AI leads</Badge> <button type="button" className="link-btn" onClick={() => { const next = new URLSearchParams(searchParams); next.delete("source_system"); setSearchParams(next); }}>Show all leads</button></div>}
 
@@ -1106,7 +1085,6 @@ export default function Leads() {
         </div>
       </Card>}
 
-      {!!duplicates.length && <Card className="duplicate-list"><div className="card-head"><div><h2>Possible duplicates</h2><small>Review leads sharing the same phone or email.</small></div><button className="ghost-action compact" onClick={() => setDuplicates([])}>Close</button></div>{duplicates.map((group) => <div key={group.match}><strong>{group.match}</strong><span>{group.leads.map((lead) => lead.name).join(", ")}</span></div>)}</Card>}
 
       {view === "table" ? (
         <section className="lead-results">
