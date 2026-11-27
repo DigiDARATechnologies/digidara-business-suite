@@ -517,6 +517,20 @@ export default function Leads() {
     setAdvancedOpen(true);
   };
 
+  const activeSavedView = appliedFilterCount > 0
+    ? savedViews.find((item) => advancedFilterKeys.every((key) => String(appliedAdvanced[key] || "") === String(item.filters?.[key] || "")))
+    : null;
+  const activeSavedViewId = activeSavedView ? String(activeSavedView.id) : "";
+
+  const selectSavedViewQuick = (id) => {
+    if (!id) {
+      clearMoreFilters();
+      return;
+    }
+    const item = savedViews.find((viewItem) => String(viewItem.id) === id);
+    if (item) applyAdvancedFilters(item.filters || {});
+  };
+
   const deleteSavedView = (item) => {
     if (deletingViewId) return;
     setDeletingViewId(item.id);
@@ -1009,6 +1023,13 @@ export default function Leads() {
           <div className="lead-view-actions">
             <button type="button" className={view === "table" ? "active" : ""} onClick={() => setView("table")}><IconLayoutList size={16} />Table</button>
             <button type="button" className={view === "pipeline" ? "active" : ""} onClick={() => setView("pipeline")}><IconColumns3 size={16} />Pipeline</button>
+            <label className="saved-view-quick-select" title="Saved views">
+              <IconFilter size={15} aria-hidden="true" />
+              <select value={activeSavedViewId} onChange={(e) => selectSavedViewQuick(e.target.value)} aria-label="Saved views" disabled={!savedViews.length}>
+                <option value="">{savedViews.length ? `Saved views (${savedViews.length})` : "No saved views"}</option>
+                {savedViews.map((item) => <option value={String(item.id)} key={item.id}>{item.name}</option>)}
+              </select>
+            </label>
             <button type="button" className={advancedOpen ? "active" : ""} aria-expanded={advancedOpen} aria-controls="lead-more-filters" onClick={() => setAdvancedOpen((value) => !value)}><IconFilter size={16} />More filters{appliedFilterCount > 0 && <b className="filter-count">{appliedFilterCount}</b>}</button>
             <button type="button" onClick={clearAllFilters} disabled={!hasActiveLeadFilters}><IconX size={16} />Clear filters</button>
           </div>

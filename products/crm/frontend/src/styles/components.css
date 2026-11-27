@@ -3762,6 +3762,22 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
 .lead-status-tabs button.active, .lead-view-actions button.active { border-color: transparent; background: linear-gradient(135deg, var(--primary), #33208c); color: #fff; }
 .lead-view-actions { flex: 0 0 auto; }
 .lead-view-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.lead-smart-filter .lead-view-actions .saved-view-quick-select { position: relative; display: inline-flex; align-items: center; gap: 0; min-width: 0; }
+.lead-smart-filter .lead-view-actions .saved-view-quick-select > svg { position: absolute; left: 11px; color: var(--primary-dark); pointer-events: none; }
+.lead-smart-filter .lead-view-actions .saved-view-quick-select select {
+  width: auto;
+  min-width: 170px;
+  max-width: 240px;
+  min-height: 38px;
+  padding: 0 30px 0 32px;
+  border: 1px solid var(--border);
+  background-color: var(--surface-raised);
+  color: var(--text2);
+  font-weight: 900;
+  cursor: pointer;
+}
+.lead-smart-filter .lead-view-actions .saved-view-quick-select select:hover:not(:disabled) { border-color: var(--border-strong); color: var(--primary-dark); }
+.lead-smart-filter .lead-view-actions .saved-view-quick-select select:disabled { cursor: not-allowed; opacity: .7; }
 .lead-utility-actions { margin-top: -10px; }
 .lead-utility-actions button { min-height: 34px; border-style: dashed; background: transparent; font-size: 11px; }
 .lead-utility-actions .lead-import-action {
@@ -3950,6 +3966,8 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
   .hidden-smart-filters .restore-all-filters { margin-left: 0; }
   .lead-view-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lead-view-actions button { min-width: 0; padding-inline: 7px; font-size: 11px; }
+  .lead-smart-filter .lead-view-actions .saved-view-quick-select { grid-column: 1 / -1; order: 1; }
+  .lead-smart-filter .lead-view-actions .saved-view-quick-select select { width: 100%; max-width: none; }
   .lead-utility-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .lead-utility-actions button { width: 100%; }
   .lead-bulk-controls { grid-template-columns:1fr; }
