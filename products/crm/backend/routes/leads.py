@@ -372,6 +372,17 @@ def active_leads():
     return scoped().filter(Lead.status != "won")
 
 
+def multi_value_arg(args, key):
+    """Return the distinct non-blank values of a comma-separated filter."""
+    values = []
+    for raw in args.getlist(key) if hasattr(args, "getlist") else [args.get(key)]:
+        for part in str(raw or "").split(","):
+            value = part.strip()
+            if value and value not in values:
+                values.append(value)
+    return values
+
+
 def filtered_leads(args):
     """Apply the same filters to the Leads table and its CSV export."""
     q = scoped()
@@ -392,35 +403,54 @@ def filtered_leads(args):
             (Lead.lead_form_key.is_(None) & (Lead.lead_category == form["kind"]))
         )
 
-    if args.get("stage") == "open":
+    # Dropdown filters accept several comma-separated values ("won,lost"),
+    # matched with OR. A single value behaves exactly as before.
+    statuses = multi_value_arg(args, "status")
+    open_stage = args.get("stage") == "open"
+    if open_stage and statuses:
+        q = q.filter(Lead.status.in_(list(dict.fromkeys(["new", "contacted", "qualified", *statuses]))))
+    elif open_stage:
         q = q.filter(Lead.status.in_(["new", "contacted", "qualified"]))
-    for key in ("status", "assigned_to", "lead_category", "source_system"):
-        if args.get(key):
-            q = q.filter(getattr(Lead, key) == args[key])
+    elif statuses:
+        q = q.filter(Lead.status.in_(statuses))
+    for key in ("assigned_to", "lead_category"):
+        values = multi_value_arg(args, key)
+        if values:
+            q = q.filter(getattr(Lead, key).in_(values))
 
-    tag = args.get("tag") or args.get("classification")
-    if tag and tag != "all":
-        q = q.filter(Lead.tag == tag)
+    tags = [value for value in multi_value_arg(args, "tag") or multi_value_arg(args, "classification") if value != "all"]
+    if tags:
+        q = q.filter(Lead.tag.in_(tags))
 
-    source = args.get("source")
-    if source in {"chatbot", "whatsapp", "instagram", "messenger"}:
-        q = q.filter(or_(
-            and_(Lead.source_system == "chatbot", Lead.source_channel == source),
-            and_(or_(Lead.source_system.is_(None), Lead.source_system != "chatbot"), Lead.source == source),
-        ))
-    elif source:
-        q = q.filter(Lead.source == source)
+    # Source options and the Voice AI / Automation system options are one
+    # dropdown, so picking from both means "either", not "both".
+    source_matches = []
+    for source in multi_value_arg(args, "source"):
+        if source in {"chatbot", "whatsapp", "instagram", "messenger"}:
+            source_matches.append(or_(
+                and_(Lead.source_system == "chatbot", Lead.source_channel == source),
+                and_(or_(Lead.source_system.is_(None), Lead.source_system != "chatbot"), Lead.source == source),
+            ))
+        else:
+            source_matches.append(Lead.source == source)
+    source_systems = multi_value_arg(args, "source_system")
+    if source_systems:
+        source_matches.append(Lead.source_system.in_(source_systems))
+    if source_matches:
+        q = q.filter(or_(*source_matches))
 
     if args.get("city"):
         q = q.filter(Lead.city.ilike(f"%{args['city']}%"))
     if args.get("service"):
         q = q.filter(Lead.service.ilike(f"%{args['service']}%"))
-    if args.get("lost_reason"):
-        raw_reason = args["lost_reason"].strip()
+    reason_matches = []
+    for raw_reason in multi_value_arg(args, "lost_reason"):
         if raw_reason.lower() == "not specified":
-            q = q.filter((Lead.lost_reason.is_(None)) | (func.trim(Lead.lost_reason) == ""))
+            reason_matches.append((Lead.lost_reason.is_(None)) | (func.trim(Lead.lost_reason) == ""))
         else:
-            q = q.filter(Lead.lost_reason == canonical_lost_reason(raw_reason))
+            reason_matches.append(Lead.lost_reason == canonical_lost_reason(raw_reason))
+    if reason_matches:
+        q = q.filter(or_(*reason_matches))
     if args.get("min_value"):
         q = q.filter(Lead.deal_value >= int(args["min_value"]))
     if args.get("max_value"):

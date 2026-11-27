@@ -16,6 +16,7 @@ import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import { lostReasonOptions } from "../constants/leadOptions.js";
+import MultiSelectDropdown, { splitMultiValue } from "../components/UI/MultiSelectDropdown.jsx";
 import { sentenceCase } from "../utils/text.js";
 import { activeSources, fallbackLeadCustomization, fieldValue, labelMap } from "../utils/leadCustomization.js";
 import CustomFields, { CustomField } from "../components/shared/CustomFields.jsx";
@@ -91,8 +92,8 @@ const emptyAdvanced = {
 const removedAdvancedFilterKeys = ["expected_from", "expected_to"];
 const emptySmartFilters = {
   search: "",
-  source: "",
-  status: "",
+  source: [],
+  status: [],
   created_from: "",
   created_to: "",
 };
@@ -208,7 +209,6 @@ export default function Leads() {
   const canAssignLead = can(user, "leads", "assign");
   const canBulkLead = canUpdateLead || canAssignLead || canDeleteLead;
   const categoryFilter = searchParams.get("form_key") || "all";
-  const filter = statusFromSearch(searchParams);
   const perPage = view === "table" ? 20 : 200;
   const appliedAdvanced = advancedFromSearch(searchParams);
   const appliedFilterCount = advancedFilterKeys.filter((key) => appliedAdvanced[key]).length;
@@ -405,11 +405,15 @@ export default function Leads() {
     ["search", "source", "source_system", "status", "stage", "created_from", "created_to"].forEach((key) => next.delete(key));
     const search = smartFilters.search.trim();
     if (search) next.set("search", search);
-    if (smartFilters.source === VOICE_AI_SOURCE) next.set("source_system", "voice_ai");
-    else if (smartFilters.source === AUTOMATION_SOURCE) next.set("source_system", "chatbot");
-    else if (smartFilters.source) next.set("source", smartFilters.source);
-    if (smartFilters.status === "open") next.set("stage", "open");
-    else if (smartFilters.status) next.set("status", smartFilters.status);
+    const sourceSystems = [];
+    if (smartFilters.source.includes(VOICE_AI_SOURCE)) sourceSystems.push("voice_ai");
+    if (smartFilters.source.includes(AUTOMATION_SOURCE)) sourceSystems.push("chatbot");
+    const plainSources = smartFilters.source.filter((value) => value !== VOICE_AI_SOURCE && value !== AUTOMATION_SOURCE);
+    if (sourceSystems.length) next.set("source_system", sourceSystems.join(","));
+    if (plainSources.length) next.set("source", plainSources.join(","));
+    const plainStatuses = smartFilters.status.filter((value) => value !== "open");
+    if (smartFilters.status.includes("open")) next.set("stage", "open");
+    if (plainStatuses.length) next.set("status", plainStatuses.join(","));
     if (smartFilters.created_from) next.set("created_from", smartFilters.created_from);
     if (smartFilters.created_to) next.set("created_to", smartFilters.created_to);
     setSearchParams(next);
@@ -441,7 +445,7 @@ export default function Leads() {
   const hideSmartFilter = (key) => {
     if (!smartFilterFieldKeys.has(key)) return;
     saveHiddenSmartFilters([...new Set([...hiddenSmartFilters, key])]);
-    setSmartFilters((current) => ({ ...current, [key]: "" }));
+    setSmartFilters((current) => ({ ...current, [key]: emptySmartFilters[key] }));
     const next = new URLSearchParams(searchParams);
     if (key === "source") {
       next.delete("source");
@@ -993,8 +997,8 @@ export default function Leads() {
         {editingSmartFilters && hiddenSmartFilters.length > 0 && <div className="hidden-smart-filters"><span>Hidden filters</span>{smartFilterFields.filter((field) => hiddenSmartFilters.includes(field.key)).map((field) => <button type="button" onClick={() => restoreSmartFilter(field.key)} key={field.key}><IconPlus size={14} />{field.label}</button>)}<button type="button" className="restore-all-filters" onClick={restoreAllSmartFilters}>Restore all</button></div>}
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
           {!hiddenSmartFilters.includes("search") && <div className="editable-smart-filter smart-search-wrap"><label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Lead name or phone number" /></div></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("search")} aria-label="Hide Search leads filter" title="Hide Search leads"><IconX size={13} /></button>}</div>}
-          {!hiddenSmartFilters.includes("source") && <div className="editable-smart-filter"><label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sourceFilters.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}{hasVoiceAI && <option value={VOICE_AI_SOURCE}>Voice AI</option>}<option value={AUTOMATION_SOURCE}>Automation (all channels)</option></select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("source")} aria-label="Hide Source filter" title="Hide Source"><IconX size={13} /></button>}</div>}
-          {!hiddenSmartFilters.includes("status") && <div className="editable-smart-filter"><label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("status")} aria-label="Hide Status filter" title="Hide Status"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("source") && <div className="editable-smart-filter"><div className="multi-filter-field"><span>Source</span><MultiSelectDropdown ariaLabel="Source" placeholder="All sources" value={smartFilters.source} onChange={(values) => setSmartFilter("source", values)} options={[...sourceFilters, ...(hasVoiceAI ? [{ value: VOICE_AI_SOURCE, label: "Voice AI" }] : []), { value: AUTOMATION_SOURCE, label: "Automation (all channels)" }]} /></div>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("source")} aria-label="Hide Source filter" title="Hide Source"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("status") && <div className="editable-smart-filter"><div className="multi-filter-field"><span>Status</span><MultiSelectDropdown ariaLabel="Status" placeholder="All statuses" value={smartFilters.status} onChange={(values) => setSmartFilter("status", values)} options={[{ value: "open", label: "Open leads" }, ...leadCustomization.statuses.map((status) => ({ value: status.key, label: status.label }))]} /></div>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("status")} aria-label="Hide Status filter" title="Hide Status"><IconX size={13} /></button>}</div>}
           {!hiddenSmartFilters.includes("created_from") && <div className="editable-smart-filter"><label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("created_from")} aria-label="Hide From date filter" title="Hide From date"><IconX size={13} /></button>}</div>}
           {!hiddenSmartFilters.includes("created_to") && <div className="editable-smart-filter"><label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("created_to")} aria-label="Hide To date filter" title="Hide To date"><IconX size={13} /></button>}</div>}
           <div className="smart-filter-actions">
@@ -1027,9 +1031,9 @@ export default function Leads() {
             </div>
           </div>
           <div className="lead-filter-grid">
-            {canAssignLead && <label className="field"><span>Assigned staff</span><select value={advanced.assigned_to} onChange={(e) => setAdvancedField("assigned_to", e.target.value)}><option value="">All staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label>}
-            <label className="field"><span>Priority</span><select value={advanced.tag} onChange={(e) => setAdvancedField("tag", e.target.value)}><option value="">All priorities</option>{["new", "hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>
-            <label className="field"><span>Why Lost</span><select value={advanced.lost_reason} onChange={(e) => setAdvancedField("lost_reason", e.target.value)}><option value="">All loss categories</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>
+            {canAssignLead && <div className="field multi-filter-field"><span>Assigned staff</span><MultiSelectDropdown ariaLabel="Assigned staff" placeholder="All staff" value={splitMultiValue(advanced.assigned_to)} onChange={(values) => setAdvancedField("assigned_to", values.join(","))} options={assignees.map((staff) => ({ value: String(staff.id), label: `${staff.name}${staff.department ? ` - ${staff.department}` : ""}` }))} /></div>}
+            <div className="field multi-filter-field"><span>Priority</span><MultiSelectDropdown ariaLabel="Priority" placeholder="All priorities" value={splitMultiValue(advanced.tag)} onChange={(values) => setAdvancedField("tag", values.join(","))} options={["new", "hot", "warm", "cold"].map((value) => ({ value, label: sentenceCase(value) }))} /></div>
+            <div className="field multi-filter-field"><span>Why Lost</span><MultiSelectDropdown ariaLabel="Why Lost" placeholder="All loss categories" value={splitMultiValue(advanced.lost_reason)} onChange={(values) => setAdvancedField("lost_reason", values.join(","))} options={lostReasonOptions.map((reason) => ({ value: reason, label: reason }))} /></div>
             <label className="field"><span>City</span><input value={advanced.city} onChange={(e) => setAdvancedField("city", e.target.value)} placeholder="Any city" /></label>
             <label className="field"><span>Service or interest</span><input value={advanced.service} onChange={(e) => setAdvancedField("service", e.target.value)} placeholder="Any interest" /></label>
             <label className="field"><span>Minimum deal value</span><input type="number" min="0" value={advanced.min_value} onChange={(e) => setAdvancedField("min_value", e.target.value)} placeholder="No minimum" /></label>
@@ -1088,7 +1092,7 @@ export default function Leads() {
 
       {view === "table" ? (
         <section className="lead-results">
-          <div className="lead-results-head"><div><strong>{resultTotal} matching lead{resultTotal === 1 ? "" : "s"}</strong><span>{categoryTabs.find((item) => item.value === categoryFilter)?.label || "All Leads"} · {filter === "all" ? "All statuses" : filter === "open" ? "Open leads" : (statusLabels[filter] || sentenceCase(filter))}</span></div><small>Page {page} of {totalPages}</small></div>
+          <div className="lead-results-head"><div><strong>{resultTotal} matching lead{resultTotal === 1 ? "" : "s"}</strong><span>{categoryTabs.find((item) => item.value === categoryFilter)?.label || "All Leads"} · {statusSummaryLabel(searchParams, statusLabels)}</span></div><small>Page {page} of {totalPages}</small></div>
           <div className="desktop-lead-table"><DataTable columns={columns} data={leads} empty="No leads match these filters." /></div>
           <div className="mobile-lead-list">
             {leads.map((lead) => <article className="mobile-lead-card" key={lead.id}>
@@ -1451,23 +1455,31 @@ function categoryFromSearch(searchParams) {
   return "all";
 }
 
-function statusFromSearch(searchParams) {
-  if (searchParams.get("tag") === "hot" && searchParams.get("stage") === "open") return "hot";
-  if (searchParams.get("stage") === "open") return "open";
-  const status = searchParams.get("status");
-  return typeof status === "string" && /^[a-z0-9_]{1,30}$/.test(status) ? status : "all";
-}
 
 function advancedFromSearch(searchParams) {
   return Object.fromEntries(advancedFilterKeys.map((key) => [key, searchParams.get(key) || ""]));
 }
 
+function statusesFromSearch(searchParams) {
+  const statuses = splitMultiValue(searchParams.get("status")).filter((status) => /^[a-z0-9_]{1,30}$/.test(status));
+  return searchParams.get("stage") === "open" ? ["open", ...statuses.filter((status) => status !== "open")] : statuses;
+}
+
+function statusSummaryLabel(searchParams, statusLabels) {
+  const labels = statusesFromSearch(searchParams).map((status) => status === "open" ? "Open leads" : (statusLabels[status] || sentenceCase(status)));
+  return labels.length ? labels.join(", ") : "All statuses";
+}
+
 function smartFiltersFromSearch(searchParams) {
-  const status = statusFromSearch(searchParams);
+  const systems = splitMultiValue(searchParams.get("source_system"));
   return {
     search: searchParams.get("search") || "",
-    source: searchParams.get("source_system") === "voice_ai" ? VOICE_AI_SOURCE : searchParams.get("source") || (searchParams.get("source_system") === "chatbot" ? AUTOMATION_SOURCE : ""),
-    status: status === "all" ? "" : status === "hot" ? "open" : status,
+    source: [
+      ...splitMultiValue(searchParams.get("source")),
+      ...(systems.includes("voice_ai") ? [VOICE_AI_SOURCE] : []),
+      ...(systems.includes("chatbot") ? [AUTOMATION_SOURCE] : []),
+    ],
+    status: statusesFromSearch(searchParams),
     created_from: searchParams.get("created_from") || "",
     created_to: searchParams.get("created_to") || "",
   };
