@@ -252,7 +252,7 @@ export default function AttendanceDetailed() {
                                 <div key={`${r.employee_id}-${r.date}`} className="rounded-xl border border-[#E5E7EB] p-3">
                                     <div className="flex items-start justify-between gap-2">
                                         <div className="min-w-0">
-                                            <p className="truncate text-sm font-black text-[#1F2937]">{fullName(r)} <span className="text-xs font-bold text-blue-700">#{r.employee_id}</span></p>
+                                            <p className="truncate text-sm font-black text-[#1F2937]">{fullName(r)}</p>
                                             <p className="text-[11px] text-[#6B7280]">{[r.designation, r.department].filter(Boolean).join(" · ")}</p>
                                         </div>
                                         <div className="flex shrink-0 flex-wrap justify-end gap-1">

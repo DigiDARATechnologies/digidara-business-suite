@@ -468,8 +468,7 @@ export default function EmployeePayments() {
                         <Table className="salary-records-table w-full">
                             <TableHeader className="salary-records-table-header">
                                 <TableRow className="border-[#E5E7EB]">
-                                    <TableHead className="w-[72px] pl-6 text-[#6B7280] font-bold">#</TableHead>
-                                    <TableHead className="min-w-[220px] whitespace-nowrap text-[#6B7280] font-bold">Employee</TableHead>
+                                    <TableHead className="min-w-[220px] whitespace-nowrap pl-6 text-[#6B7280] font-bold">Employee</TableHead>
                                     <TableHead className="min-w-[120px] whitespace-nowrap text-right text-[#6B7280] font-bold">Basic</TableHead>
                                     <TableHead className="min-w-[125px] whitespace-nowrap text-right text-[#6B7280] font-bold">Allowances</TableHead>
                                     <TableHead className="min-w-[110px] whitespace-nowrap text-right text-[#6B7280] font-bold">PF</TableHead>
@@ -482,11 +481,11 @@ export default function EmployeePayments() {
                             <TableBody>
                                 {loading ? (
                                     <TableRow className="salary-records-message-row">
-                                        <TableCell colSpan={9} className="text-center py-10 text-[#6B7280]">Loading...</TableCell>
+                                        <TableCell colSpan={8} className="text-center py-10 text-[#6B7280]">Loading...</TableCell>
                                     </TableRow>
                                 ) : filteredRecords.length === 0 ? (
                                     <TableRow className="salary-records-message-row">
-                                        <TableCell colSpan={9} className="text-center py-16 text-[#6B7280]">
+                                        <TableCell colSpan={8} className="text-center py-16 text-[#6B7280]">
                                             <div className="flex flex-col items-center gap-3">
                                                 <IndianRupee className="w-10 h-10 opacity-30" />
                                                 <p className="font-bold uppercase tracking-widest text-sm opacity-60">No payroll records for this month</p>
@@ -497,8 +496,7 @@ export default function EmployeePayments() {
                                 ) : (
                                     filteredRecords.map((r) => (
                                         <TableRow key={r.id} className="salary-records-row border-[#E5E7EB] hover:bg-[#F8F6F1] transition-colors">
-                                            <TableCell data-label="Employee ID" className="pl-6 font-medium text-[#2456E5] whitespace-nowrap">#{r.employee_id}</TableCell>
-                                            <TableCell data-label="Employee" className="text-[#1F2937] font-bold">
+                                            <TableCell data-label="Employee" className="pl-6 text-[#1F2937] font-bold">
                                                 {r.first_name} {r.last_name}
                                             </TableCell>
                                             <TableCell data-label="Basic Salary" className="text-right tabular-nums whitespace-nowrap text-[#6B7280]">{fmt(r.basic_salary)}</TableCell>
@@ -694,7 +692,7 @@ export default function EmployeePayments() {
                         <div className="pt-4 space-y-4">
                             <div className="text-center">
                                 <h3 className="text-xl font-black text-[#1F2937]">{payRecord.first_name} {payRecord.last_name}</h3>
-                                <p className="text-[#6B7280] text-xs mt-1">#{payRecord.employee_id} · {payRecord.department} · {month}</p>
+                                <p className="text-[#6B7280] text-xs mt-1">{payRecord.department} · {month}</p>
                             </div>
                             <div className="rounded-xl border border-[#E5E7EB] divide-y divide-[#EEF1F6] text-sm">
                                 <div className="flex justify-between px-4 py-2.5"><span className="text-[#6B7280]">Earnings</span><b>{fmt(Number(payRecord.basic_salary || 0) + Number(payRecord.hra || 0) + Number(payRecord.allowances || 0))}</b></div>

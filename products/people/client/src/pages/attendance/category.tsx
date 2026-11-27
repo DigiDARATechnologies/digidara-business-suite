@@ -168,13 +168,12 @@ export default function AttendanceCategory({ mode }: { mode: Mode }) {
                             <table className="w-full min-w-[720px] text-left text-sm">
                                 <thead>
                                     <tr className="text-[10px] font-black uppercase tracking-wider text-[#6B7280]">
-                                        {["ID", "Employee", "Department", "Check-In", "Check-Out", "Hours", "Status", "Details"].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}
+                                        {["Employee", "Department", "Check-In", "Check-Out", "Hours", "Status", "Details"].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {filtered.map((r) => (
                                         <tr key={`${r.employee_id}-${r.date}`} className="border-t border-[#E5E7EB]">
-                                            <td className="px-3 py-3 font-black text-blue-700">#{r.employee_id}</td>
                                             <td className="px-3 py-3"><p className="font-black text-[#1F2937]">{fullName(r)}</p><p className="text-[11px] text-[#6B7280]">{r.designation || ""}</p></td>
                                             <td className="px-3 py-3 text-[#374151]">{r.department || "—"}</td>
                                             <td className="px-3 py-3 font-bold text-emerald-700">{formatTime(r.check_in_time)}</td>
