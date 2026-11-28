@@ -97,12 +97,15 @@ def test_checkin_500_response_does_not_disclose_database_error(monkeypatch):
 
 
 def test_frontend_nginx_sends_hsts_for_every_header_scope():
-    config = (Path(__file__).resolve().parents[3] / "deploy" / "nginx.conf").read_text(encoding="utf-8")
-    header = 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;'
+    deploy_dir = Path(__file__).resolve().parents[3] / "deploy"
+    config = (deploy_dir / "nginx.conf").read_text(encoding="utf-8")
+    snippet = (deploy_dir / "security-headers.conf").read_text(encoding="utf-8")
 
+    assert "server_tokens off;" in config
+    assert 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;' in snippet
     # Server scope plus each location that declares its own add_header values;
     # nginx otherwise stops inheriting the server-level headers in that block.
-    assert config.count(header) == 4
+    assert config.count("include /etc/nginx/snippets/security-headers.conf;") == 4
 
 
 def test_login_non_string_input_returns_400_not_500():

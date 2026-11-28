@@ -54,8 +54,10 @@ def test_frontend_proxy_restores_only_the_private_host_hop():
 
 def test_frontend_csp_restricts_active_content_and_network_access():
     nginx=(PRODUCT_ROOT/'deploy'/'nginx.conf').read_text(encoding='utf-8')
-    expected = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-    assert nginx.count(expected) == 3
+    headers=(PRODUCT_ROOT/'deploy'/'security-headers.conf').read_text(encoding='utf-8')
+    expected = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    assert expected in headers
+    assert nginx.count('include /etc/nginx/snippets/security-headers.conf;') == 4
 
 
 @pytest.mark.parametrize('ip',['bad','1.2.3.4, 5.6.7.8','',None])

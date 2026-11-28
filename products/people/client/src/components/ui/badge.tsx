@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  "whitespace-nowrap inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-tight transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20",
+  "whitespace-nowrap inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-tight transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-primary/20",
   {
     variants: {
       variant: {
@@ -13,15 +13,15 @@ const badgeVariants = cva(
         secondary:
           "border-transparent bg-surface-secondary text-text-primary",
         destructive:
-          "border-status-danger/20 bg-status-danger-subtle text-status-danger",
+          "border-status-danger/25 bg-status-danger-subtle text-status-danger-fg",
         outline:
           "border-border text-text-secondary bg-surface-card",
         success:
-          "border-status-success/20 bg-status-success-subtle text-status-success-fg",
+          "border-status-success/25 bg-status-success-subtle text-status-success-fg",
         warning:
-          "border-status-warning/20 bg-status-warning-subtle text-status-warning-fg",
+          "border-status-warning/25 bg-status-warning-subtle text-status-warning-fg",
         info:
-          "border-status-info/20 bg-status-info-subtle text-status-info-fg",
+          "border-status-info/25 bg-status-info-subtle text-status-info-fg",
       },
     },
     defaultVariants: {

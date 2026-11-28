@@ -252,6 +252,13 @@ def verify_mfa_login():
                 verified = True
                 used_recovery = True
                 cursor.execute("UPDATE users SET mfa_backup_codes_hash = %s WHERE id = %s", (json.dumps(updated_hashes), user["id"]))
+                write_audit(
+                    "auth.mfa.recovery_code_used",
+                    "user",
+                    user["id"],
+                    result="SUCCESS",
+                    metadata={"remaining_codes": len(updated_hashes)},
+                )
 
         if not verified:
             write_audit("auth.mfa.login_failure", "session", result="FAILURE", metadata={"user_id": user_id})

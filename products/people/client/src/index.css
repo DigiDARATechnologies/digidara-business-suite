@@ -378,27 +378,28 @@
 
   button[variant="primary"],
   .btn-primary {
-    background: #2563EB !important;
+    background: linear-gradient(135deg, #0D9488 0%, #0F766E 100%) !important;
     color: #FFFFFF !important;
-    box-shadow: 0 1px 3px 0 rgba(37, 99, 235, 0.3) !important;
+    box-shadow: 0 2px 6px 0 rgba(13, 148, 136, 0.28) !important;
   }
 
   button[variant="primary"]:hover,
   .btn-primary:hover {
-    background: #1D4ED8 !important;
-    box-shadow: 0 3px 8px 0 rgba(37, 99, 235, 0.35) !important;
+    background: linear-gradient(135deg, #0F766E 0%, #115E59 100%) !important;
+    box-shadow: 0 6px 16px -2px rgba(13, 148, 136, 0.36) !important;
+    transform: translateY(-1px);
   }
 
   button[variant="secondary"],
   .btn-secondary {
-    background-color: #EFF6FF !important;
-    color: #1D4ED8 !important;
-    border: 1px solid #BFDBFE !important;
+    background-color: var(--primary-subtle) !important;
+    color: var(--primary) !important;
+    border: 1px solid rgba(13, 148, 136, 0.25) !important;
   }
 
   button[variant="secondary"]:hover,
   .btn-secondary:hover {
-    background-color: #DBEAFE !important;
+    background-color: rgba(13, 148, 136, 0.14) !important;
   }
 
   /* ─── STATUS BADGES ───────────────────────────────────────── */
@@ -464,9 +465,9 @@
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):focus,
   textarea:focus,
   select:focus {
-    border-color: #2563EB;
+    border-color: var(--primary);
     outline: none;
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    box-shadow: 0 0 0 3px var(--primary-glow);
   }
 
   input::placeholder,
@@ -571,7 +572,7 @@
   /* ─── GRADIENT HEADER BANNERS ─────────────────────────────── */
   .page-header,
   .header-banner {
-    background: linear-gradient(135deg, #1E3A8A 0%, #2563EB 50%, #3B82F6 100%) !important;
+    background: linear-gradient(135deg, #0F766E 0%, #0D9488 55%, #2563EB 100%) !important;
     color: #FFFFFF !important;
   }
 
@@ -627,7 +628,7 @@
 
 /* ─── FOCUS RINGS (Accessibility) ───────────────────────────── */
 *:focus-visible {
-  outline: 2px solid #2563EB !important;
+  outline: 2px solid var(--primary) !important;
   outline-offset: 2px !important;
 }
 
@@ -2120,8 +2121,8 @@ input[cmdk-input]::placeholder {
 
 .header-search-input:focus {
   background-color: #FFFFFF !important;
-  border-color: #2563EB !important;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 3px var(--primary-glow) !important;
 }
 
 .header-search-input::placeholder {

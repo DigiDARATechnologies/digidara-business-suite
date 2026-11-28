@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { motion } from "framer-motion";
 import { Layout } from "@/components/layout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -298,31 +299,42 @@ export default function EmployeeDashboard() {
 
     return (
         <Layout>
-            <div className="employee-dashboard-page w-full min-w-0 space-y-5 pb-20 animate-in fade-in duration-300">
+            <div className="employee-dashboard-page w-full min-w-0 space-y-5 pb-20">
                 {/* 1. Welcome Section & Date Presentation */}
-                <div className="flex min-w-0 flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs">
-                    <div className="min-w-0">
-                        <h1 className="text-xl sm:text-2xl font-bold font-display text-slate-900 tracking-tight leading-tight">
+                <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                    className="flex min-w-0 flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-surface-card p-5 rounded-2xl border border-border shadow-sm relative overflow-hidden"
+                >
+                    <div className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-primary/10 blur-2xl" />
+                    <div className="min-w-0 relative z-10">
+                        <h1 className="text-xl sm:text-2xl font-bold font-display text-text-heading tracking-tight leading-tight">
                             {getGreeting()}
                         </h1>
-                        <p className="text-slate-500 mt-1 text-xs sm:text-sm">
+                        <p className="text-text-secondary mt-1 text-xs sm:text-sm">
                             Here's what's happening at DigiDARA today.
                         </p>
                     </div>
-                    <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end shrink-0">
-                        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 text-slate-700 border border-slate-200/80 text-xs font-semibold shadow-2xs">
-                            <Calendar className="h-4 w-4 text-blue-600 shrink-0" />
+                    <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end shrink-0 relative z-10">
+                        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-surface-secondary text-text-primary border border-border text-xs font-semibold shadow-2xs">
+                            <Calendar className="h-4 w-4 text-primary shrink-0" />
                             <span>{format(currentTime, "EEEE, dd MMMM yyyy")}</span>
                         </div>
                     </div>
-                </div>
+                </motion.div>
 
                 {/* 2. Three-Card Announcement / Policy / Promotional Row */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+                <motion.div
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
+                    className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch"
+                >
                     <PublishedAnnouncements />
                     <PublishedPolicies />
                     {/* High-Contrast Enterprise Promotional Banner Card */}
-                    <div className="dg-promotional-banner rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between relative overflow-hidden h-[180px] bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-700 border border-blue-500/30 text-white">
+                    <div className="dg-promotional-banner rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between relative overflow-hidden h-[180px] text-white">
                         <div className="absolute right-2 -bottom-2 opacity-15 pointer-events-none">
                             <Sparkles className="w-24 h-24 text-white" />
                         </div>
@@ -331,58 +343,63 @@ export default function EmployeeDashboard() {
                                 <span className="h-6 w-6 rounded-lg bg-white/20 flex items-center justify-center text-white backdrop-blur-xs">
                                     <Building2 className="h-3.5 w-3.5" />
                                 </span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-100 bg-white/15 px-2.5 py-0.5 rounded-full border border-white/20">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-100 bg-white/15 px-2.5 py-0.5 rounded-full border border-white/20">
                                     Enterprise
                                 </span>
                             </div>
                             <h3 className="text-base font-bold text-white tracking-tight leading-snug">
                                 Together for a Smarter Tomorrow
                             </h3>
-                            <p className="text-xs text-blue-100 font-medium mt-1">
+                            <p className="text-xs text-teal-100 font-medium mt-1">
                                 DigiDARA Technologies
                             </p>
                         </div>
                         <div className="pt-2.5 border-t border-white/15 flex items-center justify-between text-white">
-                            <span className="text-xs text-blue-100 font-medium">Build a smarter workplace.</span>
+                            <span className="text-xs text-teal-100 font-medium">Build a smarter workplace.</span>
                             <div className="h-6 w-6 rounded-full bg-white/15 flex items-center justify-center text-white">
                                 <ArrowRight className="h-3.5 w-3.5" />
                             </div>
                         </div>
                     </div>
-                </div>
+                </motion.div>
 
                 {/* 3. Employee Overview & WFH Action Section */}
-                <Card className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+                <motion.div
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                >
+                <Card className="bg-surface-card rounded-2xl border border-border shadow-sm overflow-hidden">
                     <CardContent className="p-0">
                         {/* Top Header of Overview */}
-                        <div className="p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100">
+                        <div className="p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-border/80">
                             <div className="flex items-center gap-3">
-                                <div className="h-10 w-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0 shadow-2xs">
+                                <div className="h-10 w-10 rounded-xl bg-primary-subtle text-primary border border-primary/20 flex items-center justify-center shrink-0 shadow-2xs">
                                     <Calendar className="h-5 w-5" />
                                 </div>
                                 <div>
                                     <div className="flex items-center gap-2 mb-0.5">
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 bg-blue-50 border border-blue-200/80 px-2 py-0.5 rounded-md">
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-primary bg-primary-subtle border border-primary/20 px-2 py-0.5 rounded-full">
                                             Employee Overview
                                         </span>
                                     </div>
-                                    <h2 className="text-base sm:text-lg font-bold font-display text-slate-900 tracking-tight leading-tight">
+                                    <h2 className="text-base sm:text-lg font-bold font-display text-text-heading tracking-tight leading-tight">
                                         {format(currentTime, "EEEE, dd MMMM yyyy")}
                                     </h2>
-                                    <p className="text-slate-500 text-xs mt-0.5">
+                                    <p className="text-text-secondary text-xs mt-0.5">
                                         Your personal attendance, work session, and leave requests.
                                     </p>
                                 </div>
                             </div>
                             {/* Dynamic Live Current Time Box */}
-                            <div className="bg-slate-50 px-4 py-2 rounded-xl border border-slate-200/80 flex items-center gap-3 self-stretch sm:self-auto shadow-2xs">
+                            <div className="bg-surface-secondary px-4 py-2 rounded-xl border border-border flex items-center gap-3 self-stretch sm:self-auto shadow-2xs">
                                 <div className="relative">
-                                    <Clock className="h-4 w-4 text-blue-600 shrink-0" />
+                                    <Clock className="h-4 w-4 text-primary shrink-0" />
                                     <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                                 </div>
                                 <div>
-                                    <div className="text-[9px] uppercase tracking-wider text-slate-400 font-bold leading-none">Current Time</div>
-                                    <div className="text-base font-bold text-slate-900 tabular-nums leading-tight mt-0.5">
+                                    <div className="text-[9px] uppercase tracking-wider text-text-muted font-bold leading-none">Current Time</div>
+                                    <div className="text-base font-bold text-text-primary tabular-nums leading-tight mt-0.5">
                                         {format(currentTime, "hh:mm:ss a")}
                                     </div>
                                 </div>
@@ -392,26 +409,29 @@ export default function EmployeeDashboard() {
                         {/* Horizontal WFH Action Bar */}
                         <div className={cn(
                             "p-4 px-4 sm:px-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 transition-colors",
-                            isCheckedIn ? "bg-emerald-50/40" : "bg-white"
+                            isCheckedIn ? "bg-emerald-50/40 dark:bg-emerald-950/20" : "bg-surface-card"
                         )}>
                             <div className="flex items-center gap-3 min-w-0">
                                 <div className={cn(
                                     "h-9 w-9 rounded-xl flex items-center justify-center shrink-0 border shadow-2xs",
-                                    isCheckedIn ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-blue-50 text-blue-700 border-blue-200"
+                                    isCheckedIn ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-primary-subtle text-primary border-primary/20"
                                 )}>
                                     <House className="h-4 w-4" />
                                 </div>
                                 <div className="min-w-0">
                                     <div className="flex items-center gap-2">
-                                        <h3 className="text-sm font-bold text-slate-900">Work From Home</h3>
+                                        <h3 className="text-sm font-bold text-text-primary">Work From Home</h3>
                                         {isCheckedIn && (
-                                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-100/80 border border-emerald-200 px-2 py-0.5 rounded-full">
-                                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                                            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-emerald-700 bg-emerald-100/80 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                                <span className="relative flex h-1.5 w-1.5">
+                                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
+                                                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-600" />
+                                                </span>
                                                 Active Session
                                             </span>
                                         )}
                                     </div>
-                                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                                    <p className="text-xs text-text-secondary mt-0.5 truncate">
                                         {isCheckedIn
                                             ? `Timer running • Recorded today: ${elapsedTime}`
                                             : "Confirm your WFH session to mark attendance and track work hours."}
@@ -423,7 +443,8 @@ export default function EmployeeDashboard() {
                                     <Button
                                         onClick={handleEndWorkSession}
                                         disabled={isCheckingOut || gpsLoading}
-                                        className="h-9 w-full sm:w-auto rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 shadow-xs transition-all"
+                                        variant="destructive"
+                                        className="h-9 w-full sm:w-auto rounded-xl px-4 text-xs font-semibold shadow-sm transition-all"
                                     >
                                         {isCheckingOut || gpsLoading ? (
                                             <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -436,7 +457,7 @@ export default function EmployeeDashboard() {
                                     <Button
                                         onClick={() => setWfhConfirmationOpen(true)}
                                         disabled={isCheckingIn || gpsLoading || Boolean(todayHoliday)}
-                                        className="h-9 w-full sm:w-auto rounded-xl bg-blue-600 px-4 text-xs font-semibold text-white hover:bg-blue-700 shadow-xs flex items-center gap-1.5 transition-all"
+                                        className="h-9 w-full sm:w-auto rounded-xl px-4 text-xs font-semibold shadow-sm flex items-center gap-1.5 transition-all"
                                     >
                                         {todayHoliday ? (
                                             "Company Holiday"
@@ -452,6 +473,7 @@ export default function EmployeeDashboard() {
                         </div>
                     </CardContent>
                 </Card>
+                </motion.div>
 
                 {/* Resignation Status Alert if any */}
                 {rejectedResignation && (
@@ -744,8 +766,8 @@ export default function EmployeeDashboard() {
                                     <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748B', fontWeight: 600 }} dy={8} />
                                     <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#94A3B8' }} />
                                     <Tooltip 
-                                        cursor={{ fill: 'rgba(241, 245, 249, 0.6)' }} 
-                                        contentStyle={{ borderRadius: '10px', border: 'none', backgroundColor: '#0F172A', color: '#FFFFFF', padding: '8px 12px', fontSize: '12px' }}
+                                        cursor={{ fill: 'rgba(13, 148, 136, 0.06)' }} 
+                                        contentStyle={{ borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)', backgroundColor: '#0F172A', color: '#FFFFFF', padding: '8px 12px', fontSize: '12px', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.3)' }}
                                         formatter={(value: unknown) => {
                                             const num = Number(value) || 0;
                                             const h = Math.floor(num);
@@ -753,7 +775,7 @@ export default function EmployeeDashboard() {
                                             return [`${h}h ${m}m`, "Hours Logged"];
                                         }}
                                     />
-                                    <Bar dataKey="hours" name="Hours Logged" fill="#2563EB" radius={[4, 4, 0, 0]} barSize={26} />
+                                    <Bar dataKey="hours" name="Hours Logged" fill="#0D9488" radius={[6, 6, 0, 0]} barSize={26} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </CardContent>
@@ -762,8 +784,8 @@ export default function EmployeeDashboard() {
 
                 {/* 6. Work From Home Confirmation Dialog */}
                 <Dialog open={wfhConfirmationOpen} onOpenChange={setWfhConfirmationOpen}>
-                    <DialogContent className="max-w-md overflow-hidden rounded-3xl border-indigo-200 p-0 shadow-lg">
-                        <div className="bg-gradient-to-br from-indigo-600 to-violet-700 p-6 text-white">
+                    <DialogContent className="max-w-md overflow-hidden rounded-3xl border-teal-200 p-0 shadow-lg">
+                        <div className="bg-gradient-to-br from-teal-600 via-teal-700 to-indigo-700 p-6 text-white">
                             <span className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25">
                                 <House className="h-6 w-6" />
                             </span>

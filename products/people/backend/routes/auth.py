@@ -17,6 +17,7 @@ from services.employee_numbers import next_employee_number
 from crm_sso import issue_crm_sso_token
 
 auth_bp = Blueprint('auth', __name__)
+_DUMMY_PASSWORD_HASH = bcrypt.hashpw(b"digidara-dummy-timing-equalizer", bcrypt.gensalt()).decode("utf-8")
 
 @auth_bp.after_request
 def prevent_auth_response_caching(response):
@@ -88,16 +89,31 @@ def login():
                 user = cursor.fetchone()
 
 
-            if not user:
-                write_audit("auth.login.failure", "session", result="FAILURE", metadata={"reason": "invalid_credentials"})
-                # Generic message to avoid user enumeration
+            candidate_hash = (user.get('password_hash') if user else None) or _DUMMY_PASSWORD_HASH
+            password_ok = False
+            try:
+                password_ok = bcrypt.checkpw(password.encode('utf-8'), candidate_hash.encode('utf-8'))
+            except ValueError:
+                bcrypt.checkpw(password.encode('utf-8'), _DUMMY_PASSWORD_HASH.encode('utf-8'))
+                password_ok = False
+
+            if not user or not password_ok:
+                write_audit(
+                    "auth.login.failure",
+                    "session",
+                    result="FAILURE",
+                    metadata={"reason": "unknown_user" if not user else "invalid_credentials"},
+                )
                 return jsonify({"error": "Invalid credentials. Please try again."}), 401
 
             if user['account_status'] != 'Active':
-                return jsonify({"error": "This account has been suspended. Contact admin."}), 403
-
-            if not bcrypt.checkpw(password.encode('utf-8'), user['password_hash'].encode('utf-8')):
-                write_audit("auth.login.failure", "session", result="FAILURE", metadata={"reason": "invalid_credentials"})
+                write_audit(
+                    "auth.login.failure",
+                    "user",
+                    user['id'],
+                    result="FAILURE",
+                    metadata={"reason": "account_inactive", "account_status": user['account_status']},
+                )
                 return jsonify({"error": "Invalid credentials. Please try again."}), 401
 
             role          = str(user['role']).strip()

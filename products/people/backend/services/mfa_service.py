@@ -1,8 +1,10 @@
 import base64
 import hashlib
+import hmac
 import io
 import json
 import logging
+import os
 import secrets
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -12,6 +14,40 @@ from config import Config
 from services.crypto_service import crypto_service
 
 logger = logging.getLogger(__name__)
+
+RECOVERY_HASH_PREFIX = "hmac-v1:"
+
+
+def _recovery_hmac_key() -> bytes:
+    """Return server-side HMAC key for MFA recovery codes; fail closed in production."""
+    env = os.environ.get("APP_ENV", os.environ.get("FLASK_ENV", "development")).lower()
+    raw = os.environ.get("MFA_RECOVERY_HMAC_KEY") or getattr(Config, "SECRET_KEY", None) or getattr(Config, "JWT_SECRET", None)
+    if raw:
+        return hashlib.sha256(f"mfa-recovery-v1:{raw}".encode("utf-8")).digest()
+    if env in ("production", "prod"):
+        raise RuntimeError("MFA_RECOVERY_HMAC_KEY or SECRET_KEY must be configured in production")
+    return hashlib.sha256(b"mfa-recovery-v1:digidara-dev-only").digest()
+
+
+def _hash_recovery_code(clean_code: str) -> str:
+    digest = hmac.new(_recovery_hmac_key(), clean_code.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{RECOVERY_HASH_PREFIX}{digest}"
+
+
+def needs_recovery_code_migration(stored_hashes_json: Union[str, list, None]) -> bool:
+    """Return True if any stored recovery code hash uses the legacy unsalted SHA-256 format."""
+    if not stored_hashes_json:
+        return False
+    if isinstance(stored_hashes_json, str):
+        try:
+            hashes = json.loads(stored_hashes_json)
+        except Exception:
+            return False
+    elif isinstance(stored_hashes_json, list):
+        hashes = stored_hashes_json
+    else:
+        return False
+    return any(isinstance(entry, str) and not entry.startswith(RECOVERY_HASH_PREFIX) for entry in hashes)
 
 
 def generate_mfa_secret() -> str:
@@ -48,7 +84,7 @@ def verify_totp(secret: str, code: str, valid_window: int = 1) -> bool:
 def generate_recovery_codes(count: int = 8) -> Tuple[List[str], List[str]]:
     """Generates human-readable single-use backup recovery codes.
 
-    Returns (plain_codes, hashed_codes).
+    Returns (plain_codes, hashed_codes) using keyed HMAC-SHA256.
     """
     plain_codes = []
     hashed_codes = []
@@ -56,14 +92,14 @@ def generate_recovery_codes(count: int = 8) -> Tuple[List[str], List[str]]:
         raw = secrets.token_hex(4).upper()
         formatted = f"{raw[:4]}-{raw[4:]}"
         plain_codes.append(formatted)
-        h = hashlib.sha256(formatted.encode("utf-8")).hexdigest()
-        hashed_codes.append(h)
+        hashed_codes.append(_hash_recovery_code(formatted))
     return plain_codes, hashed_codes
 
 
 def verify_and_consume_recovery_code(code: str, stored_hashes_json: Union[str, list, None]) -> Tuple[bool, Optional[list]]:
-    """Verifies if given recovery code matches one of the stored hashes.
+    """Verifies if given recovery code matches one of the stored hashes in constant time.
 
+    Supports hmac-v1 hashes and legacy SHA-256 hashes (for backward-compatible migration).
     If matched, consumes it and returns (True, updated_hashes_list).
     """
     if not code or not stored_hashes_json:
@@ -80,9 +116,20 @@ def verify_and_consume_recovery_code(code: str, stored_hashes_json: Union[str, l
         return False, None
 
     clean_code = str(code).strip().upper()
-    code_hash = hashlib.sha256(clean_code.encode("utf-8")).hexdigest()
+    hmac_candidate = _hash_recovery_code(clean_code)
+    legacy_candidate = hashlib.sha256(clean_code.encode("utf-8")).hexdigest()
 
-    if code_hash in hashes:
-        hashes.remove(code_hash)
+    matched_index = -1
+    for idx, stored in enumerate(hashes):
+        if not isinstance(stored, str):
+            continue
+        if stored.startswith(RECOVERY_HASH_PREFIX):
+            if hmac.compare_digest(stored, hmac_candidate):
+                matched_index = idx
+        elif hmac.compare_digest(stored, legacy_candidate):
+            matched_index = idx
+
+    if matched_index >= 0:
+        hashes.pop(matched_index)
         return True, hashes
     return False, None

@@ -1,26 +1,25 @@
 /*
  * DigiDARA People — Enterprise SaaS Modern Visual System
- * Inspired by Linear, Stripe & Rippling
- * Replaces gimmicky arcade neon with clean, crisp corporate excellence.
+ * Executive Teal & Sapphire design tokens, frosted glass surfaces, and tactile motion
  */
 
 :root,
 .light-aura {
-  --future-surface: #FFFFFF;
+  --future-surface: rgba(255, 255, 255, 0.92);
   --future-surface-solid: #FFFFFF;
-  --future-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.07), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
-  --future-shadow-hover: 0 4px 12px 0 rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
+  --future-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+  --future-shadow-hover: 0 10px 24px -6px rgba(15, 23, 42, 0.10), 0 4px 10px -4px rgba(13, 148, 136, 0.08);
   --future-radius-sm: 8px;
-  --future-radius-md: 12px;
-  --future-radius-lg: 16px;
+  --future-radius-md: 14px;
+  --future-radius-lg: 18px;
   color-scheme: light;
 }
 
 .midnight {
-  --future-surface: #111827;
+  --future-surface: rgba(17, 24, 39, 0.92);
   --future-surface-solid: #111827;
-  --future-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.5);
-  --future-shadow-hover: 0 6px 16px 0 rgba(0, 0, 0, 0.6);
+  --future-shadow: 0 2px 6px 0 rgba(0, 0, 0, 0.5);
+  --future-shadow-hover: 0 12px 28px -6px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(20, 184, 166, 0.18);
   color-scheme: dark;
 }
 
@@ -37,18 +36,32 @@ body,
   min-height: 100vh;
   background: var(--bg-main) !important;
   color: var(--text-primary);
-  font-family: "Inter", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   letter-spacing: -0.011em;
 }
 
-/* Remove distracting background pseudo-elements */
+/* Subtle ambient mesh backdrop in main workspace */
 body::before {
   display: none !important;
 }
 
+.future-app-shell {
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(13, 148, 136, 0.055), transparent 60%),
+    radial-gradient(700px 450px at 10% 10%, rgba(37, 99, 235, 0.045), transparent 60%),
+    var(--bg-main) !important;
+}
+
+.midnight .future-app-shell {
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(20, 184, 166, 0.08), transparent 60%),
+    radial-gradient(700px 450px at 10% 10%, rgba(59, 130, 246, 0.06), transparent 60%),
+    var(--bg-main) !important;
+}
+
 ::selection {
-  background: #2563EB;
+  background: var(--primary);
   color: #FFFFFF;
 }
 
@@ -59,7 +72,7 @@ h4,
 h5,
 h6,
 .font-display {
-  font-family: "Plus Jakarta Sans", "Inter", -apple-system, sans-serif !important;
+  font-family: "Outfit", "Inter", -apple-system, sans-serif !important;
   letter-spacing: -0.025em;
   font-weight: 700;
   color: var(--heading);
@@ -72,17 +85,20 @@ h6,
   background: var(--bg-main) !important;
 }
 
-.future-app-shell {
-  background: var(--bg-main) !important;
-}
-
-/* Clean, modern dark navy enterprise sidebar */
-/* Clean, modern white enterprise sidebar */
 .future-sidebar,
 .future-sidebar [data-sidebar="sidebar"] {
-  background: #FFFFFF !important;
-  border-right: 1px solid #E2E8F0 !important;
-  box-shadow: 1px 0 3px 0 rgba(15, 23, 42, 0.03) !important;
+  background: var(--sidebar-bg) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-right: 1px solid var(--sidebar-border) !important;
+  box-shadow: 4px 0 24px -4px rgba(15, 23, 42, 0.14) !important;
+  color: var(--sidebar-text) !important;
+}
+
+.midnight .future-sidebar,
+.midnight .future-sidebar [data-sidebar="sidebar"] {
+  background: #0D1321 !important;
+  box-shadow: 2px 0 16px 0 rgba(0, 0, 0, 0.35) !important;
 }
 
 .future-sidebar::after {
@@ -90,8 +106,8 @@ h6,
 }
 
 .future-sidebar-brand {
-  background: #FFFFFF !important;
-  border-bottom: 1px solid #E2E8F0 !important;
+  background: transparent !important;
+  border-bottom: 1px solid var(--sidebar-border) !important;
   padding: 1.1rem 1.25rem !important;
 }
 
@@ -99,25 +115,24 @@ h6,
   border-radius: 10px !important;
   font-size: 13px !important;
   font-weight: 500 !important;
-  color: #475569 !important;
-  transition: all 140ms ease-in-out !important;
+  color: var(--sidebar-text-muted) !important;
+  transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 .future-sidebar [data-sidebar="menu-button"]:hover {
-  background: #F1F5F9 !important;
-  color: #0F172A !important;
-  transform: none !important;
+  background: var(--sidebar-hover-bg) !important;
+  color: var(--sidebar-text) !important;
+  transform: translateX(2px);
 }
 
 .future-sidebar [data-sidebar="menu-button"][data-active="true"],
 .future-sidebar a[data-active="true"],
 .future-sidebar button[data-active="true"],
 .future-sidebar [data-active="true"] {
-  background: #2563EB !important;
-  background-color: #2563EB !important;
+  background: linear-gradient(135deg, #0D9488 0%, #0F766E 100%) !important;
   color: #FFFFFF !important;
   font-weight: 600 !important;
-  box-shadow: 0 1px 2px 0 rgba(37, 99, 235, 0.25) !important;
+  box-shadow: 0 4px 12px -2px rgba(13, 148, 136, 0.35) !important;
   border: none !important;
 }
 
@@ -141,34 +156,44 @@ h6,
   display: none !important;
 }
 
-/* High contrast blue promotional banner card */
+/* High contrast executive promotional banner card */
 .dg-promotional-banner {
-  background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%) !important;
+  background: linear-gradient(135deg, #0F766E 0%, #0D9488 45%, #2563EB 100%) !important;
+  background-size: 160% 160% !important;
   color: #FFFFFF !important;
-  border: 1px solid #1E40AF !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
   border-radius: 16px !important;
+  box-shadow: 0 10px 26px -6px rgba(13, 148, 136, 0.35) !important;
+  transition: transform 250ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 250ms ease !important;
+}
+
+.dg-promotional-banner:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 32px -8px rgba(13, 148, 136, 0.45) !important;
 }
 
 .dg-promotional-banner * {
   color: #FFFFFF !important;
 }
 
-.dg-promotional-banner .text-blue-100 {
-  color: #DBEAFE !important;
+.dg-promotional-banner .text-blue-100,
+.dg-promotional-banner .text-teal-100 {
+  color: #CCFBF1 !important;
 }
 
 /* Clean Top App Header */
 .future-app-header {
-  background: rgba(255, 255, 255, 0.95) !important;
+  background: var(--glass-bg) !important;
   border-bottom: 1px solid var(--border) !important;
-  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04) !important;
-  backdrop-filter: blur(12px) !important;
+  box-shadow: 0 1px 4px 0 rgba(15, 23, 42, 0.04) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
 }
 
 .midnight .future-app-header {
-  background: rgba(17, 24, 39, 0.95) !important;
+  background: rgba(13, 19, 33, 0.85) !important;
   border-bottom: 1px solid var(--border) !important;
-  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.4) !important;
+  box-shadow: 0 1px 6px 0 rgba(0, 0, 0, 0.45) !important;
 }
 
 /* Restore Header Context Title & Divider */
@@ -186,7 +211,7 @@ h6,
 
 /* Main Workspace */
 .future-main {
-  background: var(--bg-main) !important;
+  background: transparent !important;
 }
 
 .future-main::before {
@@ -194,13 +219,13 @@ h6,
 }
 
 .future-page-enter {
-  animation: pageFadeIn 180ms ease-out both;
+  animation: pageFadeIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes pageFadeIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -209,7 +234,7 @@ h6,
 }
 
 /* ═══════════════════════════════════════════════════════════
-   CARDS & SURFACES (Clean White, 1px Border, Subtle Elevation)
+   CARDS & SURFACES (Elevated, Subtle Border, Tactile Hover)
 ═══════════════════════════════════════════════════════════ */
 .shadcn-card,
 .card,
@@ -220,8 +245,7 @@ h6,
   border: 1px solid var(--border) !important;
   border-radius: var(--future-radius-md) !important;
   box-shadow: var(--future-shadow) !important;
-  backdrop-filter: none !important;
-  transition: border-color 150ms ease, box-shadow 150ms ease !important;
+  transition: border-color 200ms ease, box-shadow 220ms ease, transform 220ms cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 .shadcn-card:hover,
@@ -230,13 +254,10 @@ h6,
   box-shadow: var(--future-shadow-hover) !important;
 }
 
-/* Remove tacky top laser line from cards */
-.future-main .shadcn-card::before,
 .shadcn-card::before {
   display: none !important;
 }
 
-/* Fix background overrides for cards */
 .future-main :where(
   .bg-white,
   [class~="bg-white/50"],
@@ -259,14 +280,12 @@ h6,
   background-color: #111827 !important;
 }
 
-/* Remove messy radial gradients on first card */
 .future-page-enter > div > :first-child:is(.bg-white, .shadcn-card),
 .midnight .future-page-enter > div > :first-child:is(.bg-white, .shadcn-card) {
   background: var(--bg-card) !important;
   border-color: var(--border) !important;
 }
 
-/* Clean Card Headers */
 .shadcn-card > [class*="border-b"],
 .future-main .shadcn-card > [class*="border-b"] {
   background: transparent !important;
@@ -279,11 +298,11 @@ h6,
 button,
 .btn {
   font-family: inherit;
-  transition: all 140ms ease;
+  transition: all 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 button:focus-visible {
-  outline: 2px solid #2563EB !important;
+  outline: 2px solid var(--primary) !important;
   outline-offset: 2px !important;
 }
 
@@ -294,18 +313,18 @@ input,
 select,
 textarea {
   border: 1px solid var(--border) !important;
-  border-radius: 8px !important;
-  background-color: var(--bg-card) !important;
+  border-radius: 10px !important;
+  background-color: var(--bg-input) !important;
   color: var(--text-primary) !important;
   font-size: 13.5px !important;
-  transition: border-color 140ms ease, box-shadow 140ms ease !important;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease !important;
 }
 
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: #2563EB !important;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 3px var(--primary-glow) !important;
   outline: none !important;
 }
 
@@ -322,11 +341,11 @@ th {
   background: #F8FAFC !important;
   color: #475569 !important;
   font-weight: 600 !important;
-  font-size: 12px !important;
+  font-size: 11.5px !important;
   text-transform: uppercase !important;
-  letter-spacing: 0.04em !important;
+  letter-spacing: 0.05em !important;
   border-bottom: 1px solid var(--border) !important;
-  padding: 10px 16px !important;
+  padding: 11px 16px !important;
 }
 
 .midnight th {
@@ -339,6 +358,7 @@ td {
   color: var(--text-primary) !important;
   font-size: 13.5px !important;
   padding: 12px 16px !important;
+  transition: background-color 140ms ease;
 }
 
 tr:hover td {
@@ -358,7 +378,7 @@ tr:hover td {
   font-size: 11.5px !important;
   font-weight: 600 !important;
   letter-spacing: 0.01em !important;
-  padding: 2px 8px !important;
+  padding: 2px 9px !important;
 }
 
 /* ═══════════════════════════════════════════════════════════

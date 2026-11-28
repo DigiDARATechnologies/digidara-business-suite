@@ -1,60 +1,63 @@
 :root,
 .light-aura {
   /* ═══════════════════════════════════════════════════════════
-     DIGIDARA PEOPLE — MODERN ENTERPRISE SAAS DESIGN SYSTEM
-     Dual Brand Foundation: Deep Executive Teal + Coral Accent
-     With Royal Blue & Obsidian Secondary Palette
+     DIGIDARA PEOPLE — ENTERPRISE SAAS DESIGN SYSTEM
+     Executive Teal + Sapphire Blue on Crisp Alabaster
   ═══════════════════════════════════════════════════════════ */
 
   /* Canvas & Surfaces */
-  --bg-main:        #F8FAFC;       /* Slate-50 main canvas */
-  --bg-sidebar:     #FFFFFF;       /* Clean executive white sidebar */
+  --bg-main:        #F4F7FB;       /* Soft cool alabaster canvas */
+  --bg-sidebar:     #FFFFFF;       /* Crisp executive white sidebar */
   --bg-card:        #FFFFFF;       /* Crisp card surface */
   --bg-secondary:   #F1F5F9;       /* Slate-100 secondary surface */
   --bg-hover:       #F8FAFC;       /* Subtle hover background */
   --bg-subtle:      #F8FAFC;       /* Subtle utility surface */
   --bg-elevated:    #FFFFFF;       /* Modals & popovers */
   --bg-input:       #FFFFFF;       /* Form field background */
+  --glass-bg:       rgba(255, 255, 255, 0.82);
+  --glass-border:   rgba(226, 232, 240, 0.85);
 
   /* Borders & Dividers */
   --border:         #E2E8F0;       /* Neutral Slate-200 border */
   --border-hover:   #CBD5E1;       /* Slate-300 hover border */
   --border-subtle:  #F1F5F9;       /* Light inner divider */
-  --border-input:   #E2E8F0;       /* Field border */
+  --border-input:   #CBD5E1;       /* Field border */
 
   /* Typography */
   --text-primary:   #0F172A;       /* Slate-900 high legibility */
-  --text-secondary: #64748B;       /* Slate-500 secondary context */
+  --text-secondary: #475569;       /* Slate-600 secondary context */
   --text-muted:     #94A3B8;       /* Slate-400 microcopy */
   --heading:        #0F172A;       /* Outfit headings */
 
-  /* Primary Brand: Deep Teal & Royal Blue */
-  --primary:            #2563EB;   /* Vibrant Blue 600 / Teal 700 */
-  --primary-hover:      #1D4ED8;   /* Deep Blue 700 */
-  --primary-subtle:     #EFF6FF;   /* Soft Blue 50 tint */
+  /* Primary Brand: Executive Teal-Sapphire */
+  --primary:            #0D9488;   /* Teal 600 */
+  --primary-hover:      #0F766E;   /* Teal 700 */
+  --primary-subtle:     #F0FDFA;   /* Teal 50 */
   --primary-foreground: #FFFFFF;
+  --primary-glow:       rgba(13, 148, 136, 0.22);
 
-  /* Accent & Warmth: Coral & Soft Highlights */
+  /* Accent & Secondary Brand */
   --accent:             #EFF6FF;   /* Soft interactive accent */
   --accent-foreground:  #1D4ED8;
-  --brand-teal:         #0F766E;   /* Deep signature teal */
-  --brand-teal-hover:   #0D9488;
+  --brand-teal:         #0D9488;
+  --brand-teal-hover:   #0F766E;
   --brand-teal-subtle:  #F0FDFA;
-  --brand-coral:        #F97316;   /* Signature warm coral */
+  --brand-indigo:       #2563EB;
+  --brand-coral:        #F97316;
   --brand-coral-hover:  #EA580C;
   --brand-coral-subtle: #FFF7ED;
 
   /* Semantic Status Palette (WCAG AA) */
-  --success:            #10B981;   /* Emerald 500 */
-  --success-subtle:     #ECFDF5;   /* Emerald 50 */
+  --success:            #10B981;
+  --success-subtle:     #ECFDF5;
   --success-foreground: #065F46;
-  --warning:            #F59E0B;   /* Amber 500 */
-  --warning-subtle:     #FFFBEB;   /* Amber 50 */
+  --warning:            #F59E0B;
+  --warning-subtle:     #FFFBEB;
   --warning-foreground: #92400E;
-  --danger:             #EF4444;   /* Rose 500 */
-  --danger-subtle:      #FEF2F2;   /* Rose 50 */
+  --danger:             #EF4444;
+  --danger-subtle:      #FEF2F2;
   --danger-foreground:  #991B1B;
-  --info:               #3B82F6;   /* Sky 500 */
+  --info:               #3B82F6;
   --info-subtle:        #EFF6FF;
   --info-foreground:    #1E40AF;
 
@@ -68,27 +71,32 @@
   --radius-full:        9999px;
 
   /* Elevation Shadows */
-  --shadow-xs:          0 1px 2px 0 rgba(15, 23, 42, 0.05);
+  --shadow-xs:          0 1px 2px 0 rgba(15, 23, 42, 0.04);
   --shadow-sm:          0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
-  --shadow-md:          0 4px 6px -1px rgba(15, 23, 42, 0.07), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
-  --shadow-lg:          0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -4px rgba(15, 23, 42, 0.04);
+  --shadow-md:          0 6px 16px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  --shadow-lg:          0 16px 32px -8px rgba(15, 23, 42, 0.10), 0 4px 12px -4px rgba(15, 23, 42, 0.05);
+  --shadow-glow:        0 8px 24px -4px rgba(13, 148, 136, 0.28);
 
-  /* Sidebar Tokens */
-  --sidebar-bg:         #FFFFFF;
-  --sidebar-text:       #0F172A;
-  --sidebar-text-muted: #64748B;
-  --sidebar-active-bg:  #2563EB;
+  /* Motion Tokens */
+  --transition-fast:    150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base:    250ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow:    400ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Sidebar Tokens — Rippling / Deel Executive Dark Navy */
+  --sidebar-bg:         #0F172A;
+  --sidebar-text:       #F8FAFC;
+  --sidebar-text-muted: #94A3B8;
+  --sidebar-active-bg:  #0D9488;
   --sidebar-active-text:#FFFFFF;
-  --sidebar-hover-bg:   #F1F5F9;
-  --sidebar-border:     #E2E8F0;
+  --sidebar-hover-bg:   rgba(255, 255, 255, 0.08);
+  --sidebar-border:     rgba(255, 255, 255, 0.09);
 }
 
 /* ═══════════════════════════════════════════════════════════
    MIDNIGHT — CLEAN PROFESSIONAL DARK MODE
-   High contrast, obsidian surfaces, no fluorescent neon
+   Obsidian surfaces with luminous Teal accents
 ═══════════════════════════════════════════════════════════ */
 .midnight {
-  /* Canvas & Surfaces */
   --bg-main:        #090D16;
   --bg-sidebar:     #0D1321;
   --bg-card:        #111827;
@@ -97,36 +105,35 @@
   --bg-subtle:      #0F172A;
   --bg-elevated:    #1E293B;
   --bg-input:       #0F172A;
+  --glass-bg:       rgba(17, 24, 39, 0.82);
+  --glass-border:   rgba(255, 255, 255, 0.08);
 
-  /* Borders & Dividers */
   --border:         #1E293B;
   --border-hover:   #334155;
   --border-subtle:  #151D2A;
   --border-input:   #2A364F;
 
-  /* Typography */
   --text-primary:   #F8FAFC;
   --text-secondary: #94A3B8;
   --text-muted:     #64748B;
   --heading:        #FFFFFF;
 
-  /* Primary Accent: Vibrant Blue / Teal */
-  --primary:            #3B82F6;
-  --primary-hover:      #60A5FA;
-  --primary-subtle:     rgba(59, 130, 246, 0.14);
+  --primary:            #14B8A6;
+  --primary-hover:      #2DD4BF;
+  --primary-subtle:     rgba(20, 184, 166, 0.14);
   --primary-foreground: #FFFFFF;
+  --primary-glow:       rgba(20, 184, 166, 0.28);
 
-  /* Accent & Warmth */
   --accent:             #1E293B;
-  --accent-foreground:  #93C5FD;
+  --accent-foreground:  #5EEAD4;
   --brand-teal:         #14B8A6;
   --brand-teal-hover:   #2DD4BF;
   --brand-teal-subtle:  rgba(20, 184, 166, 0.12);
+  --brand-indigo:       #3B82F6;
   --brand-coral:        #FB923C;
   --brand-coral-hover:  #FDBA74;
   --brand-coral-subtle: rgba(251, 146, 60, 0.12);
 
-  /* Semantic Status Palette */
   --success:            #34D399;
   --success-subtle:     rgba(16, 185, 129, 0.14);
   --success-foreground: #6EE7B7;
@@ -140,17 +147,16 @@
   --info-subtle:        rgba(59, 130, 246, 0.14);
   --info-foreground:    #93C5FD;
 
-  /* Elevation Shadows */
   --shadow-xs:          0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --shadow-sm:          0 1px 3px 0 rgba(0, 0, 0, 0.5);
-  --shadow-md:          0 4px 6px -1px rgba(0, 0, 0, 0.6);
-  --shadow-lg:          0 10px 15px -3px rgba(0, 0, 0, 0.7);
+  --shadow-sm:          0 2px 6px 0 rgba(0, 0, 0, 0.5);
+  --shadow-md:          0 8px 20px -4px rgba(0, 0, 0, 0.6);
+  --shadow-lg:          0 16px 36px -8px rgba(0, 0, 0, 0.75);
+  --shadow-glow:        0 8px 24px -4px rgba(20, 184, 166, 0.25);
 
-  /* Sidebar Tokens */
   --sidebar-bg:         #0D1321;
   --sidebar-text:       #F8FAFC;
   --sidebar-text-muted: #94A3B8;
-  --sidebar-active-bg:  #2563EB;
+  --sidebar-active-bg:  #14B8A6;
   --sidebar-active-text:#FFFFFF;
   --sidebar-hover-bg:   rgba(255, 255, 255, 0.06);
   --sidebar-border:     rgba(255, 255, 255, 0.08);
