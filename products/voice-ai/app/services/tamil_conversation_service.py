@@ -22,6 +22,11 @@ _BUILT_IN_VOICES = {
     "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse",
     "marin", "cedar",
 }
+# The caller only ever hears a female voice (24 Nov 2026 report of a call
+# switching to a male voice). A built-in voice that is not one of these is
+# replaced with marin.
+FEMALE_OPENAI_VOICES = frozenset({"coral", "sage", "shimmer", "marin"})
+DEFAULT_FEMALE_OPENAI_VOICE = "marin"
 _CUSTOM_VOICE_RE = re.compile(r"^voice_[A-Za-z0-9_-]{3,94}$")
 _SOCIAL_OR_ADMIN = {
     "hello", "hi", "hii", "hey", "ஹலோ", "வணக்கம்", "okay", "ok", "சரி",
@@ -249,6 +254,12 @@ def resolve_realtime_voice(language: str) -> tuple[str | dict[str, str], str, st
         if is_tamil else "OPENAI_REALTIME_VOICE_ENGLISH_CUSTOM_ID"
     )
     custom = _clean_env(custom_env)
+    if custom and _clean_env("OPENAI_REALTIME_CUSTOM_VOICE_IS_FEMALE").lower() not in ("1", "true", "yes"):
+        # The caller only ever hears a female voice; a custom voice's gender
+        # cannot be read, so it is used only once confirmed female.
+        print(f"[OpenAIVoice] {custom_env} ignored: set OPENAI_REALTIME_CUSTOM_VOICE_IS_FEMALE=true "
+              "to confirm it is a female voice.")
+        custom = ""
     if custom:
         if not validate_custom_voice_id(custom):
             raise RuntimeError(f"{custom_env} is not a valid OpenAI voice ID")
@@ -264,6 +275,9 @@ def resolve_realtime_voice(language: str) -> tuple[str | dict[str, str], str, st
         )
     if voice not in _BUILT_IN_VOICES:
         raise RuntimeError(f"Unsupported built-in OpenAI Realtime voice: {voice}")
+    if voice not in FEMALE_OPENAI_VOICES:
+        print(f"[OpenAIVoice] '{voice}' is not a female voice; using {DEFAULT_FEMALE_OPENAI_VOICE}.")
+        voice = DEFAULT_FEMALE_OPENAI_VOICE
     return voice, "built_in", voice
 
 

@@ -23,6 +23,7 @@ from typing import Optional
 import httpx
 from dotenv import load_dotenv
 from app.services.elevenlabs_tts_service import resolve_voice_speed
+from app.services.elevenlabs_voices import female_voice_id
 
 load_dotenv(
     os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env")),
@@ -157,7 +158,7 @@ def text_to_speech_elevenlabs_wav(
     """
     if not _is_configured():
         raise RuntimeError("ELEVENLABS_API_KEY is not configured")
-    vid = _voice_id_for(language, voice_id)
+    vid = female_voice_id(_voice_id_for(language, voice_id), ELEVENLABS_API_KEY)
     if not vid:
         raise RuntimeError(f"ElevenLabs voice is not configured for {language}")
     response = _get_sync_client().post(

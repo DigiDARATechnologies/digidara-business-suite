@@ -34,7 +34,7 @@ TERMINAL = {"completed", "busy", "no-answer", "canceled", "failed"}
 
 _LANGUAGE_PROMPT_TEXT = "For English, press 1. தமிழுக்கு, இரண்டை அழுத்தவும்."
 _LANGUAGE_PROMPT_PATH = (
-    Path(__file__).resolve().parents[2] / "static" / "language_prompt_v3.wav"
+    Path(__file__).resolve().parents[2] / "static" / "language_prompt_v4.wav"
 )
 
 
@@ -57,7 +57,7 @@ def _language_prompt_path() -> Path:
 
 def language_prompt_token() -> str:
     """Signature carried by the URL we give Plivo; empty when no secret is set."""
-    return stream_token(0, 0, "language-prompt-v3") if _stream_secret() else ""
+    return stream_token(0, 0, "language-prompt-v4") if _stream_secret() else ""
 
 
 def _valid_language_prompt_token(token: str) -> bool:
@@ -260,7 +260,7 @@ async def inbound(
     if not campaign_id_raw.isdigit():
         xml = (
             '<?xml version="1.0" encoding="UTF-8"?><Response>'
-            "<Speak>Sorry, inbound calling is not configured yet.</Speak><Hangup/>"
+            "<Speak voice=\"WOMAN\">Sorry, inbound calling is not configured yet.</Speak><Hangup/>"
             "</Response>"
         )
         return Response(xml, media_type="application/xml", status_code=503)
@@ -633,7 +633,7 @@ async def fallback(
                 )
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?><Response>'
-        "<Speak>Sorry, the voice assistant is temporarily unavailable. "
+        "<Speak voice=\"WOMAN\">Sorry, the voice assistant is temporarily unavailable. "
         "Our counsellor will call you back.</Speak><Hangup/></Response>"
     )
     return Response(xml, media_type="application/xml")

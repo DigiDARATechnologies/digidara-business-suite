@@ -67,8 +67,20 @@ def google_tts_enabled() -> bool:
 
 def resolve_google_voice(language: str = "tamil") -> str:
     if (language or "").strip().lower() == "english":
-        return _setting("GOOGLE_TTS_ENGLISH_VOICE", DEFAULT_ENGLISH_VOICE)
-    return _setting("GOOGLE_TTS_TAMIL_VOICE", DEFAULT_TAMIL_VOICE)
+        return female_google_voice(_setting("GOOGLE_TTS_ENGLISH_VOICE", DEFAULT_ENGLISH_VOICE))
+    return female_google_voice(_setting("GOOGLE_TTS_TAMIL_VOICE", DEFAULT_TAMIL_VOICE))
+
+
+def female_google_voice(voice: str) -> str:
+    """Chirp3-HD voices are named after Gemini voices ('ta-IN-Chirp3-HD-Kore'):
+    a male one (e.g. '-Puck') is replaced with the female Kore voice."""
+    from app.services.gemini_voices import FEMALE_GEMINI_VOICES, MALE_GEMINI_VOICES
+    prefix, _, name = voice.rpartition("-")
+    if "Chirp3-HD" in prefix and name not in FEMALE_GEMINI_VOICES:
+        kind = "a male" if name in MALE_GEMINI_VOICES else "not a female"
+        print(f"[GoogleVoice] '{voice}' is {kind} voice; using Kore.")
+        return f"{prefix}-Kore"
+    return voice
 
 
 def language_code_for_voice(voice: str) -> str:

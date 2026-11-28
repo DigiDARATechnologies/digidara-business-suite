@@ -26,7 +26,9 @@ def _response(status=200, content=b"\x01\x00" * 1600):
 
 class WavRequestTests(unittest.TestCase):
     def setUp(self):
-        for target, value in (("_is_configured", True), ("_voice_id_for", "voice-ta")):
+        # female_voice_id would ask ElevenLabs for the voice's gender; keep tests offline.
+        for target, value in (("_is_configured", True), ("_voice_id_for", "voice-ta"),
+                              ("female_voice_id", "voice-ta")):
             p = patch.object(el, target, return_value=value)
             p.start()
             self.addCleanup(p.stop)

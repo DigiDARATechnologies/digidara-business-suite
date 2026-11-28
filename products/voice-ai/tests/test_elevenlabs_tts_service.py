@@ -95,6 +95,13 @@ class ConfigResolutionTests(unittest.TestCase):
 
 
 class ElevenLabsSpeechSessionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        # The female-voice check asks ElevenLabs for the voice's gender; keep
+        # these tests offline (tests/test_female_voice.py covers the check).
+        p = patch("app.services.elevenlabs_voices.female_voice_id", side_effect=lambda v, *_: v)
+        p.start()
+        self.addCleanup(p.stop)
+
     async def test_raises_when_api_key_missing(self):
         with patch.dict(os.environ, {"ELEVENLABS_TAMIL_VOICE_ID": "abc"}, clear=True):
             session = ElevenLabsSpeechSession(on_chunk=lambda _b: None, should_continue=lambda: True)

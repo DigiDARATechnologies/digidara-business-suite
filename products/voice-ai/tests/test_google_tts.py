@@ -46,7 +46,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual({"audioEncoding": "MULAW", "sampleRateHertz": 8000}, body["audioConfig"])
 
     def test_english_voice_and_rate_override(self):
-        with patch.dict(os.environ, {"GOOGLE_TTS_ENGLISH_VOICE": "en-IN-Chirp3-HD-Charon", "GOOGLE_TTS_SPEAKING_RATE": "5"}):
+        with patch.dict(os.environ, {"GOOGLE_TTS_ENGLISH_VOICE": "en-IN-Chirp3-HD-Aoede", "GOOGLE_TTS_SPEAKING_RATE": "5"}):
             body = g.build_request("Hello", "english")
         self.assertEqual("en-IN", body["voice"]["languageCode"])
         self.assertEqual(2.0, body["audioConfig"]["speakingRate"])
@@ -124,12 +124,12 @@ class SessionTests(unittest.TestCase):
     def test_streaming_protocol_preserves_voice_rate_and_phone_audio(self):
         async def go():
             from google.cloud import texttospeech_v1 as tts
-            with patch.dict(os.environ, {"GOOGLE_TTS_ENGLISH_VOICE": "en-IN-Chirp3-HD-Charon", "GOOGLE_TTS_SPEAKING_RATE": "1.1"}):
+            with patch.dict(os.environ, {"GOOGLE_TTS_ENGLISH_VOICE": "en-IN-Chirp3-HD-Aoede", "GOOGLE_TTS_SPEAKING_RATE": "1.1"}):
                 requests = [r async for r in g._streaming_requests("Hello", "english")]
             self.assertEqual(2, len(requests))
             self.assertFalse(requests[0].input.text)
             config = requests[0].streaming_config
-            self.assertEqual("en-IN-Chirp3-HD-Charon", config.voice.name)
+            self.assertEqual("en-IN-Chirp3-HD-Aoede", config.voice.name)
             self.assertEqual("en-IN", config.voice.language_code)
             self.assertEqual(tts.AudioEncoding.MULAW, config.streaming_audio_config.audio_encoding)
             self.assertEqual(8000, config.streaming_audio_config.sample_rate_hertz)

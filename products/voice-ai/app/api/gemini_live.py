@@ -354,23 +354,48 @@ def transcript_grace_seconds() -> float:
     return _int_env("GEMINI_LIVE_TRANSCRIPT_GRACE_MS", 1000, 0, 5000) / 1000
 
 
+GEMINI_OUTPUT_RATE = 24000  # Gemini Live's documented audio output rate
+
+
+def pcm_rate(mime_type: str | None, default: int = GEMINI_OUTPUT_RATE) -> int:
+    """'audio/pcm;rate=24000' -> 24000. The caller must hear the voice at its
+    real pitch: converting audio at the wrong rate makes a female voice sound
+    deep and male, so the rate Gemini reports is used, not assumed."""
+    match = re.search(r"rate=(\d+)", mime_type or "")
+    rate = int(match.group(1)) if match else default
+    return rate if 8000 <= rate <= 48000 else default
+
+
 class Downsampler24kTo8k:
-    """16-bit PCM 24 kHz -> 8 kHz by averaging each group of 3 samples (a
-    simple low-pass, so high frequencies don't fold back as hiss). Leftover
-    samples carry over to the next chunk so nothing is dropped between them."""
+    """16-bit PCM -> 8 kHz for the phone. Each output sample averages the
+    input samples it covers (a simple low-pass, so high frequencies don't fold
+    back as hiss). Position carries over between chunks so nothing is dropped
+    and the pitch stays exact for any input rate (24 kHz normally)."""
 
     def __init__(self) -> None:
         self._carry: tuple[int, ...] = ()
+        self._rate = GEMINI_OUTPUT_RATE
+        self._pos = 0.0
 
-    def feed(self, pcm24: bytes) -> bytes:
-        count = len(pcm24) // 2
-        samples = self._carry + struct.unpack(f"<{count}h", pcm24[: count * 2])
-        whole = len(samples) - len(samples) % 3
-        self._carry = samples[whole:]
-        out = [
-            int((samples[i] + samples[i + 1] + samples[i + 2]) / 3)
-            for i in range(0, whole, 3)
-        ]
+    def feed(self, pcm: bytes, rate: int = GEMINI_OUTPUT_RATE) -> bytes:
+        if rate != self._rate:
+            self._carry, self._pos, self._rate = (), 0.0, rate
+        count = len(pcm) // 2
+        samples = self._carry + struct.unpack(f"<{count}h", pcm[: count * 2])
+        if rate == 8000:
+            self._carry = ()
+            return struct.pack(f"<{len(samples)}h", *samples)
+        step = rate / 8000
+        out = []
+        pos = self._pos
+        while pos + step <= len(samples):
+            start, end = int(pos), max(int(pos + step), int(pos) + 1)
+            group = samples[start:end]
+            out.append(int(sum(group) / len(group)))
+            pos += step
+        keep = int(pos)
+        self._carry = samples[keep:]
+        self._pos = pos - keep
         return struct.pack(f"<{len(out)}h", *out)
 
 
@@ -675,10 +700,12 @@ async def gemini_live_call(
                         state["audio_sent_bytes"] = 0
                         state["first_audio_at"] = None
                     for part in (content.get("modelTurn") or {}).get("parts") or []:
-                        data = (part.get("inlineData") or {}).get("data")
+                        inline = part.get("inlineData") or {}
+                        data = inline.get("data")
                         if not data or not state["stream_sid"]:
                             continue
-                        mulaw = pcm2ulaw(downsampler.feed(base64.b64decode(data)))
+                        mulaw = pcm2ulaw(downsampler.feed(
+                            base64.b64decode(data), pcm_rate(inline.get("mimeType"))))
                         if not mulaw:
                             continue
                         if state["first_audio_at"] is None:

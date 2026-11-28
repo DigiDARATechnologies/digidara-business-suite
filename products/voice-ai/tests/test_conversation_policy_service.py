@@ -443,6 +443,7 @@ class RuntimeIntegrationTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "OPENAI_REALTIME_VOICE_ENGLISH": "shimmer",
             "OPENAI_REALTIME_VOICE_ENGLISH_CUSTOM_ID": "voice_english_123",
+            "OPENAI_REALTIME_CUSTOM_VOICE_IS_FEMALE": "true",
         }, clear=True):
             self.assertEqual(
                 resolve_realtime_voice("english"),

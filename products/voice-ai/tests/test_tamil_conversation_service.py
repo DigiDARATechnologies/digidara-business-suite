@@ -150,6 +150,7 @@ class RealtimeResolutionTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "OPENAI_REALTIME_VOICE_TAMIL": "marin",
             "OPENAI_REALTIME_VOICE_TAMIL_CUSTOM_ID": "voice_tamil123",
+            "OPENAI_REALTIME_CUSTOM_VOICE_IS_FEMALE": "true",
         }, clear=True):
             voice, voice_type, label = resolve_realtime_voice("tamil")
             self.assertEqual(voice, {"id": "voice_tamil123"})

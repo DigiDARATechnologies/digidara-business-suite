@@ -2,7 +2,7 @@
 
     python scripts/generate_language_prompt.py
 
-Writes static/language_prompt_v3.wav (or $LANGUAGE_PROMPT_DIR). Listen to it, then
+Writes static/language_prompt_v4.wav (or $LANGUAGE_PROMPT_DIR). Listen to it, then
 commit it (the .gitignore allows exactly this file) or mount the directory as a
 volume, so no container ever has to synthesize it on a live call (BUG-019).
 """

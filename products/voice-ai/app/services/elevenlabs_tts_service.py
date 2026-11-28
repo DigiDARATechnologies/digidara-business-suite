@@ -168,7 +168,11 @@ class ElevenLabsSpeechSession:
         api_key = (os.getenv("ELEVENLABS_API_KEY") or "").strip()
         if not api_key:
             raise ElevenLabsStreamingError("ELEVENLABS_API_KEY is not configured")
+        from app.services.elevenlabs_voices import female_voice_id
         voice_id = resolve_elevenlabs_voice_id(self._language)
+        if voice_id:
+            # Checked once per voice, then cached; off the event loop.
+            voice_id = await asyncio.to_thread(female_voice_id, voice_id, api_key)
         if not voice_id:
             raise ElevenLabsStreamingError(
                 f"ElevenLabs voice is not configured for {self._language}"

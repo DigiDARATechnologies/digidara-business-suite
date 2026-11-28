@@ -37,7 +37,7 @@ class PromptEndpointTests(unittest.TestCase):
         plivo._prompt_failed_at = None
         self.addCleanup(setattr, plivo, "_prompt_failed_at", None)
         self.client = TestClient(app, raise_server_exceptions=False)
-        self.clip = Path(self.tmp.name) / "language_prompt_v3.wav"
+        self.clip = Path(self.tmp.name) / "language_prompt_v4.wav"
         self.url = "/api/plivo/language-prompt-v2.wav"
         self.render = patch("app.services.elevenlabs_service.text_to_speech_elevenlabs_wav", return_value=b"raw-audio")
         self.normalize = patch.object(plivo, "normalize_language_prompt_wav", side_effect=lambda audio: b"RIFF-clip:" + audio)
@@ -128,7 +128,7 @@ class PromptEndpointTests(unittest.TestCase):
         token = {"t": plivo.language_prompt_token()}
         with self.render, self.normalize:
             self.client.get(self.url, params=token)
-        self.assertFalse((Path(self.tmp.name) / "language_prompt_v3.tmp").exists())
+        self.assertFalse((Path(self.tmp.name) / "language_prompt_v4.tmp").exists())
         self.assertTrue(self.clip.exists())
 
 

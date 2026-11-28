@@ -59,8 +59,20 @@ def sarvam_tts_enabled() -> bool:
     return (os.getenv("TAMIL_TTS_PROVIDER") or "").strip().lower() == "sarvam"
 
 
+# The caller only ever hears a female voice: any speaker not on this list of
+# Sarvam's female voices is replaced with shreya.
+FEMALE_SARVAM_SPEAKERS = frozenset({
+    "shreya", "anushka", "manisha", "vidya", "ritu", "priya", "neha", "pooja",
+    "simran", "kavya", "ishita", "roopa", "tanya",
+})
+
+
 def resolve_sarvam_speaker() -> str:
-    return (os.getenv("SARVAM_TAMIL_SPEAKER") or "shreya").strip()
+    speaker = (os.getenv("SARVAM_TAMIL_SPEAKER") or "shreya").split("#", 1)[0].strip().lower()
+    if speaker not in FEMALE_SARVAM_SPEAKERS:
+        print(f"[SarvamVoice] '{speaker}' is not a known female speaker; using shreya.")
+        return "shreya"
+    return speaker
 
 
 def resolve_sarvam_pace() -> float:

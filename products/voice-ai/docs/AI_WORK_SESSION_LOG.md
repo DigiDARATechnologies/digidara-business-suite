@@ -4023,3 +4023,20 @@ Screenshot showed the form and Google button clipped at the right edge. Fixed in
 - Problem: callers could not understand prices spoken by the AI voice. Gemini Live speaks the knowledge base text directly, so prices like `₹1,20,000/-` reached it with the symbol, Indian comma grouping and `/-` for the model to guess at, and nothing told it how to say a price. (No recording of a bad call was available.)
 - Fix: new `app/services/spoken_prices.py` rewrites every money amount (₹, Rs, INR, ரூ, rupees, ரூபாய், /-; k/lakh/crore; ranges; per month) into English number words, e.g. "one lakh twenty thousand rupees", the business's choice for Tamil calls too. `gemini_live._build_instructions` applies it to the full instructions and the greeting. Non-money numbers (phones, dates, years, hours) are untouched. `GEMINI_SPEAKING_RULES` now says to speak each price slowly in its own sentence, never symbols/commas/digits, and repeat more slowly if asked.
 - Tests: `tests/test_spoken_prices.py` (6 tests; the two call-path tests fail on the old code). Full suite 1555 OK, 1 skipped; frontend build OK. Not yet verified on a real call.
+
+## 2026-11-28 -- Female voice for the whole call, not only Gemini Live
+
+- Follow-up to 2026-11-24: Gemini Live was already female-only, but other parts of a call could still use a male voice set in `.env`.
+- OpenAI Realtime backup path (`resolve_realtime_voice`): only `coral`, `sage`, `shimmer`, `marin`; any other built-in voice becomes `marin`. Custom OpenAI voice IDs are kept (deliberate choice; gender cannot be read).
+- Google TTS (`resolve_google_voice`): a Chirp3-HD voice with a male Gemini name becomes `...-Kore`.
+- ElevenLabs language-menu clip (`text_to_speech_elevenlabs_wav`): reads ElevenLabs' gender label for the voice; a male voice becomes Rachel. If the label can't be read, the configured voice is kept so the menu still plays. An already-rendered clip on disk is not re-rendered automatically.
+- Plivo `<Speak>` messages now set `voice="WOMAN"` explicitly.
+- Tests: 5 new in `tests/test_female_voice.py`; `test_google_tts` example voice changed from male Charon to Aoede. Full suite 1560 OK, 1 skipped; frontend build OK.
+- Same day, stricter follow-up ("entire call and recording female only"):
+  - Gemini audio is now converted from the sample rate Gemini reports in `inlineData.mimeType` (`pcm_rate`), not an assumed 24 kHz. Converting at the wrong rate lowers the pitch and makes a female voice sound male in the call and in the recording.
+  - ElevenLabs (new `app/services/elevenlabs_voices.py`): a voice is used only if ElevenLabs labels it `female`; male, unlabelled or unreadable -> Rachel. Applied to the menu clip and to live ElevenLabs replies (checked once per voice, off the event loop).
+  - Menu clip renamed `language_prompt_v4.wav` so a previously rendered (possibly male) clip is re-recorded once with the checked voice.
+  - Sarvam: only known female speakers (incl. `tanya`, `ritu`, `ishita`, `shreya`); others -> `shreya`.
+  - OpenAI custom voice IDs are used only with `OPENAI_REALTIME_CUSTOM_VOICE_IS_FEMALE=true`.
+  - The recording is Plivo's recording of the call itself, so it carries whatever the call played; the caller's own voice is also in it and is not altered.
+  - Full suite 1567 OK, 1 skipped; frontend build OK.
