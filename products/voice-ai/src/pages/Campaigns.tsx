@@ -1,6 +1,6 @@
 import {
   ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BookOpen, Edit3, FileText, Globe, Headphones, LayoutGrid, List,
-  Megaphone, MessageSquareText, Phone, PhoneCall, Pencil, Play, Plus, Rocket, Search, Trash2, Users,
+  Megaphone, MessageSquareText, Phone, PhoneCall, Pencil, Play, Plus, Search, Trash2, Users,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
@@ -23,7 +23,6 @@ const DIRECTION: Record<CallDirection, { label: string; icon: typeof ArrowUpRigh
   inbound: { label: "Inbound", icon: ArrowDownLeft, tone: "tone-green" },
   both: { label: "In + Out", icon: ArrowLeftRight, tone: "tone-blue" },
 };
-const TONES = ["violet", "blue", "teal", "amber", "rose", "green"] as const;
 const fmt = (n: number) => n.toLocaleString("en-IN");
 const pct = (part: number, whole: number) => (whole ? Math.round((part * 100) / whole) : 0);
 
@@ -37,7 +36,9 @@ export function Campaigns() {
   const [search, setSearch] = useState(params.get("search") || "");
   const [direction, setDirection] = useState<"all" | CallDirection>("all");
   const [sort, setSort] = useState<Sort>("newest");
-  const [view, setView] = useState<"grid" | "list">("grid");
+  // Table is the default; the choice is remembered on this device.
+  const [view, setViewState] = useState<"grid" | "list">(() => (localStorage.getItem("camp-view") === "grid" ? "grid" : "list"));
+  const setView = (v: "grid" | "list") => { setViewState(v); localStorage.setItem("camp-view", v); };
   // The campaign whose prompt is open in the dialog.
   const [promptId, setPromptId] = useState<number | null>(null);
 
@@ -91,8 +92,6 @@ export function Campaigns() {
     .filter((c) => direction === "all" || (c.call_direction || "outbound") === direction)
     .filter((c) => !term || `${c.campaign_name} ${c.objective}`.toLowerCase().includes(term))
     .sort(sorters[sort]);
-  // Colour follows the campaign, not its position, so it stays put while filtering/sorting.
-  const toneFor = (c: Campaign) => TONES[c.id % TONES.length];
   const promptCampaign = all.find((c) => c.id === promptId) || null;
   const totals = all.reduce((t, c) => { const s = statsFor(c.id); return { calls: t.calls + s.calls, answered: t.answered + s.answered, leads: t.leads + s.leads }; }, { calls: 0, answered: 0, leads: 0 });
   const statCell = (n: number, has: boolean) => (has ? fmt(n) : "—");
@@ -167,75 +166,55 @@ export function Campaigns() {
                 const s = statsFor(c.id);
                 const dir = DIRECTION[c.call_direction || "outbound"];
                 const has = s.calls > 0;
-                const tone = toneFor(c);
                 return (
-                  <article key={c.id} className="camp-card" style={{ ["--camp-tone" as string]: `var(--t-${tone})`, ["--camp-tone-soft" as string]: `var(--t-${tone}-soft)` }}>
-                    <div className="camp-card-top">
-                      <span className="camp-icon" aria-hidden="true"><Megaphone size={19} /></span>
-                      <div className="camp-card-tags">
-                        <span className={`ux-pill ${dir.tone}`}><dir.icon size={14} />{dir.label}</span>
-                        {s.language && <span className="ux-pill plain"><Globe size={13} />{s.language}</span>}
-                      </div>
+                  <article key={c.id} className="camp-card">
+                    <div className="camp-card-head">
+                      <button type="button" className="camp-card-body" onClick={() => setPromptId(c.id)} title="Open campaign details">
+                        <h3>{c.campaign_name}</h3>
+                        <span className="camp-meta"><dir.icon size={13} />{dir.label}{s.language && <><i />{s.language}</>}</span>
+                      </button>
                       <span className="camp-card-menu" onClick={(e) => e.stopPropagation()}><MoreMenu label={`More actions for ${c.campaign_name}`} items={menu(c)} /></span>
                     </div>
 
-                    <button type="button" className="camp-card-body" onClick={() => setPromptId(c.id)} title="Open campaign details">
-                      <h3>{c.campaign_name}</h3>
-                      <p>{c.objective}</p>
-                    </button>
+                    <p>{c.objective}</p>
 
-                    {has ? (
-                      <div className="camp-perf">
-                        <div className="camp-stats">
-                          <div><small>Calls</small><b>{fmt(s.calls)}</b></div>
-                          <div><small>Answered</small><b>{fmt(s.answered)}</b></div>
-                          <div><small>Leads</small><b className={s.leads ? "t-green" : ""}>{fmt(s.leads)}</b></div>
-                        </div>
-                        <div className="camp-bars">
-                          <Meter label="Answer rate" value={pct(s.answered, s.calls)} tone="blue" />
-                          <Meter label="Lead conversion" value={pct(s.leads, s.answered)} tone="green" />
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="camp-fresh">
-                        <Rocket size={20} />
-                        <div>
-                          <b>Not started yet</b>
-                          <span>Test the script in the Playground, then start calling.</span>
-                        </div>
-                      </div>
-                    )}
+                    <dl className="camp-kv">
+                      <div><dt>Calls</dt><dd>{statCell(s.calls, has)}</dd></div>
+                      <div><dt>Answer rate</dt><dd>{has ? `${pct(s.answered, s.calls)}%` : "—"}</dd></div>
+                      <div><dt>Leads</dt><dd>{statCell(s.leads, has)}</dd></div>
+                      <div><dt>Conversion</dt><dd>{has ? `${pct(s.leads, s.answered)}%` : "—"}</dd></div>
+                    </dl>
 
                     <div className="camp-card-foot">
-                      <button type="button" className="ux-link camp-view-prompt" onClick={() => setPromptId(c.id)}><FileText size={16} />View prompt</button>
-                      <div className="camp-card-actions">
-                        <button type="button" className="ux-icon-btn camp-test" title="Test in Playground" aria-label={`Test ${c.campaign_name} in Playground`} onClick={() => navigate(`/playground?campaign=${c.id}`)}><MessageSquareText size={17} /></button>
-                        <button type="button" className={`ux-btn small ${has ? "ux-btn-primary" : "ux-btn-soft"}`} onClick={() => navigate(`/campaigns/${c.id}/edit`)}>
-                          {has ? "Manage" : <><Play size={14} />Continue setup</>}
-                        </button>
-                      </div>
+                      <StatusLabel has={has} />
+                      <button type="button" className="ux-btn small camp-manage" onClick={() => navigate(`/campaigns/${c.id}/edit`)}>
+                        {has ? "Manage" : "Continue setup"}
+                      </button>
                     </div>
                   </article>
                 );
               })}
             </div>
           ) : (
-            <div className="ux-table-wrap">
+            <div className="ux-table-wrap camp-table">
               <table className="ux-table">
-                <thead><tr><th>Campaign</th><th>Direction</th><th>Language</th><th className="num">Calls</th><th className="num">Answered</th><th className="num">Leads</th><th className="num">Answer rate</th><th className="center">Actions</th></tr></thead>
+                <thead><tr><th>Campaign</th><th>Status</th><th>Direction</th><th>Language</th><th className="num">Calls</th><th>Answer rate</th><th className="num">Leads</th><th className="num">Conversion</th><th className="center"><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {shown.map((c) => {
                     const s = statsFor(c.id);
                     const dir = DIRECTION[c.call_direction || "outbound"];
+                    const has = s.calls > 0;
+                    const rate = pct(s.answered, s.calls);
                     return (
-                      <tr key={c.id} onClick={() => setPromptId(c.id)} style={{ cursor: "pointer" }}>
-                        <td><span className="camp-row-name"><i style={{ background: `var(--t-${toneFor(c)})` }} /><b>{c.campaign_name}</b></span><small className="camp-row-sub">{c.objective}</small></td>
-                        <td><span className={`ux-pill ${dir.tone}`}><dir.icon size={14} />{dir.label}</span></td>
+                      <tr key={c.id} onClick={() => setPromptId(c.id)}>
+                        <td className="camp-col-name"><b>{c.campaign_name}</b><small className="camp-row-sub">{c.objective}</small></td>
+                        <td><StatusLabel has={has} /></td>
+                        <td><span className="camp-dir"><dir.icon size={14} />{dir.label}</span></td>
                         <td>{s.language || <span className="ux-muted">—</span>}</td>
-                        <td className="num">{statCell(s.calls, s.calls > 0)}</td>
-                        <td className="num">{statCell(s.answered, s.calls > 0)}</td>
-                        <td className="num">{statCell(s.leads, s.calls > 0)}</td>
-                        <td className="num">{s.calls ? `${pct(s.answered, s.calls)}%` : <span className="ux-muted">—</span>}</td>
+                        <td className="num">{statCell(s.calls, has)}</td>
+                        <td>{has ? <span className="camp-rate"><span className="camp-rate-track"><span style={{ width: `${rate}%` }} /></span>{rate}%</span> : <span className="ux-muted">—</span>}</td>
+                        <td className="num">{statCell(s.leads, has)}</td>
+                        <td className="num">{has ? `${pct(s.leads, s.answered)}%` : <span className="ux-muted">—</span>}</td>
                         <td className="center" onClick={(e) => e.stopPropagation()}><MoreMenu label={`More actions for ${c.campaign_name}`} items={menu(c)} /></td>
                       </tr>
                     );
@@ -261,15 +240,8 @@ export function Campaigns() {
   );
 }
 
-function Meter({ label, value, tone }: { label: string; value: number; tone: "blue" | "green" }) {
-  return (
-    <div className="camp-meter">
-      <div><span>{label}</span><b>{value}%</b></div>
-      <span className="camp-meter-track" role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
-        <span style={{ width: `${Math.min(100, value)}%`, background: `var(--t-${tone})` }} />
-      </span>
-    </div>
-  );
+function StatusLabel({ has }: { has: boolean }) {
+  return <span className={`camp-status ${has ? "on" : ""}`}>{has ? "Running" : "Not started"}</span>;
 }
 
 function CampaignDetails({ campaign, stats, onEdit, onTest }: { campaign: Campaign; stats: Stats; onEdit: () => void; onTest: () => void }) {

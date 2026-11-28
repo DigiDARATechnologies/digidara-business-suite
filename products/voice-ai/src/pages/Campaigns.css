@@ -123,59 +123,57 @@
 @media (max-width: 520px) { .camp-detail-actions.two { grid-template-columns: 1fr; } }
 .modal .camp-prompt { max-height: 30vh; }
 
-/* ---------------------------------------------------------------- card refresh (Nov 28 2026)
-   Accent strip + tinted icon per campaign, rate meters, a clear "not started"
-   state, and a quick Test action next to Manage. */
+/* ---------------------------------------------------------------- calm refresh (Nov 28 2026)
+   Neutral surfaces, one accent (the primary button), text instead of coloured
+   pills. Table is the default view; cards are a compact alternative. */
 .camp-board { gap: 14px; }
 .camp-toolbar .ux-select { min-width: 150px; }
 .camp-result-line { display: flex; align-items: center; gap: 8px; margin-top: -4px; color: var(--muted); font-size: calc(13.5px * var(--font-scale)); }
 .camp-result-line b { color: var(--ink); }
 .camp-result-line .ux-link { margin-left: 6px; font-size: inherit; }
 
-.camp-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
-.camp-card {
-  --camp-tone: var(--t-violet); --camp-tone-soft: var(--t-violet-soft);
-  position: relative; gap: 12px; padding: 20px 18px 16px; overflow: hidden;
-  border-radius: 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
-}
-.camp-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: var(--camp-tone); }
-.camp-card:hover { border-color: color-mix(in srgb, var(--camp-tone) 40%, var(--line)); box-shadow: var(--shadow-hover); }
-.camp-card-top { flex-wrap: nowrap; align-items: center; gap: 10px; }
-.camp-icon { flex: none; width: 38px; height: 38px; border-radius: 11px; background: var(--camp-tone-soft); color: var(--camp-tone); }
-.camp-card-tags { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.camp-card-tags .ux-pill { padding: 3px 9px; font-size: calc(12px * var(--font-scale)); }
+/* status: grey dot / green dot, plain text */
+.camp-status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: calc(13px * var(--font-scale)); font-weight: 550; white-space: nowrap; }
+.camp-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.camp-status.on { color: var(--ink); }
+.camp-status.on::before { background: var(--t-green); }
 
-.camp-card-body { display: grid; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.camp-card-body:hover h3 { color: var(--camp-tone); }
+/* table */
+.camp-table tbody tr { cursor: pointer; }
+.camp-table .camp-col-name { min-width: 260px; max-width: 420px; }
+.camp-table .camp-col-name b { display: block; overflow: hidden; color: var(--ink); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.camp-row-sub { max-width: 400px; margin-top: 2px; padding-left: 0; }
+.camp-dir { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); white-space: nowrap; }
+.camp-dir svg { color: var(--muted); }
+.camp-rate { display: inline-flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.camp-rate-track { display: block; width: 64px; height: 5px; overflow: hidden; border-radius: 99px; background: var(--line); }
+.camp-rate-track > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.camp-table td.num { font-variant-numeric: tabular-nums; }
+
+/* cards */
+.camp-grid { grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+.camp-card { gap: 12px; padding: 18px; border-radius: 12px; box-shadow: none; }
+.camp-card:hover { border-color: color-mix(in srgb, var(--ink) 18%, var(--line)); box-shadow: var(--shadow-hover); }
+.camp-card-head { display: flex; align-items: flex-start; gap: 8px; }
+.camp-card-body { display: grid; flex: 1; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.camp-card-body:hover h3 { color: var(--accent); }
 .camp-card-body:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
-.camp-card h3 { margin: 0; font-size: calc(16px * var(--font-scale)); font-weight: 700; transition: color .15s ease; }
+.camp-card h3 { margin: 0; font-size: calc(15.5px * var(--font-scale)); font-weight: 650; transition: color .15s ease; }
+.camp-meta { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: calc(12.5px * var(--font-scale)); }
+.camp-meta i { width: 3px; height: 3px; margin: 0 2px; border-radius: 50%; background: currentColor; }
+.camp-card-menu { margin: -4px -6px 0 0; }
 .camp-card p { font-size: calc(13.5px * var(--font-scale)); }
 
-.camp-perf { display: grid; gap: 12px; margin-top: auto; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
-.camp-perf .camp-stats { margin: 0; padding: 0; background: none; }
-.camp-stats b { font-size: calc(20px * var(--font-scale)); }
-.camp-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding-top: 10px; border-top: 1px dashed var(--line); }
-.camp-meter > div { display: flex; justify-content: space-between; margin-bottom: 5px; color: var(--muted); font-size: calc(12px * var(--font-scale)); }
-.camp-meter b { color: var(--ink); font-weight: 700; }
-.camp-meter-track { display: block; height: 6px; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--line) 80%, transparent); }
-.camp-meter-track > span { display: block; height: 100%; border-radius: inherit; transition: width .4s ease; }
+.camp-kv { display: grid; grid-template-columns: repeat(4, 1fr); margin: auto 0 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.camp-kv > div + div { padding-left: 12px; border-left: 1px solid var(--line); }
+.camp-kv dt { color: var(--muted); font-size: calc(11.5px * var(--font-scale)); font-weight: 550; }
+.camp-kv dd { margin: 2px 0 0; color: var(--ink); font-size: calc(16px * var(--font-scale)); font-weight: 650; font-variant-numeric: tabular-nums; }
 
-.camp-fresh { display: flex; align-items: center; gap: 12px; margin-top: auto; padding: 14px; border: 1px dashed color-mix(in srgb, var(--camp-tone) 45%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--camp-tone-soft) 55%, var(--surface)); }
-.camp-fresh > svg { flex: none; color: var(--camp-tone); }
-.camp-fresh b { display: block; color: var(--ink); font-size: calc(14px * var(--font-scale)); }
-.camp-fresh span { color: var(--muted); font-size: calc(12.5px * var(--font-scale)); line-height: 1.45; }
-
-.camp-card-foot { padding-top: 2px; }
-.camp-card-actions { display: flex; align-items: center; gap: 8px; }
-.camp-test { width: 36px; height: 36px; border-radius: 10px; }
-.camp-test:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
-
-.camp-row-name { display: inline-flex; align-items: center; gap: 9px; }
-.camp-row-name i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.camp-row-sub { padding-left: 17px; }
+.camp-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.camp-manage { min-height: 34px; }
 
 @media (max-width: 767px) {
   .camp-grid { grid-template-columns: 1fr; }
   .camp-toolbar .ux-select { flex: 1; min-width: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .camp-meter-track > span, .camp-card h3 { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .camp-card h3 { transition: none; } }
