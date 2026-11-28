@@ -122,3 +122,60 @@
 .camp-detail-actions.two { grid-template-columns: 1fr 1fr; }
 @media (max-width: 520px) { .camp-detail-actions.two { grid-template-columns: 1fr; } }
 .modal .camp-prompt { max-height: 30vh; }
+
+/* ---------------------------------------------------------------- card refresh (Nov 28 2026)
+   Accent strip + tinted icon per campaign, rate meters, a clear "not started"
+   state, and a quick Test action next to Manage. */
+.camp-board { gap: 14px; }
+.camp-toolbar .ux-select { min-width: 150px; }
+.camp-result-line { display: flex; align-items: center; gap: 8px; margin-top: -4px; color: var(--muted); font-size: calc(13.5px * var(--font-scale)); }
+.camp-result-line b { color: var(--ink); }
+.camp-result-line .ux-link { margin-left: 6px; font-size: inherit; }
+
+.camp-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+.camp-card {
+  --camp-tone: var(--t-violet); --camp-tone-soft: var(--t-violet-soft);
+  position: relative; gap: 12px; padding: 20px 18px 16px; overflow: hidden;
+  border-radius: 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+.camp-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: var(--camp-tone); }
+.camp-card:hover { border-color: color-mix(in srgb, var(--camp-tone) 40%, var(--line)); box-shadow: var(--shadow-hover); }
+.camp-card-top { flex-wrap: nowrap; align-items: center; gap: 10px; }
+.camp-icon { flex: none; width: 38px; height: 38px; border-radius: 11px; background: var(--camp-tone-soft); color: var(--camp-tone); }
+.camp-card-tags { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.camp-card-tags .ux-pill { padding: 3px 9px; font-size: calc(12px * var(--font-scale)); }
+
+.camp-card-body { display: grid; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.camp-card-body:hover h3 { color: var(--camp-tone); }
+.camp-card-body:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+.camp-card h3 { margin: 0; font-size: calc(16px * var(--font-scale)); font-weight: 700; transition: color .15s ease; }
+.camp-card p { font-size: calc(13.5px * var(--font-scale)); }
+
+.camp-perf { display: grid; gap: 12px; margin-top: auto; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.camp-perf .camp-stats { margin: 0; padding: 0; background: none; }
+.camp-stats b { font-size: calc(20px * var(--font-scale)); }
+.camp-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.camp-meter > div { display: flex; justify-content: space-between; margin-bottom: 5px; color: var(--muted); font-size: calc(12px * var(--font-scale)); }
+.camp-meter b { color: var(--ink); font-weight: 700; }
+.camp-meter-track { display: block; height: 6px; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--line) 80%, transparent); }
+.camp-meter-track > span { display: block; height: 100%; border-radius: inherit; transition: width .4s ease; }
+
+.camp-fresh { display: flex; align-items: center; gap: 12px; margin-top: auto; padding: 14px; border: 1px dashed color-mix(in srgb, var(--camp-tone) 45%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--camp-tone-soft) 55%, var(--surface)); }
+.camp-fresh > svg { flex: none; color: var(--camp-tone); }
+.camp-fresh b { display: block; color: var(--ink); font-size: calc(14px * var(--font-scale)); }
+.camp-fresh span { color: var(--muted); font-size: calc(12.5px * var(--font-scale)); line-height: 1.45; }
+
+.camp-card-foot { padding-top: 2px; }
+.camp-card-actions { display: flex; align-items: center; gap: 8px; }
+.camp-test { width: 36px; height: 36px; border-radius: 10px; }
+.camp-test:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+
+.camp-row-name { display: inline-flex; align-items: center; gap: 9px; }
+.camp-row-name i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.camp-row-sub { padding-left: 17px; }
+
+@media (max-width: 767px) {
+  .camp-grid { grid-template-columns: 1fr; }
+  .camp-toolbar .ux-select { flex: 1; min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .camp-meter-track > span, .camp-card h3 { transition: none; } }
