@@ -198,8 +198,77 @@ def audience_analysis(user, filters=None, mapping=None, template_snapshot=None, 
     }
 
 
+# Analytics groups. Each one answers "who" for a dashboard tile and its CSV.
+# Definitions match refresh_campaign_counts so a tile and its download agree.
+RECIPIENT_GROUPS = (
+    "all", "sent", "delivered", "read", "replied", "not_delivered", "failed", "not_sent", "pending",
+)
+NOT_SENT_STATUSES = ("skipped", "opted_out", "cancelled")
+PENDING_STATUSES = ("queued", "sending", "retry", "accepted")
+
+
+def actual_recipient_filter():
+    """Exclude single test sends from campaign analytics."""
+    return or_(CampaignRecipient.skip_reason.is_(None), CampaignRecipient.skip_reason != "test_recipient")
+
+
+def apply_recipient_group(query, group):
+    group = str(group or "all").lower()
+    if group == "sent":
+        return query.filter(CampaignRecipient.sent_at.isnot(None))
+    if group == "delivered":
+        return query.filter(CampaignRecipient.delivered_at.isnot(None))
+    if group == "read":
+        return query.filter(or_(CampaignRecipient.read_at.isnot(None), CampaignRecipient.reply_count > 0))
+    if group == "replied":
+        return query.filter(CampaignRecipient.reply_count > 0)
+    if group == "not_delivered":
+        return query.filter(
+            CampaignRecipient.sent_at.isnot(None), CampaignRecipient.delivered_at.is_(None),
+            CampaignRecipient.read_at.is_(None), CampaignRecipient.reply_count == 0,
+            CampaignRecipient.status != "failed",
+        )
+    if group == "failed":
+        return query.filter(CampaignRecipient.status == "failed")
+    if group == "not_sent":
+        # A lead who received the message and then replied STOP is opted_out
+        # too; only rows that never left the CRM count as "not sent".
+        return query.filter(CampaignRecipient.status.in_(NOT_SENT_STATUSES), CampaignRecipient.sent_at.is_(None))
+    if group == "pending":
+        return query.filter(CampaignRecipient.status.in_(PENDING_STATUSES), CampaignRecipient.sent_at.is_(None))
+    return query
+
+
+def campaign_breakdown(campaign):
+    base = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).filter(actual_recipient_filter())
+    groups = {group: apply_recipient_group(base, group).count() for group in RECIPIENT_GROUPS}
+
+    def reasons(column, statuses, limit=8, unsent_only=False):
+        query = (db.session.query(column, db.func.count(CampaignRecipient.id))
+                 .filter(CampaignRecipient.tenant_id == campaign.tenant_id, CampaignRecipient.campaign_id == campaign.id)
+                 .filter(actual_recipient_filter(), CampaignRecipient.status.in_(statuses)))
+        if unsent_only:
+            query = query.filter(CampaignRecipient.sent_at.is_(None))
+        rows = (query
+                .group_by(column).order_by(db.func.count(CampaignRecipient.id).desc()).limit(limit).all())
+        return [{"reason": reason or "unknown", "count": count} for reason, count in rows]
+
+    sent = groups["sent"]
+    return {
+        "groups": groups,
+        "rates": {
+            "delivery_rate": round(groups["delivered"] / sent * 100, 1) if sent else 0,
+            "read_rate": round(groups["read"] / sent * 100, 1) if sent else 0,
+            "reply_rate": round(groups["replied"] / sent * 100, 1) if sent else 0,
+            "reach_rate": round(sent / groups["all"] * 100, 1) if groups["all"] else 0,
+        },
+        "not_sent_reasons": reasons(CampaignRecipient.skip_reason, NOT_SENT_STATUSES, unsent_only=True),
+        "failure_reasons": reasons(CampaignRecipient.error_message, ("failed",)),
+    }
+
+
 def refresh_campaign_counts(campaign):
-    actual = or_(CampaignRecipient.skip_reason.is_(None), CampaignRecipient.skip_reason != "test_recipient")
+    actual = actual_recipient_filter()
     base = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).filter(actual)
     counts = dict(db.session.query(CampaignRecipient.status, db.func.count(CampaignRecipient.id)).filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).filter(actual).group_by(CampaignRecipient.status).all())
     campaign.total_count = sum(counts.values())
@@ -483,6 +552,11 @@ def process_webhook_payload(payload, tenant_id=None):
                     elif status in DELIVERY_RANK and DELIVERY_RANK[status] >= DELIVERY_RANK.get(recipient.status, 0):
                         recipient.status = status
                         setattr(recipient, f"{status}_at", when)
+                        # Meta can skip or reorder events; a read message was
+                        # also sent and delivered, so fill earlier milestones.
+                        for earlier in ("sent", "delivered"):
+                            if DELIVERY_RANK[earlier] < DELIVERY_RANK[status] and status in ("delivered", "read") and getattr(recipient, f"{earlier}_at") is None:
+                                setattr(recipient, f"{earlier}_at", when)
                     recipient.last_event_at = when
                     refresh_campaign_counts(recipient.campaign)
                     changed = True

@@ -1746,7 +1746,7 @@ body { background: radial-gradient(circle at 85% 0%, rgba(201,162,74,.1), transp
 .campaign-live.setup-needed { border-color:color-mix(in srgb,var(--gold) 48%,var(--border)); }
 .campaign-live.connected { border-color:color-mix(in srgb,var(--teal) 46%,var(--border)); }
 
-.campaign-kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.campaign-kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; }
 .campaign-kpis .card { display:grid; gap:4px; border-top:3px solid var(--teal); }
 .campaign-kpis span,.campaign-kpis small { color:var(--text2); }
 .campaign-kpis strong { font-size:30px; }
@@ -6658,3 +6658,61 @@ input[type="radio"]:focus {
 .subscription-inactive p { margin: 0; color: var(--text2); line-height: 1.6; }
 @media (max-width: 1200px) { .billing-plans.autopay-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .billing-plans.autopay-plans, .billing-details-form { grid-template-columns: 1fr; } }
+
+/* Campaign analytics dashboard */
+.campaign-kpis .card.kpi-delivered { border-top-color: var(--green); }
+.campaign-kpis .card.kpi-read { border-top-color: var(--primary); }
+.campaign-kpis .card.kpi-failed { border-top-color: var(--red); }
+.campaign-kpis .card.kpi-campaigns { border-top-color: var(--text2); }
+.campaign-analytics-anchor { scroll-margin-top: 90px; }
+.campaign-analytics { gap: 18px; }
+.campaign-analytics > header small { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--text2); }
+.campaign-analytics > header > div:last-child { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; grid-auto-flow: column; }
+.analytics-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 12px; }
+.analytics-tile { --tile: var(--text2); position: relative; display: flex; flex-direction: column; border: 1px solid var(--border); border-left: 4px solid var(--tile); border-radius: 10px; background: var(--surface2); transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease; }
+.analytics-tile:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(15, 23, 42, .08); }
+.analytics-tile.active { border-color: var(--tile); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tile) 25%, transparent); }
+.analytics-tile.tone-blue { --tile: #3b82f6; }
+.analytics-tile.tone-teal { --tile: var(--teal); }
+.analytics-tile.tone-green { --tile: var(--green); }
+.analytics-tile.tone-purple { --tile: var(--primary); }
+.analytics-tile.tone-amber { --tile: var(--amber); }
+.analytics-tile.tone-red { --tile: var(--red); }
+.analytics-tile.tone-gray { --tile: #94a3b8; }
+.analytics-tile.tone-slate { --tile: #64748b; }
+.analytics-tile-main { display: grid; gap: 4px; padding: 14px 14px 10px; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
+.analytics-tile-head { display: inline-flex; align-items: center; gap: 7px; color: var(--tile); font-size: 12px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+.analytics-tile-main strong { font-size: 30px; line-height: 1.1; }
+.analytics-tile-main small { color: var(--text2); font-size: 12px; }
+.analytics-tile-download { display: inline-flex; align-items: center; justify-content: center; gap: 5px; margin: 0 10px 10px; min-height: 30px; border: 1px dashed var(--border); border-radius: 7px; background: transparent; color: var(--text2); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.analytics-tile-download:hover:not(:disabled) { border-style: solid; border-color: var(--tile); color: var(--tile); }
+.analytics-tile-download:disabled { opacity: .45; cursor: not-allowed; }
+.analytics-insights { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; }
+.analytics-insights > section { display: grid; align-content: start; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface2); }
+.analytics-insights h4, .analytics-recipients-head h4 { margin: 0; font-size: 15px; }
+.analytics-insights h5 { margin: 0 0 6px; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.funnel-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) 54px 48px; align-items: center; gap: 10px; font-size: 13px; }
+.funnel-row span { color: var(--text2); font-weight: 700; }
+.funnel-row b { text-align: right; }
+.funnel-row small { color: var(--text2); text-align: right; }
+.funnel-track { height: 10px; overflow: hidden; border-radius: 999px; background: var(--surface3); }
+.funnel-track i { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: linear-gradient(90deg, var(--primary), var(--teal)); transition: width 400ms ease; }
+.analytics-rates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.analytics-rates div { display: grid; gap: 2px; text-align: center; }
+.analytics-rates strong { font-size: 20px; }
+.analytics-rates span { color: var(--text2); font-size: 11px; }
+.analytics-reasons ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.analytics-reasons li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 7px; background: var(--surface3); font-size: 13px; }
+.analytics-reasons li span { overflow: hidden; text-overflow: ellipsis; }
+.analytics-reasons p { margin: 0; color: var(--text2); font-size: 13px; }
+.analytics-recipients-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
+.analytics-recipients-head small { color: var(--text2); }
+.analytics-recipients-head .recipient-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 1100px) {
+  .campaign-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .analytics-insights { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .campaign-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .analytics-rates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
