@@ -11,7 +11,7 @@ const mandatoryKeys = ["name", "phone", "email", "source", "status", "city", "no
 const newFormMandatoryKeys = ["name", "phone", "email", "source", "status", "city", "notes"];
 const excludedBuilderKeys = new Set(["lead_category", "created_at"]);
 const settingsManagedOptionKeys = new Set(["course_name", "internship_name", "business_requirement"]);
-const protectedStageKeys = new Set(["new", "won", "lost"]);
+const protectedStageKeys = new Set(["new", "won"]);
 const fieldTypes = {
   email: "email", phone: "tel", notes: "textarea", specific_requirement: "textarea", lead_type: "readonly",
   source: "source", status: "status", assigned_to: "assignee", tag: "priority", quantity_seats: "number",

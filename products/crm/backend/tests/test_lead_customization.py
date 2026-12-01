@@ -412,7 +412,7 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(data["classified_leads"], 1)
         self.assertEqual(data["lead_type_breakdown"], [{"name": "Course Enquiry", "leads": 1}])
 
-    def test_renamed_won_still_converts_and_lost_is_protected(self):
+    def test_renamed_won_still_converts(self):
         config = self.save_config_a()
         next(row for row in config["statuses"] if row["key"] == "won")["label"] = "Customer Confirmed"
         next(row for row in config["statuses"] if row["key"] == "lost")["label"] = "Not Proceeding"
