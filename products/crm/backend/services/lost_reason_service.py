@@ -44,13 +44,13 @@ def validate_lost_reason(status, reason, detail=None, tenant_id=None):
         lost = status == "lost"
     if not lost:
         return None, None
+    # Why Lost is optional: a lead can be marked lost without a category,
+    # and "Other" may be saved without extra details.
     raw_reason = str(reason or "").strip()
     if not raw_reason:
-        raise ValueError("Choose a Why Lost category before marking this lead as lost.")
+        return None, str(detail or "").strip() or None
     category = canonical_lost_reason(raw_reason)
     clean_detail = str(detail or "").strip() or None
     if category == "Other" and raw_reason.lower() != "other":
         clean_detail = clean_detail or raw_reason
-    if category == "Other" and not clean_detail:
-        raise ValueError("Add a short explanation when the Why Lost category is Other.")
     return category, clean_detail

@@ -11,7 +11,7 @@ import { defaultStageType } from "../../utils/leadCustomization.js";
 // What each stage means to reports, AI follow-ups and the "Why Lost" question.
 const stageTypeOptions = [
   ["open", "Open", "Still being worked; counted as an open lead and gets AI follow-ups"],
-  ["lost", "Lost", "Asks Why Lost; counted as lost in reports"],
+  ["lost", "Lost", "Shows an optional Why Lost question; counted as lost in reports"],
   ["closed", "Closed", "Finished without a loss reason; follow-ups stop"],
 ];
 const stageTypeOf = (status) => status.key === "won" ? "won" : status.key === "new" ? "open" : (status.type || defaultStageType(status.key));
@@ -356,7 +356,7 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
       <section className="pipeline-settings-panel pipeline-preview" aria-label="Live pipeline preview">
         <header><h4>Live preview</h4><p>How stages appear to your team.</p></header>
         <ol>{value.statuses.map((status) => <li key={status.key} className={`type-${stageTypeOf(status)}`}><span>{status.label || "Untitled stage"}</span><small className="pipeline-preview-type">{({ open: "Open", won: "Won", lost: "Lost · asks Why Lost", closed: "Closed" })[stageTypeOf(status)]}</small>{protectedStageKeys.has(status.key) && <span className="pipeline-protected"><IconLock size={13} />Protected</span>}</li>)}</ol>
-        <div className="pipeline-outcomes-note"><IconLock size={23} /><div><strong>Stage types</strong><p>Choose a type for each stage. <b>Open</b> stages count as open leads and get AI follow-ups. <b>Lost</b> stages ask "Why Lost" and count as lost. <b>Closed</b> stages end follow-ups without a reason. Renaming a stage does not change its type. New and Won are fixed.</p></div></div>
+        <div className="pipeline-outcomes-note"><IconLock size={23} /><div><strong>Stage types</strong><p>Choose a type for each stage. <b>Open</b> stages count as open leads and get AI follow-ups. <b>Lost</b> stages show an optional "Why Lost" question and count as lost. <b>Closed</b> stages end follow-ups without a reason. Renaming a stage does not change its type. New and Won are fixed.</p></div></div>
       </section>
       <div className={`pipeline-publish-status${hasChanges ? " is-pending" : ""}`} role="status"><span className="pipeline-status-dot" /><strong>{hasChanges ? "Unpublished changes" : "All changes published"}</strong><span>{hasChanges ? "Your changes will be applied after publishing." : "Your team is using this pipeline."}</span></div>
     </div>}

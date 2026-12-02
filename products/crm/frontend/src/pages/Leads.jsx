@@ -722,11 +722,6 @@ export default function Leads() {
       setToast({ type: "info", message: "Complete the customer fields before confirming this win." });
       return;
     }
-    if (isLostStage(status)) {
-      openEdit({ ...lead, status, lost_reason: "", lost_reason_detail: "" });
-      setToast({ type: "info", message: "Choose why this lead was lost before saving." });
-      return;
-    }
     const body = { status };
     if (status === "won") body.probability = 100;
     const updatePipeline = async () => {
@@ -1083,7 +1078,7 @@ export default function Leads() {
         <div className="lead-bulk-summary"><div><strong>{selectedCount} lead{selectedCount === 1 ? "" : "s"} selected</strong><span>Apply one action to this selection</span></div><button type="button" onClick={() => { setSelectedIds([]); setBulkLostOpen(false); }}>Clear</button></div>
         <div className="lead-bulk-controls">
           {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead stage" onChange={(e) => { if (isLostStage(e.target.value)) setBulkLostOpen(e.target.value); else if (e.target.value) bulk("status", e.target.value); e.target.value = ""; }} defaultValue=""><option value="">Change stage</option>{statuses.map((x) => <option key={x} value={x}>{statusLabels[x]}</option>)}</select>}
-          {canUpdateLead && bulkLostOpen && <select disabled={bulkBusy} aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", bulkLostOpen === true ? "lost" : bulkLostOpen, e.target.value)}><option value="">Choose why lost</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
+          {canUpdateLead && bulkLostOpen && <select disabled={bulkBusy} aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", bulkLostOpen === true ? "lost" : bulkLostOpen, e.target.value === "__none__" ? "" : e.target.value)}><option value="">Why lost? (optional)</option><option value="__none__">Skip, no reason</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
           {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead priority" onChange={(e) => e.target.value && bulk("tag", e.target.value)} defaultValue=""><option value="">Change priority</option>{["new", "hot", "warm", "cold"].map((x) => <option key={x}>{sentenceCase(x)}</option>)}</select>}
           {canAssignLead && <select disabled={bulkBusy} aria-label="Assign selected leads" onChange={(e) => e.target.value && bulk("assign", e.target.value)} defaultValue=""><option value="">Assign staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}</option>)}</select>}
           {canDeleteLead && <button type="button" className="lead-bulk-delete" disabled={bulkBusy} onClick={() => setBulkDeleteOpen(true)}><IconTrash size={17} />Delete</button>}
@@ -1309,8 +1304,8 @@ function LeadForm({ form, set, save, saving, editing, error, onClear, onCancel, 
         <h3>Lead information</h3>
         <div className="lead-form-grid">
           {fields.map((field, index) => <Fragment key={field.key}>{field.section && field.section !== fields[index - 1]?.section && <h4 className="wide">{field.section}</h4>}<ConfiguredLeadField field={field} form={form} set={set} sources={sourceChoices} statuses={statusChoices} canConvert={canConvert} canAssign={canAssign} assignees={assignees} editing={Boolean(editing)} /></Fragment>)}
-          {isLostStage(form.status || "new") && <label className="field wide"><span>Why Lost *</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }} required><option value="">Choose a loss category</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
-          {isLostStage(form.status || "new") && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details *</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} required /></label>}
+          {isLostStage(form.status || "new") && <label className="field wide"><span>Why Lost (optional)</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }}><option value="">No reason selected</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
+          {isLostStage(form.status || "new") && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details (optional)</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} /></label>}
         </div>
       </div>
 

@@ -303,12 +303,13 @@ class LeadAssignmentTestCase(unittest.TestCase):
             headers=self.admin_headers,
         )
 
-        self.assertEqual(missing.status_code, 400)
-        self.assertIn("Choose a Why Lost category", missing.get_json()["message"])
+        # Why Lost is optional.
+        self.assertEqual(missing.status_code, 200)
+        self.assertIsNone(missing.get_json()["lost_reason"])
         self.assertEqual(selected.status_code, 200)
         self.assertEqual(selected.get_json()["lost_reason"], "Payment too high")
 
-    def test_other_loss_category_requires_and_preserves_details(self):
+    def test_other_loss_category_preserves_optional_details(self):
         lead = Lead(name="Other Loss", phone="9000000064", service="Course", assigned_to=self.staff.id, tenant_id=1)
         db.session.add(lead)
         db.session.commit()
@@ -324,7 +325,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
             headers=self.admin_headers,
         )
 
-        self.assertEqual(missing_detail.status_code, 400)
+        self.assertEqual(missing_detail.status_code, 200)
         self.assertEqual(saved.status_code, 200)
         self.assertEqual(saved.get_json()["lost_reason_detail"], "Relocating overseas")
 

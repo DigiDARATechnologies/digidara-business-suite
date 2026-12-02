@@ -453,9 +453,8 @@ class LeadCustomizationTestCase(unittest.TestCase):
         open_ids = [row["id"] for row in self.client.get("/api/leads/?stage=open", headers=self.headers_a).get_json()["items"]]
         self.assertIn(lead.id, open_ids)
 
-        refused = self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "dropped"})
-        self.assertEqual(refused.status_code, 400)
-        self.assertIn("Why Lost", refused.get_json()["message"])
+        no_reason = self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "dropped"})
+        self.assertEqual(no_reason.status_code, 200)  # Why Lost is optional
         dropped = self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "dropped", "lost_reason": "Timing issue"})
         self.assertEqual(dropped.status_code, 200, dropped.get_data(as_text=True))
         self.assertEqual(dropped.get_json()["lost_reason"], "Timing issue")
