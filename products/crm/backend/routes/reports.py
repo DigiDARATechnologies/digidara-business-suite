@@ -6,13 +6,20 @@ from sqlalchemy import case, func, or_
 from extensions import db
 from models import ActivityLog, Customer, Lead, Task, User
 from services.lost_reason_service import canonical_lost_reason
-from services.lead_customization_service import config_for_tenant, configured_category_rows, configured_form_rows
+from services.lead_customization_service import config_for_tenant, configured_category_rows, configured_form_rows, status_keys_by_type
 from services.entitlement_service import require_feature
 from security import attachment_disposition, throttle_export
 from .utils import csv_safe, current_tenant_id, current_user, permission_required
 
 bp = Blueprint("reports", __name__, url_prefix="/api/reports")
-OPEN_STATUSES = ("new", "contacted", "qualified")
+def open_statuses_for_tenant():
+    """Stage keys typed "open" in this tenant's pipeline settings."""
+    return status_keys_by_type(current_tenant_id(), "open")
+
+
+def lost_statuses():
+    """Stage keys typed "lost" in this tenant's pipeline settings."""
+    return status_keys_by_type(current_tenant_id(), "lost")
 
 
 def configured_sources(rows, metric_count):
@@ -33,7 +40,7 @@ def configured_sources(rows, metric_count):
 
 def configured_statuses(include_terminal=True):
     rows = config_for_tenant(current_tenant_id())["statuses"]
-    allowed = {"new", "contacted", "qualified", "won", "lost"} if not include_terminal else None
+    allowed = set(status_keys_by_type(current_tenant_id(), "open", "won", "lost")) if not include_terminal else None
     return [(row["key"], row["label"]) for row in rows if allowed is None or row["key"] in allowed]
 
 
@@ -58,7 +65,7 @@ def scoped_tasks(user=None):
 def loss_reason_breakdown(query, total_lost, limit=None):
     grouped = {}
     rows = query.with_entities(Lead.lost_reason, func.count(Lead.id)).filter(
-        Lead.status == "lost"
+        Lead.status.in_(lost_statuses())
     ).group_by(Lead.lost_reason).all()
     for reason, count in rows:
         category = canonical_lost_reason(reason) or "Not specified"
@@ -106,8 +113,8 @@ def owner_report_data(period_value="90", user=None):
     leads = period_query(base_leads, Lead.created_at, start)
     total = leads.count()
     won = leads.filter(Lead.status == "won").count()
-    lost = leads.filter(Lead.status == "lost").count()
-    open_count = leads.filter(Lead.status.in_(OPEN_STATUSES)).count()
+    lost = leads.filter(Lead.status.in_(lost_statuses())).count()
+    open_count = leads.filter(Lead.status.in_(open_statuses_for_tenant())).count()
     pipeline_order = configured_statuses(include_terminal=False)
     pipeline = []
     for key, name in pipeline_order:
@@ -123,15 +130,15 @@ def owner_report_data(period_value="90", user=None):
         group_won = group.filter(Lead.status == "won").count()
         category_rows.append({
             "id": key, "key": key, "name": name, "leads": group_total,
-            "open": group.filter(Lead.status.in_(OPEN_STATUSES)).count(),
-            "won": group_won, "lost": group.filter(Lead.status == "lost").count(),
+            "open": group.filter(Lead.status.in_(open_statuses_for_tenant())).count(),
+            "won": group_won, "lost": group.filter(Lead.status.in_(lost_statuses())).count(),
             "conversion_rate": round(group_won / max(group_total, 1) * 100, 1),
         })
 
     source_groups = leads.with_entities(
         Lead.source, func.count(Lead.id),
         func.sum(case((Lead.status == "won", 1), else_=0)),
-        func.sum(case((Lead.status == "lost", 1), else_=0)),
+        func.sum(case((Lead.status.in_(lost_statuses()), 1), else_=0)),
     ).group_by(Lead.source).all()
     config = config_for_tenant(current_tenant_id())
     if config.get("business_neutral"):
@@ -155,9 +162,9 @@ def owner_report_data(period_value="90", user=None):
     service_groups = leads.with_entities(
         Lead.service,
         func.count(Lead.id),
-        func.sum(case((Lead.status.in_(OPEN_STATUSES), 1), else_=0)),
+        func.sum(case((Lead.status.in_(open_statuses_for_tenant()), 1), else_=0)),
         func.sum(case((Lead.status == "won", 1), else_=0)),
-        func.sum(case((Lead.status == "lost", 1), else_=0)),
+        func.sum(case((Lead.status.in_(lost_statuses()), 1), else_=0)),
     ).group_by(Lead.service).all()
     base_customers = scoped_customers(user)
     customer_service_groups = base_customers.with_entities(
@@ -216,12 +223,12 @@ def owner_report_data(period_value="90", user=None):
             "name": month_cursor.strftime("%b %y"),
             "leads": base_leads.filter(Lead.created_at >= month_cursor, Lead.created_at < month_end).count(),
             "won": base_leads.filter(Lead.status == "won", Lead.updated_at >= month_cursor, Lead.updated_at < month_end).count(),
-            "lost": base_leads.filter(Lead.status == "lost", Lead.updated_at >= month_cursor, Lead.updated_at < month_end).count(),
+            "lost": base_leads.filter(Lead.status.in_(lost_statuses()), Lead.updated_at >= month_cursor, Lead.updated_at < month_end).count(),
             "customers": base_customers.filter(Customer.created_at >= month_cursor, Customer.created_at < month_end).count(),
         })
         month_cursor = month_end
 
-    current_open = base_leads.filter(Lead.status.in_(OPEN_STATUSES))
+    current_open = base_leads.filter(Lead.status.in_(open_statuses_for_tenant()))
     stale_cutoff = datetime.combine(today - timedelta(days=7), time.min)
     unassigned = current_open.filter(Lead.assigned_to.is_(None)).count()
     stale = current_open.filter(func.coalesce(Lead.last_contacted, Lead.created_at) < stale_cutoff).count()
@@ -247,18 +254,18 @@ def owner_report_data(period_value="90", user=None):
         assigned = leads.filter(Lead.assigned_to == owner.id)
         assigned_count = assigned.count()
         assigned_won = assigned.filter(Lead.status == "won").count()
-        employee_stale = assigned.filter(Lead.status.in_(OPEN_STATUSES), func.coalesce(Lead.last_contacted, Lead.created_at) < stale_cutoff).count()
-        never_contacted = assigned.filter(Lead.status.in_(OPEN_STATUSES), Lead.last_contacted.is_(None)).count()
+        employee_stale = assigned.filter(Lead.status.in_(open_statuses_for_tenant()), func.coalesce(Lead.last_contacted, Lead.created_at) < stale_cutoff).count()
+        never_contacted = assigned.filter(Lead.status.in_(open_statuses_for_tenant()), Lead.last_contacted.is_(None)).count()
         open_tasks = Task.query.filter(Task.tenant_id == current_tenant_id(), Task.assigned_to == owner.id, Task.status != "done").count()
         employee_overdue = Task.query.filter(Task.tenant_id == current_tenant_id(), Task.assigned_to == owner.id, Task.status != "done", Task.due_date < today).count()
         completed = Task.query.filter(Task.tenant_id == current_tenant_id(), Task.assigned_to == owner.id, Task.status == "done")
         completed = period_query(completed, Task.completed_at, start).count()
         employees.append({
             "id": owner.id, "name": owner.name, "department": owner.department or "—",
-            "leads_assigned": assigned_count, "open_leads": assigned.filter(Lead.status.in_(OPEN_STATUSES)).count(),
+            "leads_assigned": assigned_count, "open_leads": assigned.filter(Lead.status.in_(open_statuses_for_tenant())).count(),
             "contacted_leads": assigned.filter(Lead.status == "contacted").count(),
             "qualified_leads": assigned.filter(Lead.status == "qualified").count(),
-            "leads_won": assigned_won, "leads_lost": assigned.filter(Lead.status == "lost").count(),
+            "leads_won": assigned_won, "leads_lost": assigned.filter(Lead.status.in_(lost_statuses())).count(),
             "win_rate": round(assigned_won / max(assigned_count, 1) * 100, 1),
             "average_days_to_win": average_conversion_days(assigned),
             "stale_leads": employee_stale, "never_contacted": never_contacted,
@@ -327,7 +334,7 @@ def owner_overview():
     from routes.ai_followups import scoped_metrics, scoped_performance
     today = date.today()
     month_start = today.replace(day=1)
-    open_statuses = ["new", "contacted", "qualified"]
+    open_statuses = open_statuses_for_tenant()
     leads = Lead.query.filter(Lead.tenant_id == current_tenant_id())
     leads = leads if user.role == "admin" else leads.filter(Lead.assigned_to == user.id)
     customers = Customer.query.filter(Customer.tenant_id == current_tenant_id())
@@ -340,7 +347,7 @@ def owner_overview():
         func.count(Lead.id),
         func.sum(case((Lead.status.in_(open_statuses), 1), else_=0)),
         func.sum(case((Lead.status == "won", 1), else_=0)),
-        func.sum(case((Lead.status == "lost", 1), else_=0)),
+        func.sum(case((Lead.status.in_(lost_statuses()), 1), else_=0)),
     ).group_by(Lead.lead_category).all()
     category_totals = {
         "course": {"name": "Courses", "total": 0, "open": 0, "won": 0, "lost": 0},
@@ -367,7 +374,7 @@ def owner_overview():
     project = category_totals["project"]
     total = leads.count()
     won = leads.filter_by(status="won").count()
-    lost = leads.filter_by(status="lost").count()
+    lost = leads.filter(Lead.status.in_(lost_statuses())).count()
     open_leads = leads.filter(Lead.status.in_(open_statuses)).count()
     unassigned = leads.filter(Lead.assigned_to.is_(None), Lead.status.in_(open_statuses)).count()
     stale_cutoff = today - timedelta(days=7)
@@ -389,14 +396,14 @@ def owner_overview():
             "name": start.strftime("%b"),
             "leads": leads.filter(Lead.created_at >= start, Lead.created_at < end).count(),
             "won": leads.filter(Lead.status == "won", Lead.updated_at >= start, Lead.updated_at < end).count(),
-            "lost": leads.filter(Lead.status == "lost", Lead.updated_at >= start, Lead.updated_at < end).count(),
+            "lost": leads.filter(Lead.status.in_(lost_statuses()), Lead.updated_at >= start, Lead.updated_at < end).count(),
         })
 
     source_rows = leads.with_entities(
         Lead.source,
         func.count(Lead.id),
         func.sum(case((Lead.status == "won", 1), else_=0)),
-        func.sum(case((Lead.status == "lost", 1), else_=0)),
+        func.sum(case((Lead.status.in_(lost_statuses()), 1), else_=0)),
     ).group_by(Lead.source).all()
     source_performance = [{
         "key": source or "unknown",
@@ -476,7 +483,7 @@ def owner_overview():
         "active_customers": customers.filter_by(status="active").count(),
         "unassigned_leads": unassigned, "stale_leads": stale, "overdue_tasks": overdue,
         "attention_count": unassigned + stale + overdue,
-        "lost_this_month": leads.filter(Lead.status == "lost", Lead.updated_at >= month_start).count(),
+        "lost_this_month": leads.filter(Lead.status.in_(lost_statuses()), Lead.updated_at >= month_start).count(),
         "tasks_today": tasks.filter_by(due_date=today).filter(Task.status != "done").count(),
         "completed_today": tasks.filter(func.date(Task.completed_at) == today).count(),
         "hot_leads": leads.filter_by(tag="hot").filter(Lead.status.in_(open_statuses)).count(),
@@ -505,7 +512,7 @@ def category_demand():
 @require_feature("reports.pro_insights")
 def lost_reasons():
     base = scoped_leads()
-    total = base.filter(Lead.status == "lost").count()
+    total = base.filter(Lead.status.in_(lost_statuses())).count()
     return jsonify([{"name": row["name"], "value": row["count"]} for row in loss_reason_breakdown(base, total)])
 
 @bp.get("/lead-aging")
@@ -513,7 +520,7 @@ def lost_reasons():
 @require_feature("reports.advanced")
 def lead_aging():
     today = date.today()
-    open_query = scoped_leads().filter(Lead.status.in_(["new", "contacted", "qualified"]))
+    open_query = scoped_leads().filter(Lead.status.in_(open_statuses_for_tenant()))
     buckets = [("0-2 days", 0, 2), ("3-7 days", 3, 7), ("8-14 days", 8, 14), ("15+ days", 15, 36500)]
     return jsonify([{"name": name, "value": open_query.filter(
         Lead.created_at <= datetime.combine(today - timedelta(days=low), time.max),

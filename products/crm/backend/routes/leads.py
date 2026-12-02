@@ -9,13 +9,14 @@ from models import (
     MessageLog, Student, Task, User,
 )
 from permissions import has_permission
-from services.ai_followup_service import STOP_STATUSES, cancel_followups
+from services.ai_followup_service import cancel_followups, is_stop_status
 from services.email_service import send_email
 from services.lead_acknowledgement_service import send_customer_conversion_welcome, send_lead_acknowledgement
 from services.lead_assignment_service import send_lead_assignment_notification
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed, score_and_apply_lead
 from services.lead_scoring_service import classify_and_apply_lead_type
 from services.lead_customization_service import (
+    is_lost_status, status_keys_by_type,
     apply_custom_values, config_for_tenant, customization_enabled, form_for_key, validate_manual_lead,
     apply_custom_filters,
 )
@@ -408,9 +409,9 @@ def filtered_leads(args):
     statuses = multi_value_arg(args, "status")
     open_stage = args.get("stage") == "open"
     if open_stage and statuses:
-        q = q.filter(Lead.status.in_(list(dict.fromkeys(["new", "contacted", "qualified", *statuses]))))
+        q = q.filter(Lead.status.in_(list(dict.fromkeys([*status_keys_by_type(current_tenant_id(), "open"), *statuses]))))
     elif open_stage:
-        q = q.filter(Lead.status.in_(["new", "contacted", "qualified"]))
+        q = q.filter(Lead.status.in_(status_keys_by_type(current_tenant_id(), "open")))
     elif statuses:
         q = q.filter(Lead.status.in_(statuses))
     for key in ("assigned_to", "lead_category"):
@@ -507,11 +508,11 @@ def normalize_lead(lead):
         lead.probability = 100
         lead.lost_reason = None
         lead.lost_reason_detail = None
-    elif lead.status == "lost":
+    elif is_lost_status(lead.tenant_id, lead.status):
         lead.lost_reason, lead.lost_reason_detail = validate_lost_reason(
-            lead.status, lead.lost_reason, lead.lost_reason_detail,
+            lead.status, lead.lost_reason, lead.lost_reason_detail, tenant_id=lead.tenant_id,
         )
-    elif lead.status != "lost":
+    else:
         lead.lost_reason = None
         lead.lost_reason_detail = None
     if category == "course":
@@ -867,10 +868,10 @@ def bulk_update():
         assignee = assignable_staff(data.get("value"))
         if not assignee:
             return jsonify({"message": "Select an active staff member"}), 400
-    if action == "status" and data.get("value") == "lost":
+    if action == "status" and is_lost_status(current_tenant_id(), data.get("value")):
         try:
             lost_reason, lost_reason_detail = validate_lost_reason(
-                "lost", data.get("lost_reason"), data.get("lost_reason_detail"),
+                data.get("value"), data.get("lost_reason"), data.get("lost_reason_detail"), tenant_id=current_tenant_id(),
             )
         except ValueError as exc:
             return jsonify({"message": str(exc)}), 400
@@ -895,11 +896,11 @@ def bulk_update():
         if action == "status":
             old_status = lead.status
             lead.status = data.get("value") or lead.status
-            if lead.status == "lost":
+            if is_lost_status(lead.tenant_id, lead.status):
                 lead.lost_reason = lost_reason
                 lead.lost_reason_detail = lost_reason_detail
             normalize_lead(lead)
-            if lead.status in STOP_STATUSES and lead.status != "won":
+            if is_stop_status(lead.tenant_id, lead.status) and lead.status != "won":
                 cancel_followups(lead, f"Lead status stops automation: {lead.status}", current_user().id)
             if old_status == "won" and lead.status != "won":
                 remove_reopened_lead_customer(lead)
@@ -931,7 +932,7 @@ def create_lead():
         return jsonify({"message": "Lead conversion permission required"}), 403
     try:
         data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
-            data.get("status") or "new", data.get("lost_reason"), data.get("lost_reason_detail"),
+            data.get("status") or "new", data.get("lost_reason"), data.get("lost_reason_detail"), tenant_id=current_tenant_id(),
         )
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
@@ -1042,7 +1043,7 @@ def update(id):
         data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
             data.get("status", lead.status),
             data.get("lost_reason", lead.lost_reason),
-            data.get("lost_reason_detail", lead.lost_reason_detail),
+            data.get("lost_reason_detail", lead.lost_reason_detail), tenant_id=lead.tenant_id,
         )
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
@@ -1093,7 +1094,7 @@ def update(id):
     if notes_changed:
         classify_and_apply_lead_type(lead)
     normalize_consent(lead, data, actor.id)
-    if lead.status in STOP_STATUSES and lead.status != "won":
+    if is_stop_status(lead.tenant_id, lead.status) and lead.status != "won":
         cancel_followups(lead, f"Lead status stops automation: {lead.status}", current_user().id)
     if new_assignee and previous_assignee_id != lead.assigned_to:
         send_lead_assignment_notification(lead, new_assignee)
@@ -1167,7 +1168,7 @@ def classify_type(id):
 @bp.post("/score-all")
 @permission_required("leads", "classify")
 def score_all():
-    rows = scoped().filter(Lead.status.in_(["new", "contacted", "qualified"])).all()
+    rows = scoped().filter(Lead.status.in_(status_keys_by_type(current_tenant_id(), "open"))).all()
     usage_transaction = None
     if rows:
         try:

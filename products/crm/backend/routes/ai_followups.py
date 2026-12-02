@@ -25,7 +25,13 @@ from security import throttle_ai_chat
 from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required, tenant_get_or_404
 
 bp = Blueprint("ai_followups", __name__, url_prefix="/api/ai-followups")
-ACTIVE_STATUSES = ["new", "contacted", "qualified"]
+ACTIVE_STATUSES = ["new", "contacted", "qualified"]  # built-in open stages; tenants may type others open
+
+
+def active_statuses(tenant_id):
+    """Stage keys typed "open" for a tenant: only these receive AI follow-ups."""
+    from services.lead_customization_service import status_keys_by_type
+    return status_keys_by_type(tenant_id, "open")
 
 
 def visible_lead(lead_id):
@@ -348,7 +354,7 @@ def pause(lead_id):
 @permission_required("ai_followups", "generate")
 def resume(lead_id):
     lead = visible_lead(lead_id)
-    if (lead.status or "").lower() not in ACTIVE_STATUSES or Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first():
+    if (lead.status or "").lower() not in active_statuses(lead.tenant_id) or Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first():
         return jsonify({"message": "Converted or closed leads must be reopened before automation can resume."}), 409
     lead.ai_followup_enabled = True
     lead.ai_followup_paused_reason = None
@@ -523,8 +529,13 @@ def _process_due_followups_unlocked(limit, actor_id):
     eligible_tenant_ids = [tenant.id for tenant in Tenant.query.all() if plan_service.available(tenant, "ai_followups", now=now)]
     if not eligible_tenant_ids:
         return {"sent": 0, "skipped": 0, "failed": 0, "generated": 0, "claimed": 0}
+    # Each tenant decides which of its stages are open, so match per tenant.
+    open_by_tenant = db.or_(*[
+        db.and_(Lead.tenant_id == tenant_id, Lead.status.in_(active_statuses(tenant_id)))
+        for tenant_id in eligible_tenant_ids
+    ])
     query = Lead.query.filter(Lead.tenant_id.in_(eligible_tenant_ids), Lead.ai_followup_enabled == 1,
-                              Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now)
+                              open_by_tenant, Lead.ai_next_followup_at <= now)
     actor = db.session.get(User, actor_id) if actor_id else None
     if actor_id is not None and (actor is None or not actor.is_active):
         raise ValueError("An active workspace user is required")
@@ -656,7 +667,7 @@ def scoped_metrics(user):
     today_end = datetime.combine(now.date(), datetime.max.time())
     leads = scoped_leads(user)
     history = scoped_history(user)
-    active = leads.filter(Lead.ai_followup_enabled == 1, Lead.status.in_(ACTIVE_STATUSES))
+    active = leads.filter(Lead.ai_followup_enabled == 1, Lead.status.in_(active_statuses(user.tenant_id)))
     sent = history.filter(AIFollowUpHistory.status.in_(SUCCESS_STATUSES))
     converted = leads.filter(Lead.status.in_(["won", "converted"]), Lead.ai_followup_count > 0)
     total_sent = sent.count()
@@ -707,7 +718,8 @@ def scoped_performance(user):
 def workbench():
     settings = settings_row()
     user = current_user()
-    lead_query = scoped_leads(user).filter(Lead.status.in_(ACTIVE_STATUSES + ["won", "lost", "converted", "closed", "not_interested"]))
+    from services.lead_customization_service import status_keys_by_type
+    lead_query = scoped_leads(user).filter(Lead.status.in_(status_keys_by_type(user.tenant_id, "open", "won", "lost", "closed")))
     history_query = scoped_history(user)
     lead_query, history_query = apply_workbench_filters(lead_query, history_query)
     page = max(int(request.args.get("page", 1)), 1)

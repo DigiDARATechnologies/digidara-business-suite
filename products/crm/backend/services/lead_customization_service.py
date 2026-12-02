@@ -10,6 +10,61 @@ from models import CompanySettings
 MANDATORY_KEYS = {"name", "phone", "email", "source", "status", "city", "notes", "lead_type"}
 NEW_FORM_MANDATORY_KEYS = {"name", "phone", "email", "source", "status", "city", "notes"}
 REQUIRED_STATUS_KEYS = ("new", "won")
+# Every pipeline stage has a type. Reports, the open-leads filter, AI
+# follow-ups and the "Why Lost" question read these types instead of fixed
+# stage keys, so a tenant can rename, add or repurpose stages safely.
+STAGE_TYPES = ("open", "won", "lost", "closed")
+DEFAULT_STAGE_TYPES = {
+    "new": "open", "contacted": "open", "qualified": "open", "won": "won",
+    "lost": "lost", "closed": "closed", "not_interested": "closed", "converted": "closed",
+}
+
+
+def default_stage_type(key):
+    return DEFAULT_STAGE_TYPES.get(key, "open")
+
+
+def clean_stage_type(key, value):
+    """New is always open and Won always won; others take the saved type."""
+    if key == "won":
+        return "won"
+    if key == "new":
+        return "open"
+    value = str(value or "").strip().lower()
+    return value if value in ("open", "lost", "closed") else default_stage_type(key)
+
+
+def with_stage_types(statuses):
+    return [{**item, "type": clean_stage_type(item.get("key"), item.get("type"))} for item in statuses]
+
+
+def stage_type_map(config):
+    """Type for every stage key, including legacy keys a tenant later removed."""
+    types = dict(DEFAULT_STAGE_TYPES)
+    for item in (config or {}).get("statuses", []):
+        types[item.get("key")] = clean_stage_type(item.get("key"), item.get("type"))
+    return types
+
+
+def status_keys_by_type(tenant_id, *kinds):
+    """Stage keys of the given type(s) for a tenant, cached per request."""
+    try:
+        from flask import g, has_request_context
+    except ImportError:  # pragma: no cover
+        has_request_context = lambda: False
+    cache = None
+    if has_request_context():
+        cache = g.setdefault("_stage_type_maps", {})
+    types = cache.get(tenant_id) if cache is not None else None
+    if types is None:
+        types = stage_type_map(config_for_tenant(tenant_id))
+        if cache is not None:
+            cache[tenant_id] = types
+    return sorted(key for key, kind in types.items() if kind in kinds)
+
+
+def is_lost_status(tenant_id, status):
+    return bool(status) and status in status_keys_by_type(tenant_id, "lost")
 FORM_KINDS = {"course", "internship", "business", "generic"}
 
 FIELD_DEFINITIONS = [
@@ -151,7 +206,10 @@ def configured_category_rows(query, config):
     if not field:
         return []
     expression = custom_sql_value(Lead, field["key"])
-    grouped = query.with_entities(expression, func.count(Lead.id), func.sum(case((Lead.status.in_(("new", "contacted", "qualified")), 1), else_=0)), func.sum(case((Lead.status == "won", 1), else_=0)), func.sum(case((Lead.status == "lost", 1), else_=0))).group_by(expression).all()
+    types = stage_type_map(config)
+    open_keys = [key for key, kind in types.items() if kind == "open"]
+    lost_keys = [key for key, kind in types.items() if kind == "lost"]
+    grouped = query.with_entities(expression, func.count(Lead.id), func.sum(case((Lead.status.in_(open_keys), 1), else_=0)), func.sum(case((Lead.status == "won", 1), else_=0)), func.sum(case((Lead.status.in_(lost_keys), 1), else_=0))).group_by(expression).all()
     counts = {str(value): (total, opened, won, lost) for value, total, opened, won, lost in grouped}
     rows = []
     for option in field["options"]:
@@ -168,12 +226,15 @@ def configured_form_rows(query, config):
     from models import Lead
 
     forms = [form for form in config.get("forms", []) if form.get("enabled", True)]
+    types = stage_type_map(config)
+    open_keys = [key for key, kind in types.items() if kind == "open"]
+    lost_keys = [key for key, kind in types.items() if kind == "lost"]
     grouped = query.with_entities(
         Lead.lead_form_key,
         func.count(Lead.id),
-        func.sum(case((Lead.status.in_(("new", "contacted", "qualified")), 1), else_=0)),
+        func.sum(case((Lead.status.in_(open_keys), 1), else_=0)),
         func.sum(case((Lead.status == "won", 1), else_=0)),
-        func.sum(case((Lead.status == "lost", 1), else_=0)),
+        func.sum(case((Lead.status.in_(lost_keys), 1), else_=0)),
     ).group_by(Lead.lead_form_key).all()
     by_form = {str(key): tuple(int(value or 0) for value in values) for key, *values in grouped if key}
 
@@ -182,9 +243,9 @@ def configured_form_rows(query, config):
     legacy_grouped = query.filter(or_(Lead.lead_form_key.is_(None), Lead.lead_form_key == "")).with_entities(
         Lead.lead_category,
         func.count(Lead.id),
-        func.sum(case((Lead.status.in_(("new", "contacted", "qualified")), 1), else_=0)),
+        func.sum(case((Lead.status.in_(open_keys), 1), else_=0)),
         func.sum(case((Lead.status == "won", 1), else_=0)),
-        func.sum(case((Lead.status == "lost", 1), else_=0)),
+        func.sum(case((Lead.status.in_(lost_keys), 1), else_=0)),
     ).group_by(Lead.lead_category).all()
     legacy = {}
     for category, *values in legacy_grouped:
@@ -417,7 +478,7 @@ def default_config(settings=None):
     return {
         "version": 2, "forms": forms, "form_fields": deepcopy(forms[0]["fields"]), "table_columns": columns,
         "sources": [{"key": "website", "label": "Website", "active": True}, {"key": "chatbot", "label": "Chatbot", "active": True}, {"key": "whatsapp", "label": "WhatsApp", "active": True}, {"key": "email", "label": "Email", "active": True}, {"key": "inperson", "label": "In Person", "active": True}],
-        "statuses": [{"key": "new", "label": "New"}, {"key": "contacted", "label": "Contacted"}, {"key": "qualified", "label": "Qualified"}, {"key": "won", "label": "Won"}, {"key": "lost", "label": "Lost"}, {"key": "closed", "label": "Closed"}, {"key": "not_interested", "label": "Not Interested"}],
+        "statuses": with_stage_types([{"key": "new", "label": "New"}, {"key": "contacted", "label": "Contacted"}, {"key": "qualified", "label": "Qualified"}, {"key": "won", "label": "Won"}, {"key": "lost", "label": "Lost"}, {"key": "closed", "label": "Closed"}, {"key": "not_interested", "label": "Not Interested"}]),
     }
 
 
@@ -620,11 +681,11 @@ def validate_config(payload, defaults=None):
         if not key or key in status_keys:
             continue
         status_keys.add(key)
-        statuses.append({"key": key, "label": _clean_label(item.get("label"), key.replace("_", " ").title(), 80)})
+        statuses.append({"key": key, "label": _clean_label(item.get("label"), key.replace("_", " ").title(), 80), "type": clean_stage_type(key, item.get("type"))})
     default_statuses = {item["key"]: item["label"] for item in default_config()["statuses"]}
     for key in REQUIRED_STATUS_KEYS:
         if key not in status_keys:
-            statuses.append({"key": key, "label": default_statuses[key]})
+            statuses.append({"key": key, "label": default_statuses[key], "type": clean_stage_type(key, None)})
             status_keys.add(key)
     clean["statuses"] = statuses
     # Validate and normalize defaults before publishing, even for conditional fields.

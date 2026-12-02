@@ -6716,3 +6716,16 @@ input[type="radio"]:focus {
   .campaign-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .analytics-rates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Pipeline stage types (Settings → Lead settings) */
+.pipeline-stage-type { flex-shrink: 0; width: 104px; height: 34px; min-height: 34px; padding: 0 8px; border: 1px solid var(--border, #e8e5e1); border-radius: 7px; background: var(--surface2); color: var(--ink); font: inherit; font-size: 12px; font-weight: 800; }
+select.pipeline-stage-type { cursor: pointer; }
+.pipeline-stage-type.fixed { display: inline-grid; place-items: center; color: var(--text2); }
+.pipeline-stage-type.type-open { border-color: #c9c2f0; color: var(--primary); }
+.pipeline-stage-type.type-won { border-color: #a7dccd; color: var(--teal); }
+.pipeline-stage-type.type-lost { border-color: #f1b7b7; color: var(--red); }
+.pipeline-stage-type.type-closed { border-color: #cbd5e1; color: #64748b; }
+.pipeline-preview .pipeline-preview-type { margin-left: auto; margin-right: 6px; color: var(--text2); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.pipeline-preview li.type-lost .pipeline-preview-type { color: var(--red); }
+.pipeline-preview li.type-won .pipeline-preview-type { color: var(--teal); }
+@media (max-width: 600px) { .pipeline-stage-type { width: 82px; padding: 0 4px; } }

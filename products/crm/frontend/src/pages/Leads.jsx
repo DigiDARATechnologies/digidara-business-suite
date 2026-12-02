@@ -18,7 +18,7 @@ import { can } from "../permissions.js";
 import { lostReasonOptions } from "../constants/leadOptions.js";
 import MultiSelectDropdown, { splitMultiValue } from "../components/UI/MultiSelectDropdown.jsx";
 import { sentenceCase } from "../utils/text.js";
-import { activeSources, fallbackLeadCustomization, fieldValue, labelMap } from "../utils/leadCustomization.js";
+import { activeSources, fallbackLeadCustomization, fieldValue, isInactiveStage, isLostStage, labelMap, registerStageTypes, stageTone } from "../utils/leadCustomization.js";
 import CustomFields, { CustomField } from "../components/shared/CustomFields.jsx";
 import CustomFilters from "../components/shared/CustomFilters.jsx";
 import { defaultValues, fieldApplies, fieldDisplay, applicableValues } from "../utils/customFields.js";
@@ -222,6 +222,7 @@ export default function Leads() {
   }
   const statuses = (leadCustomization.statuses || fallbackLeadCustomization.statuses).map((item) => item.key);
   const statusLabels = { ...statusLabelsDefault, ...labelMap(leadCustomization.statuses) };
+  registerStageTypes(leadCustomization.statuses || fallbackLeadCustomization.statuses);
   const configuredForms = leadCustomization.forms || fallbackLeadCustomization.forms;
   const selectedImportForm = configuredForms.find((item) => item.key === importFormKey);
   const categoryTabs = [
@@ -622,7 +623,7 @@ export default function Leads() {
     data.deal_value = Number(data.deal_value || 0);
     data.probability = Number(data.probability || 0);
     data.assigned_to = data.assigned_to ? Number(data.assigned_to) : null;
-    if (data.status !== "lost") {
+    if (!isLostStage(data.status)) {
       data.lost_reason = "";
       data.lost_reason_detail = "";
     }
@@ -721,8 +722,8 @@ export default function Leads() {
       setToast({ type: "info", message: "Complete the customer fields before confirming this win." });
       return;
     }
-    if (status === "lost") {
-      openEdit({ ...lead, status: "lost", lost_reason: "", lost_reason_detail: "" });
+    if (isLostStage(status)) {
+      openEdit({ ...lead, status, lost_reason: "", lost_reason_detail: "" });
       setToast({ type: "info", message: "Choose why this lead was lost before saving." });
       return;
     }
@@ -1081,8 +1082,8 @@ export default function Leads() {
       {canBulkLead && selectedCount > 0 && <Card className="lead-bulk-bar">
         <div className="lead-bulk-summary"><div><strong>{selectedCount} lead{selectedCount === 1 ? "" : "s"} selected</strong><span>Apply one action to this selection</span></div><button type="button" onClick={() => { setSelectedIds([]); setBulkLostOpen(false); }}>Clear</button></div>
         <div className="lead-bulk-controls">
-          {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead stage" onChange={(e) => { if (e.target.value === "lost") setBulkLostOpen(true); else if (e.target.value) bulk("status", e.target.value); e.target.value = ""; }} defaultValue=""><option value="">Change stage</option>{statuses.map((x) => <option key={x} value={x}>{statusLabels[x]}</option>)}</select>}
-          {canUpdateLead && bulkLostOpen && <select disabled={bulkBusy} aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", "lost", e.target.value)}><option value="">Choose why lost</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
+          {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead stage" onChange={(e) => { if (isLostStage(e.target.value)) setBulkLostOpen(e.target.value); else if (e.target.value) bulk("status", e.target.value); e.target.value = ""; }} defaultValue=""><option value="">Change stage</option>{statuses.map((x) => <option key={x} value={x}>{statusLabels[x]}</option>)}</select>}
+          {canUpdateLead && bulkLostOpen && <select disabled={bulkBusy} aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", bulkLostOpen === true ? "lost" : bulkLostOpen, e.target.value)}><option value="">Choose why lost</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
           {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead priority" onChange={(e) => e.target.value && bulk("tag", e.target.value)} defaultValue=""><option value="">Change priority</option>{["new", "hot", "warm", "cold"].map((x) => <option key={x}>{sentenceCase(x)}</option>)}</select>}
           {canAssignLead && <select disabled={bulkBusy} aria-label="Assign selected leads" onChange={(e) => e.target.value && bulk("assign", e.target.value)} defaultValue=""><option value="">Assign staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}</option>)}</select>}
           {canDeleteLead && <button type="button" className="lead-bulk-delete" disabled={bulkBusy} onClick={() => setBulkDeleteOpen(true)}><IconTrash size={17} />Delete</button>}
@@ -1096,7 +1097,7 @@ export default function Leads() {
           <div className="desktop-lead-table"><DataTable columns={columns} data={leads} empty="No leads match these filters." /></div>
           <div className="mobile-lead-list">
             {leads.map((lead) => <article className="mobile-lead-card" key={lead.id}>
-              <header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || lead.status}</Badge></header>
+              <header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={stageTone(lead.status)}>{statusLabels[lead.status] || lead.status}</Badge></header>
               <div className="mobile-lead-badges"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><LeadPriorityBadge lead={lead} /></div>
               <dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</dd></div><div><dt>Assigned Staff</dt><dd>{assignedStaffName(lead, assignees)}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl>
               <footer>{canBulkLead && <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label>}<div className="row-actions icon-actions"><button type="button" title="View lead details" aria-label={`View details for ${lead.name}`} onClick={(event) => { event.stopPropagation(); openLead(lead); }}><IconEye size={16} /></button>{canUpdateLead && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer>
@@ -1129,7 +1130,7 @@ export default function Leads() {
                 <strong>{statusLabels[status]}</strong>
                 <span>{pipelineMetrics[status]?.count || 0} leads</span>
               </div>
-              <Badge tone={status === "won" ? "teal" : status === "lost" ? "red" : "purple"}>{pipelineMetrics[status]?.count || 0}</Badge>
+              <Badge tone={stageTone(status)}>{pipelineMetrics[status]?.count || 0}</Badge>
             </div>
             {visibleLeads.map((lead) => <article
               className="kanban-card deal-card"
@@ -1147,7 +1148,7 @@ export default function Leads() {
               <small>{lead.phone} · {assignedStaffName(lead, assignees)}</small>
               {(configuredForms.find((item) => item.key === lead.lead_form_key)?.fields || []).filter((field) => field.key.startsWith("cf_") && field.show_detail !== false && lead[field.key] !== undefined).slice(0, 3).map((field) => <small className="kanban-custom-detail" key={field.key}>{field.label}: {fieldDisplay(field, lead[field.key])}</small>)}
               <small className="lead-created-time">Date and Time: <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></small>
-              {lead.status === "lost" && <small>Reason: {lead.lost_reason || "Not specified"}</small>}
+              {isLostStage(lead.status) && <small>Reason: {lead.lost_reason || "Not specified"}</small>}
             </article>)}
             {!stageLeads.length && <div className="pipeline-empty">No leads in this stage</div>}
             {remainingCount > 0 && <button
@@ -1198,8 +1199,8 @@ export default function Leads() {
           {configuredLeadDetails(drawer, configuredForms).map((field) => <p key={field.key}><strong>{field.label}:</strong> {field.value}</p>)}
           <p><strong>WhatsApp marketing consent:</strong> {drawer.marketing_opt_in || drawer.whatsapp_opt_in ? "Granted" : "Pending"}</p>
           {drawer.opted_out_at && <p><strong>Opted out:</strong> {formatLeadCreatedAt(drawer.opted_out_at)} · {drawer.opted_out_reason || "Customer request"}</p>}
-          {drawer.status === "lost" && <p><strong>Why Lost:</strong> {drawer.lost_reason || "-"}</p>}
-          {drawer.status === "lost" && drawer.lost_reason_detail && <p><strong>Loss Details:</strong> {drawer.lost_reason_detail}</p>}
+          {isLostStage(drawer.status) && <p><strong>Why Lost:</strong> {drawer.lost_reason || "-"}</p>}
+          {isLostStage(drawer.status) && drawer.lost_reason_detail && <p><strong>Loss Details:</strong> {drawer.lost_reason_detail}</p>}
           {drawer.lead_category !== "business" && <p><strong>Qualification:</strong> {drawer.qualification || "-"}</p>}
           {drawer.lead_category === "internship" && <p><strong>Internship Duration:</strong> {drawer.program_duration || "-"}</p>}
           {drawer.lead_category === "business" && <p><strong>Client / Company:</strong> {drawer.business_name || drawer.company || "-"}</p>}
@@ -1308,8 +1309,8 @@ function LeadForm({ form, set, save, saving, editing, error, onClear, onCancel, 
         <h3>Lead information</h3>
         <div className="lead-form-grid">
           {fields.map((field, index) => <Fragment key={field.key}>{field.section && field.section !== fields[index - 1]?.section && <h4 className="wide">{field.section}</h4>}<ConfiguredLeadField field={field} form={form} set={set} sources={sourceChoices} statuses={statusChoices} canConvert={canConvert} canAssign={canAssign} assignees={assignees} editing={Boolean(editing)} /></Fragment>)}
-          {(form.status || "new") === "lost" && <label className="field wide"><span>Why Lost *</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }} required><option value="">Choose a loss category</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
-          {(form.status || "new") === "lost" && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details *</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} required /></label>}
+          {isLostStage(form.status || "new") && <label className="field wide"><span>Why Lost *</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }} required><option value="">Choose a loss category</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
+          {isLostStage(form.status || "new") && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details *</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} required /></label>}
         </div>
       </div>
 
@@ -1403,11 +1404,11 @@ function assignedStaffName(lead, assignees = []) {
 }
 
 function leadPriorityLabel(lead) {
-  return ["lost", "closed", "not_interested"].includes(lead?.status) ? "Inactive" : sentenceCase(lead?.tag, "-");
+  return isInactiveStage(lead?.status) ? "Inactive" : sentenceCase(lead?.tag, "-");
 }
 
 function LeadPriorityBadge({ lead }) {
-  const inactive = ["lost", "closed", "not_interested"].includes(lead?.status);
+  const inactive = isInactiveStage(lead?.status);
   return <Badge tone={inactive ? "gray" : lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{leadPriorityLabel(lead)}</Badge>;
 }
 
@@ -1416,7 +1417,7 @@ function renderLeadCell(lead, key, sources, statusLabels, forms, assignees) {
   if (key === "lead_category") return <Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, forms)}</Badge>;
   if (key === "service") return interestName(lead);
   if (key === "source") return sourceLabel(lead.source, lead.source_system, sources, lead.source_channel);
-  if (key === "status") return <Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || sentenceCase(lead.status)}</Badge>;
+  if (key === "status") return <Badge tone={stageTone(lead.status)}>{statusLabels[lead.status] || sentenceCase(lead.status)}</Badge>;
   if (key === "tag") return <LeadPriorityBadge lead={lead} />;
   if (key === "created_at") return <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time>;
   if (key === "assigned_to") return assignedStaffName(lead, assignees);
