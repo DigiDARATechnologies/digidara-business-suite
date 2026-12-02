@@ -24,25 +24,33 @@ def default_stage_type(key):
     return DEFAULT_STAGE_TYPES.get(key, "open")
 
 
-def clean_stage_type(key, value):
-    """New is always open and Won always won; others take the saved type."""
+def clean_stage_type(key, value, label=None):
+    """New is always open and Won always won; others take the saved type.
+
+    A built-in Lost stage that a tenant renamed (e.g. to "Interested") before
+    stage types existed is no longer a loss stage, so it defaults to open.
+    """
     if key == "won":
         return "won"
     if key == "new":
         return "open"
     value = str(value or "").strip().lower()
-    return value if value in ("open", "lost", "closed") else default_stage_type(key)
+    if value in ("open", "lost", "closed"):
+        return value
+    if key == "lost" and label and str(label).strip().lower() != "lost":
+        return "open"
+    return default_stage_type(key)
 
 
 def with_stage_types(statuses):
-    return [{**item, "type": clean_stage_type(item.get("key"), item.get("type"))} for item in statuses]
+    return [{**item, "type": clean_stage_type(item.get("key"), item.get("type"), item.get("label"))} for item in statuses]
 
 
 def stage_type_map(config):
     """Type for every stage key, including legacy keys a tenant later removed."""
     types = dict(DEFAULT_STAGE_TYPES)
     for item in (config or {}).get("statuses", []):
-        types[item.get("key")] = clean_stage_type(item.get("key"), item.get("type"))
+        types[item.get("key")] = clean_stage_type(item.get("key"), item.get("type"), item.get("label"))
     return types
 
 
@@ -64,7 +72,14 @@ def status_keys_by_type(tenant_id, *kinds):
 
 
 def is_lost_status(tenant_id, status):
-    return bool(status) and status in status_keys_by_type(tenant_id, "lost")
+    """True only for a stage the tenant still has and has typed "lost".
+
+    Leads left on a stage the tenant deleted are never asked "Why Lost".
+    """
+    if not status:
+        return False
+    configured = {item.get("key") for item in config_for_tenant(tenant_id).get("statuses", [])}
+    return status in configured and status in status_keys_by_type(tenant_id, "lost")
 FORM_KINDS = {"course", "internship", "business", "generic"}
 
 FIELD_DEFINITIONS = [
@@ -681,7 +696,8 @@ def validate_config(payload, defaults=None):
         if not key or key in status_keys:
             continue
         status_keys.add(key)
-        statuses.append({"key": key, "label": _clean_label(item.get("label"), key.replace("_", " ").title(), 80), "type": clean_stage_type(key, item.get("type"))})
+        label = _clean_label(item.get("label"), key.replace("_", " ").title(), 80)
+        statuses.append({"key": key, "label": label, "type": clean_stage_type(key, item.get("type"), label)})
     default_statuses = {item["key"]: item["label"] for item in default_config()["statuses"]}
     for key in REQUIRED_STATUS_KEYS:
         if key not in status_keys:

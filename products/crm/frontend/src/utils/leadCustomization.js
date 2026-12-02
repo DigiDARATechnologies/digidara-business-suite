@@ -70,6 +70,7 @@ export function stageTypeOf(key) {
   return registeredStageTypes[key] || defaultStageType(key);
 }
 
-export const isLostStage = (key) => stageTypeOf(key) === "lost";
+// "Why Lost" is asked only for a stage the tenant still has and typed Lost.
+export const isLostStage = (key) => Object.keys(registeredStageTypes).length ? registeredStageTypes[key] === "lost" : key === "lost";
 export const isInactiveStage = (key) => ["lost", "closed"].includes(stageTypeOf(key));
 export const stageTone = (key) => ({ won: "teal", lost: "red", closed: "gray" })[stageTypeOf(key)] || "purple";

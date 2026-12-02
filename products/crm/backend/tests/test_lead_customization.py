@@ -462,6 +462,27 @@ class LeadCustomizationTestCase(unittest.TestCase):
         open_ids = [row["id"] for row in self.client.get("/api/leads/?stage=open", headers=self.headers_a).get_json()["items"]]
         self.assertNotIn(lead.id, open_ids)
 
+    def test_renamed_or_removed_lost_stage_does_not_require_why_lost(self):
+        config = self.config(self.headers_a)
+        for row in config["statuses"]:
+            if row["key"] == "lost":
+                row["label"] = "Interested"
+                row.pop("type", None)  # saved before stage types existed
+        self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config)
+        types = {row["key"]: row["type"] for row in self.config(self.headers_a)["statuses"]}
+        self.assertEqual(types["lost"], "open")
+        lead = Lead(tenant_id=1, name="Old", phone="9000000302", email="old@example.com", city="CBE", notes="n", service="Consulting", source="website", status="new")
+        db.session.add(lead)
+        db.session.commit()
+        self.assertEqual(self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "lost"}).status_code, 200)
+
+        # Stage removed entirely: a lead still on it is not asked Why Lost.
+        config = self.config(self.headers_a)
+        config["statuses"] = [row for row in config["statuses"] if row["key"] != "lost"]
+        self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config)
+        response = self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"notes": "edited"})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+
     def product_form(self):
         config = self.config(self.headers_a)
         mandatory = [dict(field) for field in config["forms"][0]["fields"] if field["key"] in {
