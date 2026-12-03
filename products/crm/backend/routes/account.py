@@ -10,6 +10,9 @@ from extensions import db
 from models import AccountToken,AuthSession,User,Tenant,Role
 from routes.utils import current_user,current_tenant_id,permission_required,tenant_get_or_404
 from services.account_email_service import configured,send_account_email
+from services.password_policy import password_policy_error
+from schemas import AccountTokenCompleteRequest
+from security import validate_json
 
 bp=Blueprint('account',__name__,url_prefix='/api')
 GENERIC='If the account is eligible, an email with the next steps will be sent.'
@@ -86,14 +89,22 @@ def consume(purpose):
 @bp.post('/auth/password-reset/complete')
 @bp.post('/auth/email-verification/complete')
 @bp.post('/auth/invitation/accept')
+@validate_json(AccountTokenCompleteRequest)
 def complete():
     purpose='reset' if '/password-reset/' in request.path else 'verify' if '/email-verification/' in request.path else 'invite'
     data=request.get_json(silent=True) or {}
     if purpose in ('reset','invite'):
         password=data.get('password','')
-        if not isinstance(password,str) or not 8<=len(password)<=128 or password!=data.get('password_confirmation'): return jsonify({'message':'Use matching passwords between 8 and 128 characters.'}),400
+        if not isinstance(password,str) or password!=data.get('password_confirmation'): return jsonify({'message':'Passwords do not match.'}),400
+        policy_error=password_policy_error(password)
+        if policy_error: return jsonify({'message':policy_error,'code':'weak_password'}),400
     row,user=consume(purpose)
     if not row: db.session.rollback();return jsonify({'message':'This link is invalid, expired or already used.'}),400
+    if purpose in ('reset','invite'):
+        # Personal-information check needs the account behind the token; the
+        # token stays unconsumed so the user can retry with a better password.
+        policy_error=password_policy_error(password,email=user.email,login_id=user.login_id,name=user.name)
+        if policy_error: db.session.rollback();return jsonify({'message':policy_error,'code':'weak_password'}),400
     tenant=db.session.get(Tenant,user.tenant_id)
     if purpose=='invite':
         from services import plan_service

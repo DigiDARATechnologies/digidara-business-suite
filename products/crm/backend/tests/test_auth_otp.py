@@ -84,7 +84,7 @@ class LoginOtpTestCase(unittest.TestCase):
             "current_password": "Staff@1234", "new_password": "a",
         }, headers=headers)
         self.assertEqual(rejected.status_code, 400)
-        self.assertIn("at least 8", rejected.get_json()["message"])
+        self.assertIn("12-128 characters", rejected.get_json()["message"])
         self.assertTrue(staff.check_password("Staff@1234"))
 
     def test_staff_can_change_own_password_with_confirmation(self):
@@ -92,7 +92,7 @@ class LoginOtpTestCase(unittest.TestCase):
         headers = {"Authorization": f"Bearer {create_access_token(identity=str(staff.id))}"}
         mismatch = self.client.post("/api/auth/change-password", json={
             "current_password": "Staff@1234",
-            "new_password": "Updated@1234",
+            "new_password": "Updated!Orbit2026",
             "new_password_confirmation": "Different@1234",
         }, headers=headers)
         self.assertEqual(mismatch.status_code, 400)
@@ -100,11 +100,11 @@ class LoginOtpTestCase(unittest.TestCase):
 
         changed = self.client.post("/api/auth/change-password", json={
             "current_password": "Staff@1234",
-            "new_password": "Updated@1234",
-            "new_password_confirmation": "Updated@1234",
+            "new_password": "Updated!Orbit2026",
+            "new_password_confirmation": "Updated!Orbit2026",
         }, headers=headers)
         self.assertEqual(changed.status_code, 200)
-        self.assertTrue(staff.check_password("Updated@1234"))
+        self.assertTrue(staff.check_password("Updated!Orbit2026"))
         self.assertFalse(staff.check_password("Staff@1234"))
 
     def test_login_uses_workspace_to_disambiguate_same_identifier_across_tenants(self):

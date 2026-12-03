@@ -87,6 +87,18 @@ class Config:
     AUTH_SIGNUP_RATE_LIMIT = os.getenv("AUTH_SIGNUP_RATE_LIMIT", "5 per minute")
     AUTH_LOGIN_RATE_WINDOW_SECONDS = max(10, int(os.getenv("AUTH_LOGIN_RATE_WINDOW_SECONDS", "60")))
     AUTH_LOGIN_PROXY_HOPS = max(0, int(os.getenv("AUTH_LOGIN_PROXY_HOPS", "0")))
+    # Per-user API throttles (LLM cost protection and bulk-export exfiltration).
+    API_RATE_LIMITS_ENABLED = os.getenv("API_RATE_LIMITS_ENABLED", "1") == "1"
+    AI_CHAT_RATE_LIMIT = os.getenv("AI_CHAT_RATE_LIMIT", "20 per minute")
+    AI_CHAT_RATE_WINDOW_SECONDS = max(10, int(os.getenv("AI_CHAT_RATE_WINDOW_SECONDS", "60")))
+    EXPORT_RATE_LIMIT = os.getenv("EXPORT_RATE_LIMIT", "5 per 10 minutes")
+    EXPORT_RATE_WINDOW_SECONDS = max(10, int(os.getenv("EXPORT_RATE_WINDOW_SECONDS", "600")))
+    # Optional ClamAV (clamd) scanning of customer documents. Empty disables it;
+    # when set, uploads fail closed if the scanner is unreachable.
+    CLAMD_HOST = os.getenv("CLAMD_HOST", "").strip()
+    CLAMD_PORT = int(os.getenv("CLAMD_PORT", "3310"))
+    CLAMD_TIMEOUT_SECONDS = float(os.getenv("CLAMD_TIMEOUT_SECONDS", "15"))
+    CLAMD_FAIL_OPEN = os.getenv("CLAMD_FAIL_OPEN", "0") == "1"
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL") or mysql_database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     BOT_DB_HOST = os.getenv("BOT_DB_HOST", os.getenv("DB_HOST", "localhost"))
@@ -140,6 +152,12 @@ class Config:
     # no cross-product campaign picker yet, so every triggered call uses it.
     VOICE_AI_CALL_URL = os.getenv("VOICE_AI_CALL_URL", "")
     VOICE_AI_CALL_CAMPAIGN_ID = os.getenv("VOICE_AI_CALL_CAMPAIGN_ID", "")
+    # Tely IVR calling. API key (Tely Settings -> Integrations -> server key)
+    # starts calls server-side; the webhook secret (Tely Settings -> Webhooks
+    # (CRM)) verifies the X-Tely-Signature on call results Tely posts back.
+    TELY_CALLS_URL = os.getenv("TELY_CALLS_URL", "https://tely.bizdara.com/api/v1/calls")
+    TELY_API_KEY = os.getenv("TELY_API_KEY", "")
+    TELY_WEBHOOK_SECRET = os.getenv("TELY_WEBHOOK_SECRET", "")
     CHATBOT_SYNC_URL = os.getenv("CHATBOT_SYNC_URL", "")
     CHATBOT_SYNC_API_KEY = os.getenv("CHATBOT_SYNC_API_KEY", "")
     CHATBOT_SYNC_TENANT_ID = os.getenv("CHATBOT_SYNC_TENANT_ID", "")

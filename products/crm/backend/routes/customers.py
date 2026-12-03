@@ -14,6 +14,8 @@ from services.google_reviews_service import find_customer_review
 from services.whatsapp_service import send_whatsapp
 from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
 from services.customer_document_storage import read_document, remove_document, store_document
+from services.document_validation import DocumentRejected, safe_download_mime, validate_document
+from security import attachment_disposition, clean_filename, throttle_export
 from .utils import csv_safe, current_tenant_id, current_user, log_activity, permission_required, parse_date, tenant_get_or_404, update_model
 
 bp = Blueprint("customers", __name__, url_prefix="/api/customers")
@@ -231,6 +233,7 @@ def customer_overview():
 
 @bp.get("/export")
 @permission_required("customers", "export")
+@throttle_export
 def export_customers():
     from services.lead_customization_service import all_entity_fields, display_custom_value
     try:
@@ -251,7 +254,7 @@ def export_customers():
     return Response(
         "\ufeff" + output.getvalue(),
         content_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": "attachment; filename=customers.csv"},
+        headers={"Content-Disposition": attachment_disposition("customers.csv")},
     )
 
 
@@ -418,15 +421,23 @@ def add_document(id):
         return jsonify({"message": "Document size must match its content"}), 400
     if declared_size != len(decoded):
         return jsonify({"message": "Document size must match its content"}), 400
+    file_name = clean_filename(data["file_name"])
+    try:
+        mime_type = validate_document(file_name, decoded)
+    except DocumentRejected as error:
+        return jsonify({"message": str(error)}), error.status
+    description = data.get("description")
+    if description is not None and not isinstance(description, str):
+        return jsonify({"message": "Description must be text"}), 400
     storage_key = store_document(decoded)
     document = CustomerDocument(
         customer_id=customer.id,
         user_id=current_user().id,
-        file_name=data["file_name"],
-        mime_type=data.get("mime_type") or "application/octet-stream",
+        file_name=file_name,
+        mime_type=mime_type,
         file_size=len(decoded),
         storage_key=storage_key,
-        description=data.get("description"),
+        description=(description or None) and description[:1000],
         tenant_id=customer.tenant_id,
     )
     try:
@@ -446,7 +457,13 @@ def download_document(id, document_id):
     customer = scoped().filter_by(id=id).first_or_404()
     document = CustomerDocument.query.filter_by(id=document_id, customer_id=id, tenant_id=customer.tenant_id).first_or_404()
     content = read_document(document.storage_key) if document.storage_key else base64.b64decode(document.content_base64)
-    return Response(content, mimetype=document.mime_type or "application/octet-stream", headers={"Content-Disposition": f"attachment; filename={document.file_name}"})
+    return Response(content, mimetype=safe_download_mime(document.file_name), headers={
+        "Content-Disposition": attachment_disposition(document.file_name, "document"),
+        # Even if a legacy upload contains active content, never let it run.
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    })
 
 
 @bp.put("/<int:id>")

@@ -203,10 +203,15 @@ export default function PlanBilling({ isAdmin, setToast }) {
       <div className="billing-plans">
         {plans.map((plan) => {
           const isCurrent = ["active", "past_due", "testing"].includes(sub.status) && plan.code === sub.plan_code;
+          // Testing access is temporary and has not been paid for. Once Razorpay
+          // becomes available, keep the current plan selected but let an admin
+          // purchase it instead of presenting it as an already-paid plan.
+          const canPayForTestingPlan = isAdmin && sub.online_payment && sub.status === "testing" && isCurrent;
           const presentation = planPresentation(plan);
           const validationAmount = sub.payment_validation_amounts_paise?.[plan.code];
           const isUpgradeTarget = plan.code === nextUpgrade;
-          const canChoosePlan = isAdmin && (paidLive ? isUpgradeTarget : !["exempt", "testing"].includes(sub.status));
+          const canChoosePlan = canPayForTestingPlan
+            || (isAdmin && (paidLive ? isUpgradeTarget : !["exempt", "testing"].includes(sub.status)));
           return (
             <Card key={plan.code} className={`billing-plan ${plan.code === "pro" ? "recommended" : ""} ${plan.code === highlightedUpgrade ? "upgrade-target" : ""}`}>
               <div className="integration-head"><div><h2 className="billing-plan-name">{plan.name}</h2></div>{plan.code === "pro" && <Badge tone="teal">Recommended</Badge>}</div>
@@ -214,7 +219,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
               <p><strong>1 CRM user license</strong><br />One active user, including the administrator.</p>
               {presentation.heading && <h3>{presentation.heading}</h3>}
               <ul>{presentation.items.map((item) => <li key={item}>{item}</li>)}</ul>
-              {isCurrent ? <Button variant="secondary" disabled>Current plan</Button> : canChoosePlan ? (
+              {isCurrent && !canPayForTestingPlan ? <Button variant="secondary" disabled>Current plan</Button> : canChoosePlan ? (
                 <Button disabled={!!busy} onClick={() => {
                   if (sub.test_upgrade_enabled && plan.code === "premium") {
                     enableTestPremium();

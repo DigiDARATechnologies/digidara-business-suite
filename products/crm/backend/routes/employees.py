@@ -14,6 +14,9 @@ from models import (
 from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
 from services.notification_service import notify_user_and_admins
 from services import plan_service
+from services.password_policy import password_policy_error
+from schemas import EmployeeCreateRequest
+from security import validate_json
 from .utils import admin_required, current_tenant_id, current_user, permission_required, tenant_get_or_404, update_model, validate_profile_image
 
 bp = Blueprint("employees", __name__, url_prefix="/api/employees")
@@ -245,6 +248,7 @@ def delete_role(key):
 
 @bp.post("/")
 @permission_required("employees", "create")
+@validate_json(EmployeeCreateRequest)
 def create_employee():
     data = request.get_json() or {}
     password = data.get("password", "")
@@ -253,8 +257,9 @@ def create_employee():
         return jsonify({"message": "Please complete all employee fields."}), 400
     if password != data.get("confirm_password", ""):
         return jsonify({"message": "Passwords do not match."}), 400
-    if len(password) < 8:
-        return jsonify({"message": "Password must contain at least 8 characters."}), 400
+    policy_error = password_policy_error(password, email=data.get("email"), name=data.get("name"))
+    if policy_error:
+        return jsonify({"message": policy_error, "code": "weak_password"}), 400
     role, error = valid_role_or_error(data.get("role"))
     if error:
         return error
@@ -314,8 +319,14 @@ def update(id):
     password = str(data.get("password") or "")
     password_confirmation = str(data.get("confirm_password") or "")
     if password or password_confirmation:
-        if len(password) < 8:
-            return jsonify({"message": "Password must contain at least 8 characters."}), 400
+        policy_error = password_policy_error(
+            password,
+            email=data.get("email") or user.email,
+            login_id=data.get("login_id") or user.login_id,
+            name=data.get("name") or user.name,
+        )
+        if policy_error:
+            return jsonify({"message": policy_error, "code": "weak_password"}), 400
         if password != password_confirmation:
             return jsonify({"message": "Passwords do not match."}), 400
     active_flag_error = normalize_active_flag(data)

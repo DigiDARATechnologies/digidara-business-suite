@@ -15,6 +15,7 @@ from models import (
 from permissions import has_permission
 from services.ai_tool_registry import TOOL_REGISTRY, ToolError, capability_payload, execute_action, validate_proposal, tenant_field_catalog
 from services.billing_usage_service import record_usage
+from security import throttle_ai_chat
 from .utils import current_tenant_id, current_user, log_activity, permission_required
 
 bp = Blueprint("ai_chat", __name__, url_prefix="/api/ai-chat")
@@ -2924,6 +2925,7 @@ def delete_conversation(conversation_id):
 
 @bp.post("/ask")
 @permission_required("ai_chat", "ask")
+@throttle_ai_chat
 def ask():
     payload = request.get_json() or {}
     prompt = (payload.get("prompt") or "Summarize CRM").strip()

@@ -9,7 +9,7 @@ from models import CompanySettings
 
 MANDATORY_KEYS = {"name", "phone", "email", "source", "status", "city", "notes", "lead_type"}
 NEW_FORM_MANDATORY_KEYS = {"name", "phone", "email", "source", "status", "city", "notes"}
-REQUIRED_STATUS_KEYS = ("new", "won", "lost")
+REQUIRED_STATUS_KEYS = ("new", "won")
 FORM_KINDS = {"course", "internship", "business", "generic"}
 
 FIELD_DEFINITIONS = [

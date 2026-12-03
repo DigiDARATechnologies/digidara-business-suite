@@ -1,5 +1,6 @@
 import { IconBell, IconBug, IconCalendarStats, IconCamera, IconCheck, IconChecks, IconChevronRight, IconCreditCard, IconEye, IconEyeOff, IconFileDescription, IconHelpCircle, IconLifebuoy, IconLock, IconLogout, IconMail, IconMenu2, IconMoon, IconNotes, IconRefresh, IconSearch, IconSettings, IconShield, IconSun, IconUserCircle, IconX } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
+import { PASSWORD_MIN_LENGTH, passwordPolicyError } from "../../utils/passwordPolicy.js";
 import { Link, useLocation } from "react-router-dom";
 import api from "../../api/client.js";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -207,6 +208,11 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
 
   const changePassword = async (event) => {
     event.preventDefault();
+    const policyError = passwordPolicyError(passwordForm.new_password);
+    if (policyError) {
+      setProfileToast({ type: "error", message: policyError });
+      return;
+    }
     if (passwordForm.new_password !== passwordForm.password_confirmation) {
       setProfileToast({ type: "error", message: "New passwords do not match." });
       return;
@@ -356,7 +362,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
             <PasswordField label="Current password" value={passwordForm.current_password} visible={showCurrentPassword} onToggle={() => setShowCurrentPassword((value) => !value)} onChange={(value) => setPasswordForm((current) => ({ ...current, current_password: value }))} autoComplete="current-password" />
             <PasswordField label="New password" value={passwordForm.new_password} visible={showNewPassword} onToggle={() => setShowNewPassword((value) => !value)} onChange={(value) => setPasswordForm((current) => ({ ...current, new_password: value }))} autoComplete="new-password" />
             <PasswordField label="Confirm new password" value={passwordForm.password_confirmation} visible={showPasswordConfirmation} onToggle={() => setShowPasswordConfirmation((value) => !value)} onChange={(value) => setPasswordForm((current) => ({ ...current, password_confirmation: value }))} autoComplete="new-password" />
-            <button className="btn primary profile-password-submit" disabled={passwordSaving || passwordForm.new_password.length < 8} type="submit">{passwordSaving ? "Updating password..." : "Update password"}</button>
+            <button className="btn primary profile-password-submit" disabled={passwordSaving || passwordForm.new_password.length < PASSWORD_MIN_LENGTH} type="submit">{passwordSaving ? "Updating password..." : "Update password"}</button>
           </form>
         </div>
       </Modal>

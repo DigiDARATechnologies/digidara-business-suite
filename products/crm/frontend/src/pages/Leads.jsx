@@ -1,11 +1,13 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
-import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconDownload, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPhoneCall, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
+import { IconArrowsDiagonal, IconBrandWhatsapp, IconBriefcase, IconChevronDown, IconCircleX, IconColumns3, IconDownload, IconEdit, IconEye, IconFileImport, IconFilter, IconFlame, IconLayoutList, IconProgress, IconTargetArrow, IconTrophy, IconMail, IconPhoneCall, IconPlus, IconSchool, IconSearch, IconSend, IconSquareCheck, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
 import api from "../api/client";
 import { pollAutomationSync } from "../utils/automationSync.js";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
+import KpiCard from "../components/UI/KpiCard.jsx";
 import Drawer from "../components/UI/Drawer.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import Modal from "../components/UI/Modal.jsx";
@@ -82,16 +84,14 @@ const emptyAdvanced = {
   assigned_to: "",
   lost_reason: "",
   city: "",
-  service: "",
-  tag: "",
-  min_value: "",
-  max_value: "",
 };
-const removedAdvancedFilterKeys = ["expected_from", "expected_to"];
+// Filters no longer offered in More filters; cleared from the URL whenever filters are applied.
+const removedAdvancedFilterKeys = ["expected_from", "expected_to", "service", "min_value", "max_value"];
 const emptySmartFilters = {
   search: "",
   source: "",
   status: "",
+  tag: "",
   created_from: "",
   created_to: "",
 };
@@ -99,11 +99,16 @@ const smartFilterFields = [
   { key: "search", label: "Search leads" },
   { key: "source", label: "Source" },
   { key: "status", label: "Status" },
+  { key: "tag", label: "Priority" },
   { key: "created_from", label: "From date" },
   { key: "created_to", label: "To date" },
 ];
 const smartFilterFieldKeys = new Set(smartFilterFields.map((field) => field.key));
 const advancedFilterKeys = Object.keys(emptyAdvanced);
+const OPEN_LEAD_STATUSES = ["new", "contacted", "qualified"];
+// Priority now lives in Quick filters, but saved views still store and restore it.
+const savedViewFilterKeys = [...advancedFilterKeys, "tag"];
+const leadPriorityOptions = ["new", "hot", "warm", "cold"];
 const isBlankLeadValue = (value) => value === null || value === undefined || String(value).trim() === "";
 function formatLeadCreatedAt(value) {
   if (!value) return "Not available";
@@ -143,15 +148,44 @@ export default function Leads() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [leads, setLeads] = useState([]);
   const [overview, setOverview] = useState({ total: 0, forms: {}, statuses: {} });
+  const [kpiOverview, setKpiOverview] = useState({ total: 0, statuses: {}, hot_open: 0 });
   const [resultTotal, setResultTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [selectMode, setSelectMode] = useState(false);
   const [syncingSources, setSyncingSources] = useState(false);
   const [syncingAutomation, setSyncingAutomation] = useState({});
   const [automationSync, setAutomationSync] = useState(null);
   const automationSummaryController = useRef(null);
   const automationSyncControllers = useRef({});
   const advancedPanelRef = useRef(null);
+  const moreFiltersButtonRef = useRef(null);
+  const [filterPopupSize, setFilterPopupSize] = useState(null);
+  // The popup stays centred, so each edge moves by the pointer distance: the size changes by twice that.
+  // dirX/dirY say which edge is held: 1 = right/bottom, -1 = left/top, 0 = that axis does not change.
+  const startFilterPopupResize = (dirX, dirY) => (event) => {
+    if (event.button !== 0 || !advancedPanelRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = advancedPanelRef.current.getBoundingClientRect();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const move = (moveEvent) => {
+      setFilterPopupSize({
+        width: Math.min(Math.max(320, rect.width + (moveEvent.clientX - startX) * 2 * dirX), window.innerWidth - 16),
+        height: Math.min(Math.max(260, rect.height + (moveEvent.clientY - startY) * 2 * dirY), window.innerHeight - 16),
+      });
+    };
+    const cursorClass = dirX && dirY ? (dirX === dirY ? "resizing-filter-popup-nwse" : "resizing-filter-popup-nesw") : dirX ? "resizing-filter-popup-ew" : "resizing-filter-popup-ns";
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      document.body.classList.remove(cursorClass);
+    };
+    document.body.classList.add(cursorClass);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  };
   useEffect(() => {
     const controllers = automationSyncControllers.current;
     return () => {
@@ -166,7 +200,6 @@ export default function Leads() {
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
   const [exporting, setExporting] = useState(false);
-  const [duplicates, setDuplicates] = useState([]);
   const [leadTimeline, setLeadTimeline] = useState([]);
   const [followupData, setFollowupData] = useState({ history: [] });
   const [followupDraft, setFollowupDraft] = useState("");
@@ -290,6 +323,7 @@ export default function Leads() {
       source: searchParams.get("source") || "",
       source_system: searchParams.get("source_system") || "",
       status: searchParams.get("status") || "",
+      tag: searchParams.get("tag") || "",
       assigned_to: searchParams.get("assigned_to") || "",
       segment: searchParams.get("segment") || "",
       stage: searchParams.get("stage") || "",
@@ -302,11 +336,16 @@ export default function Leads() {
     }).filter(([, value]) => value !== "" && value !== null && value !== undefined));
     const overviewParams = { ...params };
     ["page", "per_page", "form_key", "segment", "lead_category"].forEach((key) => delete overviewParams[key]);
-    Promise.all([api.get("/leads", { params }), api.get("/leads/overview", { params: overviewParams })])
-      .then(([listResponse, overviewResponse]) => {
+    // Summary cards follow every filter except the status/priority ones they set themselves,
+    // so the other cards keep their counts after one is clicked.
+    const kpiParams = { ...overviewParams };
+    ["status", "stage", "tag"].forEach((key) => delete kpiParams[key]);
+    Promise.all([api.get("/leads", { params }), api.get("/leads/overview", { params: overviewParams }), api.get("/leads/overview", { params: kpiParams })])
+      .then(([listResponse, overviewResponse, kpiResponse]) => {
         setLeads(listResponse.data.items);
         setResultTotal(listResponse.data.total || 0);
         setOverview(overviewResponse.data);
+        setKpiOverview(kpiResponse.data);
         setSelectedIds([]);
       })
       .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Could not load leads" }));
@@ -338,10 +377,20 @@ export default function Leads() {
 
   useEffect(() => {
     if (!advancedOpen) return undefined;
-    const frame = window.requestAnimationFrame(() => {
-      advancedPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    });
-    return () => window.cancelAnimationFrame(frame);
+    setFilterPopupSize(null);
+    const closeOnEscape = (event) => { if (event.key === "Escape") { setAdvancedOpen(false); moreFiltersButtonRef.current?.focus(); } };
+    const closeOnOutside = (event) => {
+      if (advancedPanelRef.current?.contains(event.target) || moreFiltersButtonRef.current?.contains(event.target)) return;
+      setAdvancedOpen(false);
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    document.addEventListener("mousedown", closeOnOutside);
+    const frame = window.requestAnimationFrame(() => advancedPanelRef.current?.querySelector("select, input")?.focus());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", closeOnEscape);
+      document.removeEventListener("mousedown", closeOnOutside);
+    };
   }, [advancedOpen]);
 
   useEffect(() => {
@@ -354,8 +403,8 @@ export default function Leads() {
       .then(({ data }) => {
         setSavedViews(data);
         const def = data.find((item) => item.is_default);
-        if (def?.filters && !advancedFilterKeys.some((key) => searchParams.get(key))) {
-          applyAdvancedFilters(def.filters);
+        if (def?.filters && !savedViewFilterKeys.some((key) => searchParams.get(key))) {
+          applyAdvancedFilters(def.filters, savedViewFilterKeys);
         }
       })
       .catch(() => setSavedViews([]));
@@ -380,6 +429,14 @@ export default function Leads() {
   };
   const toggleSelected = (id) => setSelectedIds((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]);
   const selectedCount = selectedIds.length;
+  const showSelection = canBulkLead && selectMode;
+  const toggleSelectMode = () => {
+    if (selectMode) {
+      setSelectedIds([]);
+      setBulkLostOpen(false);
+    }
+    setSelectMode((value) => !value);
+  };
   const setAdvancedField = (key, value) => setAdvanced((old) => ({ ...old, [key]: value }));
   const setSmartFilter = (key, value) => setSmartFilters((old) => ({ ...old, [key]: value }));
 
@@ -399,7 +456,7 @@ export default function Leads() {
       return;
     }
     const next = new URLSearchParams(searchParams);
-    ["search", "source", "source_system", "status", "stage", "created_from", "created_to"].forEach((key) => next.delete(key));
+    ["search", "source", "source_system", "status", "stage", "tag", "created_from", "created_to"].forEach((key) => next.delete(key));
     const search = smartFilters.search.trim();
     if (search) next.set("search", search);
     if (smartFilters.source === VOICE_AI_SOURCE) next.set("source_system", "voice_ai");
@@ -407,6 +464,7 @@ export default function Leads() {
     else if (smartFilters.source) next.set("source", smartFilters.source);
     if (smartFilters.status === "open") next.set("stage", "open");
     else if (smartFilters.status) next.set("status", smartFilters.status);
+    if (smartFilters.tag) next.set("tag", smartFilters.tag);
     if (smartFilters.created_from) next.set("created_from", smartFilters.created_from);
     if (smartFilters.created_to) next.set("created_to", smartFilters.created_to);
     setSearchParams(next);
@@ -414,7 +472,7 @@ export default function Leads() {
 
   const clearSmartFilters = () => {
     const next = new URLSearchParams(searchParams);
-    ["search", "source", "source_system", "status", "stage", "created_from", "created_to"].forEach((key) => next.delete(key));
+    ["search", "source", "source_system", "status", "stage", "tag", "created_from", "created_to"].forEach((key) => next.delete(key));
     setSmartFilters(emptySmartFilters);
     setSearchParams(next);
   };
@@ -444,20 +502,10 @@ export default function Leads() {
   const restoreSmartFilter = (key) => saveHiddenSmartFilters(hiddenSmartFilters.filter((item) => item !== key));
   const restoreAllSmartFilters = () => saveHiddenSmartFilters([]);
 
-  const applyAdvancedFilters = (filters = advanced) => {
-    const minimum = String(filters?.min_value ?? "").trim();
-    const maximum = String(filters?.max_value ?? "").trim();
-    if ((minimum && !/^\d+$/.test(minimum)) || (maximum && !/^\d+$/.test(maximum))) {
-      setToast({ type: "error", message: "Deal values must be whole numbers of zero or more" });
-      return false;
-    }
-    if (minimum && maximum && Number(minimum) > Number(maximum)) {
-      setToast({ type: "error", message: "The minimum deal value cannot be greater than the maximum" });
-      return false;
-    }
+  const applyAdvancedFilters = (filters = advanced, keys = advancedFilterKeys) => {
     const next = new URLSearchParams(searchParams);
     removedAdvancedFilterKeys.forEach((key) => next.delete(key));
-    advancedFilterKeys.forEach((key) => {
+    keys.forEach((key) => {
       const value = String(filters?.[key] ?? "").trim();
       if (value) next.set(key, value);
       else next.delete(key);
@@ -467,9 +515,9 @@ export default function Leads() {
     return true;
   };
 
-  const clearMoreFilters = () => {
+  const clearMoreFilters = (keys = advancedFilterKeys) => {
     const next = new URLSearchParams(searchParams);
-    [...advancedFilterKeys, ...removedAdvancedFilterKeys].forEach((key) => next.delete(key));
+    [...keys, ...removedAdvancedFilterKeys].forEach((key) => next.delete(key));
     setSearchParams(next);
     setAdvanced(emptyAdvanced);
   };
@@ -485,8 +533,8 @@ export default function Leads() {
       setToast({ type: "error", message: "A saved view with this name already exists" });
       return;
     }
-    const filters = Object.fromEntries(advancedFilterKeys
-      .map((key) => [key, String(advanced[key] || "").trim()])
+    const filters = Object.fromEntries(savedViewFilterKeys
+      .map((key) => [key, String((key === "tag" ? searchParams.get("tag") : advanced[key]) || "").trim()])
       .filter(([, value]) => value));
     api.post("/saved-views", { module: "leads", name, filters })
       .then(({ data }) => {
@@ -498,8 +546,23 @@ export default function Leads() {
   };
 
   const applySavedView = (item) => {
-    applyAdvancedFilters(item.filters || {});
+    applyAdvancedFilters(item.filters || {}, savedViewFilterKeys);
     setAdvancedOpen(true);
+  };
+
+  const appliedSavedViewFilters = { ...appliedAdvanced, tag: searchParams.get("tag") || "" };
+  const activeSavedView = savedViewFilterKeys.some((key) => appliedSavedViewFilters[key])
+    ? savedViews.find((item) => savedViewFilterKeys.every((key) => String(appliedSavedViewFilters[key] || "") === String(item.filters?.[key] || "")))
+    : null;
+  const activeSavedViewId = activeSavedView ? String(activeSavedView.id) : "";
+
+  const selectSavedViewQuick = (id) => {
+    if (!id) {
+      clearMoreFilters(savedViewFilterKeys);
+      return;
+    }
+    const item = savedViews.find((viewItem) => String(viewItem.id) === id);
+    if (item) applyAdvancedFilters(item.filters || {}, savedViewFilterKeys);
   };
 
   const deleteSavedView = (item) => {
@@ -658,15 +721,6 @@ export default function Leads() {
         setToast({ type: "success", message: "Lead classified" });
       })
       .catch(() => setToast({ type: "error", message: "AI classification failed" }));
-  };
-
-  const scoreAll = () => {
-    api.post("/leads/score-all")
-      .then(({ data }) => {
-        setToast({ type: "success", message: `${data.updated} leads scored` });
-        load();
-      })
-      .catch(() => setToast({ type: "error", message: "Bulk AI scoring failed" }));
   };
 
   const openLead = (lead) => {
@@ -864,14 +918,14 @@ export default function Leads() {
       .finally(() => setCallingLeadId(null));
   };
 
-  const findDuplicates = () => {
-    api.get("/leads/duplicates")
-      .then(({ data }) => {
-        setDuplicates(data);
-        setToast({ type: data.length ? "success" : "success", message: data.length ? `${data.length} duplicate groups found` : "No duplicates found" });
-      })
-      .catch(() => setToast({ type: "error", message: "Duplicate check failed" }));
+  const callViaTely = (lead) => {
+    setCallingLeadId(lead.id);
+    api.post(`/integrations/leads/${lead.id}/tely-call`)
+      .then(({ data }) => setToast({ type: "success", message: data.message || "Tely is ringing your phone" }))
+      .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || "Could not start the Tely call" }))
+      .finally(() => setCallingLeadId(null));
   };
+
 
   const generateFollowup = () => {
     api.post(`/ai-followups/lead/${drawer.id}/generate`)
@@ -926,16 +980,40 @@ export default function Leads() {
     render: (row) => renderLeadCell(row, column.key, sources, statusLabels, configuredForms, assignees),
   }));
   const columns = [
-    ...(canBulkLead ? [{ label: "", key: "select", render: (r) => <input type="checkbox" aria-label={`Select ${r.name}`} checked={selectedIds.includes(r.id)} onChange={(e) => { e.stopPropagation(); toggleSelected(r.id); }} onClick={(e) => e.stopPropagation()} /> }] : []),
+    ...(showSelection ? [{ label: "", key: "select", render: (r) => <input type="checkbox" aria-label={`Select ${r.name}`} checked={selectedIds.includes(r.id)} onChange={(e) => { e.stopPropagation(); toggleSelected(r.id); }} onClick={(e) => e.stopPropagation()} /> }] : []),
     ...configuredColumns,
-    { label: "Actions", key: "actions", render: (r) => <div className="row-actions icon-actions">
-      {canUpdateLead && <button title="Edit lead" onClick={(e) => { e.stopPropagation(); openEdit(r); }}><IconEdit size={16} /></button>}
-      {can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(e) => { e.stopPropagation(); openMessage(r, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}
-      {can(user, "communication", "send") && <button title="Send Email" onClick={(e) => { e.stopPropagation(); openMessage(r, "Email"); }}><IconMail size={16} /></button>}
-    </div> },
+    { label: "Actions", key: "actions", render: (r) => <LeadActionsMenu lead={r} items={[
+      { key: "view", label: "View details", icon: IconEye, tone: "view", onSelect: () => openLead(r) },
+      ...(canUpdateLead ? [{ key: "edit", label: "Edit lead", icon: IconEdit, tone: "edit", onSelect: () => openEdit(r) }] : []),
+      ...(can(user, "communication", "send") ? [
+        { key: "whatsapp", label: "Send WhatsApp", icon: IconBrandWhatsapp, tone: "whatsapp", onSelect: () => openMessage(r, "WhatsApp") },
+        { key: "email", label: "Send email", icon: IconMail, tone: "email", onSelect: () => openMessage(r, "Email") },
+      ] : []),
+    ]} /> },
   ];
   const totalPages = Math.max(1, Math.ceil(resultTotal / perPage));
   const categoryCount = (value) => value === "all" ? overview.total : overview.forms?.[value] || 0;
+  const kpiStatuses = kpiOverview.statuses || {};
+  const statusLabel = (key, fallback) => leadCustomization.statuses?.find((status) => status.key === key)?.label || fallback;
+  const hasLostStatus = leadCustomization.statuses?.some((status) => status.key === "lost") || Number(kpiStatuses.lost || 0) > 0;
+  const appliedStatus = searchParams.get("status") || "";
+  const appliedStage = searchParams.get("stage") || "";
+  const appliedTag = searchParams.get("tag") || "";
+  const selectLeadKpi = ({ status = "", stage = "", tag = "" }) => {
+    const next = new URLSearchParams(searchParams);
+    ["status", "stage", "tag"].forEach((key) => next.delete(key));
+    if (status) next.set("status", status);
+    if (stage) next.set("stage", stage);
+    if (tag) next.set("tag", tag);
+    setSearchParams(next);
+  };
+  const leadKpis = [
+    { key: "total", label: "Total leads", value: kpiOverview.total || 0, sub: "All enquiries in this view", color: "purple", icon: IconTargetArrow, filter: {}, active: !appliedStatus && !appliedStage && !appliedTag },
+    { key: "open", label: "Open leads", value: OPEN_LEAD_STATUSES.reduce((sum, key) => sum + Number(kpiStatuses[key] || 0), 0), sub: "New, contacted or qualified", color: "teal", icon: IconProgress, filter: { stage: "open" }, active: appliedStage === "open" && !appliedStatus && !appliedTag },
+    { key: "hot", label: "Hot leads", value: kpiOverview.hot_open || 0, sub: "Open leads ready to close", color: "red", icon: IconFlame, filter: { stage: "open", tag: "hot" }, active: appliedStage === "open" && appliedTag === "hot" && !appliedStatus },
+    { key: "won", label: `${statusLabel("won", "Won")} leads`, value: Number(kpiStatuses.won || 0), sub: "Converted to customers", color: "amber", icon: IconTrophy, filter: { status: "won" }, active: appliedStatus === "won" && !appliedStage && !appliedTag },
+    ...(hasLostStatus ? [{ key: "lost", label: `${statusLabel("lost", "Lost")} leads`, value: Number(kpiStatuses.lost || 0), sub: "Closed without a sale", color: "purple", icon: IconCircleX, filter: { status: "lost" }, active: appliedStatus === "lost" && !appliedStage && !appliedTag }] : []),
+  ];
 
   return (
     <div className="page leads-page">
@@ -948,19 +1026,24 @@ export default function Leads() {
         </div>
       </section>
 
+      <section className="customer-kpis lead-kpis" aria-label="Lead summary" style={{ "--kpi-count": leadKpis.length }}>
+        {leadKpis.map((item) => <KpiCard key={item.key} label={item.label} value={item.value} sub={item.sub} color={item.color} icon={item.icon} active={item.active} onClick={() => selectLeadKpi(item.filter)} />)}
+      </section>
+
       <nav className="lead-segment-tabs" aria-label="Lead category">
         {categoryTabs.map((tab) => <button type="button" className={categoryFilter === tab.value ? "active" : ""} onClick={() => selectCategory(tab.value)} key={tab.value}>{categoryTabIcon(tab.kind || tab.value)}<span>{tab.label}</span><b>{categoryCount(tab.value)}</b></button>)}
       </nav>
 
       <section className={`lead-control-bar smart-lead-controls ${editingSmartFilters ? "editing-filters" : ""}`}>
-        <div className="lead-filter-edit-head">
-          <div><strong>Quick filters</strong><span>{editingSmartFilters ? "Remove any filter field with X. Table and Pipeline always stay available." : "Keep only the fields you use most."}</span></div>
-        </div>
+        {editingSmartFilters && <div className="lead-filter-edit-head">
+          <div><span>Remove any filter field with X. Table and Pipeline always stay available.</span></div>
+        </div>}
         {editingSmartFilters && hiddenSmartFilters.length > 0 && <div className="hidden-smart-filters"><span>Hidden filters</span>{smartFilterFields.filter((field) => hiddenSmartFilters.includes(field.key)).map((field) => <button type="button" onClick={() => restoreSmartFilter(field.key)} key={field.key}><IconPlus size={14} />{field.label}</button>)}<button type="button" className="restore-all-filters" onClick={restoreAllSmartFilters}>Restore all</button></div>}
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
           {!hiddenSmartFilters.includes("search") && <div className="editable-smart-filter smart-search-wrap"><label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("search")} aria-label="Hide Search leads filter" title="Hide Search leads"><IconX size={13} /></button>}</div>}
           {!hiddenSmartFilters.includes("source") && <div className="editable-smart-filter"><label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sourceFilters.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}{hasVoiceAI && <option value={VOICE_AI_SOURCE}>Voice AI</option>}<option value={AUTOMATION_SOURCE}>Automation (all channels)</option></select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("source")} aria-label="Hide Source filter" title="Hide Source"><IconX size={13} /></button>}</div>}
           {!hiddenSmartFilters.includes("status") && <div className="editable-smart-filter"><label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("status")} aria-label="Hide Status filter" title="Hide Status"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("tag") && <div className="editable-smart-filter"><label><span>Priority</span><select value={smartFilters.tag} onChange={(e) => setSmartFilter("tag", e.target.value)}><option value="">All priorities</option>{leadPriorityOptions.map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("tag")} aria-label="Hide Priority filter" title="Hide Priority"><IconX size={13} /></button>}</div>}
           {!hiddenSmartFilters.includes("created_from") && <div className="editable-smart-filter"><label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("created_from")} aria-label="Hide From date filter" title="Hide From date"><IconX size={13} /></button>}</div>}
           {!hiddenSmartFilters.includes("created_to") && <div className="editable-smart-filter"><label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("created_to")} aria-label="Hide To date filter" title="Hide To date"><IconX size={13} /></button>}</div>}
           <div className="smart-filter-actions">
@@ -970,43 +1053,43 @@ export default function Leads() {
           <div className="lead-view-actions">
             <button type="button" className={view === "table" ? "active" : ""} onClick={() => setView("table")}><IconLayoutList size={16} />Table</button>
             <button type="button" className={view === "pipeline" ? "active" : ""} onClick={() => setView("pipeline")}><IconColumns3 size={16} />Pipeline</button>
-            <button type="button" className={advancedOpen ? "active" : ""} aria-expanded={advancedOpen} aria-controls="lead-more-filters" onClick={() => setAdvancedOpen((value) => !value)}><IconFilter size={16} />More filters{appliedFilterCount > 0 && <b className="filter-count">{appliedFilterCount}</b>}</button>
+            <label className="saved-view-quick-select" title="Saved views">
+              <IconFilter size={15} aria-hidden="true" />
+              <select value={activeSavedViewId} onChange={(e) => selectSavedViewQuick(e.target.value)} aria-label="Saved views" disabled={!savedViews.length}>
+                <option value="">{savedViews.length ? `Saved views (${savedViews.length})` : "No saved views"}</option>
+                {savedViews.map((item) => <option value={String(item.id)} key={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <button type="button" ref={moreFiltersButtonRef} className={advancedOpen ? "active" : ""} aria-expanded={advancedOpen} aria-controls="lead-more-filters" onClick={() => setAdvancedOpen((value) => !value)}><IconFilter size={16} />More filters{appliedFilterCount > 0 && <b className="filter-count">{appliedFilterCount}</b>}</button>
           </div>
         </form>
-        {advancedOpen && <div id="lead-more-filters" className="advanced-filter-region" ref={advancedPanelRef}>
-          <div className="filter-head">
-            <div>
-              <h2>More filters</h2>
-              <span>Narrow results by assigned staff, priority, loss category, location, interest or deal value.</span>
-            </div>
-            <div className="filter-head-actions">
-              <button type="button" className="ghost-action compact" onClick={clearMoreFilters} disabled={!appliedFilterCount && !advancedFilterKeys.some((key) => advanced[key])}>Clear filters</button>
-              <button type="button" className="ghost-action compact filter-close-button" onClick={() => setAdvancedOpen(false)}><IconX size={15} />Close</button>
-            </div>
-          </div>
-          <div className="lead-filter-grid">
+        {advancedOpen && createPortal(<>
+          <div className="filter-popover-backdrop" aria-hidden="true" />
+          <aside id="lead-more-filters" className="filter-drawer filter-popover" role="dialog" aria-labelledby="lead-more-filters-title" ref={advancedPanelRef} style={filterPopupSize ? { width: filterPopupSize.width, height: filterPopupSize.height, maxHeight: "none" } : undefined}>
+            <header className="filter-drawer-head">
+              <div className="filter-drawer-title"><i aria-hidden="true"><IconFilter size={18} /></i><div><h2 id="lead-more-filters-title">More filters</h2><span>{appliedFilterCount ? `${appliedFilterCount} filter${appliedFilterCount === 1 ? "" : "s"} applied` : "Narrow the lead list"}</span></div></div>
+              <button type="button" className="filter-drawer-close" onClick={() => setAdvancedOpen(false)} aria-label="Close more filters"><IconX size={18} /></button>
+            </header>
+            <div className="filter-drawer-body">
+              <section className="filter-drawer-section">
+                <h3>Filters</h3>
+                <div className="lead-filter-grid filter-drawer-grid">
             {canAssignLead && <label className="field"><span>Assigned staff</span><select value={advanced.assigned_to} onChange={(e) => setAdvancedField("assigned_to", e.target.value)}><option value="">All staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label>}
-            <label className="field"><span>Priority</span><select value={advanced.tag} onChange={(e) => setAdvancedField("tag", e.target.value)}><option value="">All priorities</option>{["new", "hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>
             <label className="field"><span>Why Lost</span><select value={advanced.lost_reason} onChange={(e) => setAdvancedField("lost_reason", e.target.value)}><option value="">All loss categories</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>
             <label className="field"><span>City</span><input value={advanced.city} onChange={(e) => setAdvancedField("city", e.target.value)} placeholder="Any city" /></label>
-            <label className="field"><span>Service or interest</span><input value={advanced.service} onChange={(e) => setAdvancedField("service", e.target.value)} placeholder="Any interest" /></label>
-            <label className="field"><span>Minimum deal value</span><input type="number" min="0" value={advanced.min_value} onChange={(e) => setAdvancedField("min_value", e.target.value)} placeholder="No minimum" /></label>
-            <label className="field"><span>Maximum deal value</span><input type="number" min="0" value={advanced.max_value} onChange={(e) => setAdvancedField("max_value", e.target.value)} placeholder="No maximum" /></label>
             <CustomFilters fields={[...new Map(configuredForms.flatMap((item) => item.fields).map((field) => [field.key, field])).values()]} values={Object.fromEntries(searchParams)} onChange={(key, value) => { const next = new URLSearchParams(searchParams); if (value) next.set(key, value); else next.delete(key); setSearchParams(next); }} />
           </div>
-          <div className="filter-apply-row">
-            <span>{appliedFilterCount ? `${appliedFilterCount} filter${appliedFilterCount === 1 ? "" : "s"} applied` : "No additional filters applied"}</span>
-            <Button type="button" onClick={() => applyAdvancedFilters()}>Apply filters</Button>
-          </div>
-          <div className="saved-view-manager">
-            <form className="saved-view-create" onSubmit={saveView}>
-              <input maxLength={150} value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="Name this view" aria-label="Saved view name" />
-              <Button disabled={!viewName.trim()}>Save view</Button>
-            </form>
+              </section>
+              <section className="filter-drawer-section">
+                <h3>Saved views</h3>
+                <form className="saved-view-create" onSubmit={saveView}>
+                  <input maxLength={150} value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="Name the current filters" aria-label="Saved view name" />
+                  <Button disabled={!viewName.trim()}>Save</Button>
+                </form>
             {savedViews.length > 0 ? <div className="saved-view-list">
               {savedViews.map((item) => {
-                const active = advancedFilterKeys.every((key) => String(appliedAdvanced[key] || "") === String(item.filters?.[key] || ""));
-                const filterCount = advancedFilterKeys.filter((key) => item.filters?.[key]).length;
+                const active = savedViewFilterKeys.every((key) => String(appliedSavedViewFilters[key] || "") === String(item.filters?.[key] || ""));
+                const filterCount = savedViewFilterKeys.filter((key) => item.filters?.[key]).length;
                 const confirming = confirmDeleteViewId === item.id;
                 return <div className={`saved-view-item ${active ? "active" : ""}`} key={item.id}>
                   <button type="button" className="saved-view-apply" onClick={() => applySavedView(item)} title={`${filterCount} saved filter${filterCount === 1 ? "" : "s"}`}><span>{item.name}</span>{active && <small>Applied</small>}</button>
@@ -1016,8 +1099,16 @@ export default function Leads() {
                 </div>;
               })}
             </div> : <span className="saved-view-empty">No saved views yet</span>}
-          </div>
-        </div>}
+              </section>
+            </div>
+            <footer className="filter-drawer-foot">
+              <button type="button" className="ghost-action" onClick={() => clearMoreFilters()} disabled={!appliedFilterCount && !advancedFilterKeys.some((key) => advanced[key])}>Clear all</button>
+              <Button type="button" onClick={() => { if (applyAdvancedFilters()) setAdvancedOpen(false); }}>Apply filters</Button>
+            </footer>
+            {[["n", 0, -1], ["s", 0, 1], ["e", 1, 0], ["w", -1, 0], ["ne", 1, -1], ["nw", -1, -1], ["se", 1, 1], ["sw", -1, 1]].map(([edge, dirX, dirY]) => <span key={edge} className={`filter-popover-edge ${edge}`} onPointerDown={startFilterPopupResize(dirX, dirY)} aria-hidden="true" />)}
+            <span className="filter-popover-resize" onPointerDown={startFilterPopupResize(1, 1)} title="Drag to resize" aria-hidden="true"><IconArrowsDiagonal size={14} /></span>
+          </aside>
+        </>, document.body)}
       </section>
 
       <div className="lead-utility-actions">
@@ -1029,8 +1120,6 @@ export default function Leads() {
             {syncingAutomation[channel] ? `Syncing ${label}...` : `Sync ${label}`}
           </button>
         ))}
-        <button type="button" onClick={findDuplicates}>Find duplicates</button>
-        {hasAIScoring && can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
       </div>
       {searchParams.get("source_system") === "voice_ai" && <div className="filter-chip-row"><Badge tone="teal">Showing Voice AI leads</Badge> <button type="button" className="link-btn" onClick={() => { const next = new URLSearchParams(searchParams); next.delete("source_system"); setSearchParams(next); }}>Show all leads</button></div>}
 
@@ -1045,18 +1134,17 @@ export default function Leads() {
         </div>
       </Card>}
 
-      {!!duplicates.length && <Card className="duplicate-list"><div className="card-head"><div><h2>Possible duplicates</h2><small>Review leads sharing the same phone or email.</small></div><button className="ghost-action compact" onClick={() => setDuplicates([])}>Close</button></div>{duplicates.map((group) => <div key={group.match}><strong>{group.match}</strong><span>{group.leads.map((lead) => lead.name).join(", ")}</span></div>)}</Card>}
 
       {view === "table" ? (
         <section className="lead-results">
-          <div className="lead-results-head"><div><strong>{resultTotal} matching lead{resultTotal === 1 ? "" : "s"}</strong><span>{categoryTabs.find((item) => item.value === categoryFilter)?.label || "All Leads"} · {filter === "all" ? "All statuses" : filter === "open" ? "Open leads" : (statusLabels[filter] || sentenceCase(filter))}</span></div><small>Page {page} of {totalPages}</small></div>
-          <div className="desktop-lead-table"><DataTable columns={columns} data={leads} onRow={openLead} empty="No leads match these filters." /></div>
+          <div className="lead-results-head"><div><strong>{resultTotal} matching lead{resultTotal === 1 ? "" : "s"}</strong><span>{categoryTabs.find((item) => item.value === categoryFilter)?.label || "All Leads"} · {filter === "all" ? "All statuses" : filter === "open" ? "Open leads" : (statusLabels[filter] || sentenceCase(filter))}</span></div><div className="lead-results-meta"><small>Page {page} of {totalPages}</small>{canBulkLead && <button type="button" className={`lead-select-toggle ${selectMode ? "active" : ""}`} aria-pressed={selectMode} onClick={toggleSelectMode}>{selectMode ? <><IconX size={15} />Done</> : <><IconSquareCheck size={15} />Select</>}</button>}</div></div>
+          <div className="desktop-lead-table"><DataTable columns={columns} data={leads} empty="No leads match these filters." /></div>
           <div className="mobile-lead-list">
-            {leads.map((lead) => <article className="mobile-lead-card" onClick={() => openLead(lead)} key={lead.id}>
+            {leads.map((lead) => <article className="mobile-lead-card" key={lead.id}>
               <header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || lead.status}</Badge></header>
               <div className="mobile-lead-badges"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge></div>
               <dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</dd></div><div><dt>Assigned Staff</dt><dd>{assignedStaffName(lead, assignees)}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl>
-              <footer>{canBulkLead && <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label>}<div className="row-actions icon-actions">{canUpdateLead && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer>
+              <footer>{showSelection && <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label>}<div className="row-actions icon-actions"><button type="button" title="View lead details" aria-label={`View details for ${lead.name}`} onClick={(event) => { event.stopPropagation(); openLead(lead); }}><IconEye size={16} /></button>{canUpdateLead && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer>
             </article>)}
             {!leads.length && <div className="empty">No leads match these filters.</div>}
           </div>
@@ -1167,7 +1255,8 @@ export default function Leads() {
           {drawer.ai_next_best_action && <p><strong>Next Best Action:</strong> {drawer.ai_next_best_action}</p>}
           {drawer.ai_scored_at && <p><strong>Scored At:</strong> {drawer.ai_scored_at.slice(0, 16).replace("T", " ")}</p>}</>}
           <div className="drawer-actions">
-            {drawer.phone && canUseTely(user) && <a className="btn tely-call-button" href={telyCallUrl(drawer, user.email)} target="_blank" rel="noopener noreferrer"><IconPhoneCall size={17} />Call with Tely</a>}
+            {drawer.phone && canUseTely(user) && user?.tenant?.products?.tely_direct && can(user, "communication", "send") && <Button className="btn primary tely-call-button" onClick={() => callViaTely(drawer)} disabled={callingLeadId === drawer.id}><IconPhoneCall size={17} />{callingLeadId === drawer.id ? "Ringing..." : "Call with Tely"}</Button>}
+            {drawer.phone && canUseTely(user) && !user?.tenant?.products?.tely_direct && <a className="btn tely-call-button" href={telyCallUrl(drawer, user.email)} target="_blank" rel="noopener noreferrer"><IconPhoneCall size={17} />Call with Tely</a>}
             {can(user, "leads", "update") && <Button onClick={() => openEdit(drawer)}>Edit Lead</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "WhatsApp")}>WhatsApp</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "Email")}>Email</Button>}
@@ -1225,6 +1314,61 @@ export default function Leads() {
       <Modal open={importOpen} title="Import leads" onClose={() => !importBusy && setImportOpen(false)}><form className="form-grid" onSubmit={importLeads}><p className="wide">Choose a form and download its matching CSV template. Keep the first row unchanged, fill one lead per row, then upload the completed file while the same form is selected. Only Name and Phone Number are required; every other CSV field is optional. Notes are used to classify the lead as Hot, Warm, or Cold. Leads without notes default to Warm. Headers include the field identifier in brackets. Dropdowns accept active option names or identifiers; separate multiple choices with |. All imported leads start in New and no external messages are sent.</p><label className="field"><span>Lead form</span><select value={importFormKey} onChange={(event) => { setImportFormKey(event.target.value); setImportFile(null); setImportError(""); }}>{configuredForms.filter((item) => item.enabled).map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</select></label><Button type="button" variant="secondary" onClick={downloadImportTemplate} disabled={!importFormKey}>Download {selectedImportForm?.name || "form"} template</Button><label className="field wide"><span>Completed CSV file (no CRM row limit)</span><input key={importFormKey} type="file" accept=".csv,text/csv" required onChange={(event) => { setImportFile(event.target.files?.[0] || null); setImportError(""); }} /></label>{importError && <div className="import-validation-error wide" role="alert"><strong>Correct the CSV and try again</strong><span>{importError}</span></div>}<Button disabled={importBusy || !importFile || !importFormKey}>{importBusy ? "Importing…" : "Import leads"}</Button></form></Modal>
     </div>
   );
+}
+
+function LeadActionsMenu({ lead, items }) {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ top: 0, left: 0 });
+  const buttonRef = useRef(null);
+  const menuRef = useRef(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (event) => {
+      if (buttonRef.current?.contains(event.target) || menuRef.current?.contains(event.target)) return;
+      setOpen(false);
+    };
+    const closeOnKey = (event) => { if (event.key === "Escape") { setOpen(false); buttonRef.current?.focus(); } };
+    const closeNow = () => setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", closeOnKey);
+    window.addEventListener("scroll", closeNow, true);
+    window.addEventListener("resize", closeNow);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", closeOnKey);
+      window.removeEventListener("scroll", closeNow, true);
+      window.removeEventListener("resize", closeNow);
+    };
+  }, [open]);
+
+  const toggle = (event) => {
+    event.stopPropagation();
+    if (!open && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      const menuWidth = 196;
+      const menuHeight = items.length * 42 + 12;
+      const top = rect.bottom + 6 + menuHeight > window.innerHeight ? Math.max(8, rect.top - menuHeight - 6) : rect.bottom + 6;
+      const left = Math.min(Math.max(8, rect.right - menuWidth), window.innerWidth - menuWidth - 8);
+      setPosition({ top, left });
+    }
+    setOpen((value) => !value);
+  };
+
+  return <>
+    <button type="button" ref={buttonRef} className={`lead-actions-trigger ${open ? "open" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label={`Actions for ${lead.name}`} onClick={toggle}>
+      Actions<IconChevronDown size={13} />
+    </button>
+    {open && createPortal(<div id={menuId} ref={menuRef} role="menu" className="lead-actions-menu" style={{ top: position.top, left: position.left }} onClick={(event) => event.stopPropagation()}>
+      {items.map((item) => {
+        const ItemIcon = item.icon;
+        return <button type="button" role="menuitem" key={item.key} className={`lead-action-item ${item.tone}`} onClick={(event) => { event.stopPropagation(); setOpen(false); item.onSelect(); }}>
+          <i aria-hidden="true"><ItemIcon size={16} /></i>{item.label}
+        </button>;
+      })}
+    </div>, document.body)}
+  </>;
 }
 
 function LeadForm({ form, set, save, saving, editing, error, onClear, onCancel, canConvert, canAssign, assignees, customization }) {
@@ -1348,7 +1492,7 @@ function assignedStaffName(lead, assignees = []) {
 }
 
 function renderLeadCell(lead, key, sources, statusLabels, forms, assignees) {
-  if (key === "name") return <><strong>{lead.name}</strong><small>{lead.email || "No email"} - {lead.phone}</small></>;
+  if (key === "name") return <strong>{lead.name}</strong>;
   if (key === "lead_category") return <Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, forms)}</Badge>;
   if (key === "service") return interestName(lead);
   if (key === "source") return sourceLabel(lead.source, lead.source_system, sources, lead.source_channel);
@@ -1408,6 +1552,7 @@ function smartFiltersFromSearch(searchParams) {
     search: searchParams.get("search") || "",
     source: searchParams.get("source_system") === "voice_ai" ? VOICE_AI_SOURCE : searchParams.get("source") || (searchParams.get("source_system") === "chatbot" ? AUTOMATION_SOURCE : ""),
     status: status === "all" ? "" : status === "hot" ? "open" : status,
+    tag: searchParams.get("tag") || "",
     created_from: searchParams.get("created_from") || "",
     created_to: searchParams.get("created_to") || "",
   };

@@ -268,7 +268,7 @@ class LeadCustomizationTestCase(unittest.TestCase):
             query_string={"form_key": "course_enquiry"},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers["Content-Disposition"], "attachment; filename=course_enquiry-lead-import-template.csv")
+        self.assertEqual(response.headers["Content-Disposition"], "attachment; filename=\"course_enquiry-lead-import-template.csv\"; filename*=UTF-8''course_enquiry-lead-import-template.csv")
         first_line = response.data.decode("utf-8-sig").splitlines()[0]
         self.assertIn(csv_template_header({"key": "name", "label": "Name", "required": True}), first_line)
         self.assertIn("Phone Number *", first_line)
@@ -412,7 +412,7 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(data["classified_leads"], 1)
         self.assertEqual(data["lead_type_breakdown"], [{"name": "Course Enquiry", "leads": 1}])
 
-    def test_renamed_won_still_converts_and_lost_is_protected(self):
+    def test_renamed_won_still_converts(self):
         config = self.save_config_a()
         next(row for row in config["statuses"] if row["key"] == "won")["label"] = "Customer Confirmed"
         next(row for row in config["statuses"] if row["key"] == "lost")["label"] = "Not Proceeding"

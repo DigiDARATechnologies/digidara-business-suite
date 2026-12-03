@@ -8,6 +8,12 @@ from services.ai_followup_schedule_service import schedule_next_followup, test_m
 
 
 VALID_TEMPERATURES = {"hot", "warm", "cold"}
+STRUCTURED_LEAD_TYPES = {
+    "course": "Course Enquiry",
+    "training": "Course Enquiry",
+    "internship": "Internship Enquiry",
+    "business": "Business Enquiry",
+}
 
 
 def scoring_available(lead):
@@ -73,7 +79,13 @@ def score_and_apply_lead(lead, allow_external=True):
 def classify_and_apply_lead_type(lead):
     if not scoring_available(lead):
         return {"skipped": True, "reason": "AI classification is not available on this workspace plan"}
-    result = classify_lead_type(lead.notes, tenant_id=lead.tenant_id)
+    structured_type = STRUCTURED_LEAD_TYPES.get(str(lead.lead_category or "").strip().casefold())
+    if structured_type:
+        # The tenant's selected form/category is stronger and more reliable than
+        # asking an LLM to infer the same fact from free-form notes.
+        result = {"lead_type": structured_type, "status": "classified", "error": None}
+    else:
+        result = classify_lead_type(lead.notes, tenant_id=lead.tenant_id)
     lead.lead_type = result["lead_type"]
     lead.lead_type_status = result["status"]
     lead.lead_type_error = result["error"]

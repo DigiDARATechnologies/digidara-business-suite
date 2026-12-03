@@ -43,6 +43,49 @@ DEFERRED_INTENT_NOTE_PATTERN = re.compile(
 )
 
 
+def _groq_models():
+    configured = [
+        current_app.config.get("GROQ_MODEL") or "openai/gpt-oss-120b",
+        *(current_app.config.get("GROQ_FALLBACK_MODELS") or []),
+    ]
+    return list(dict.fromkeys(str(model).strip() for model in configured if str(model).strip()))
+
+
+def _groq_json(prompt, tenant_id, usage_feature):
+    """Return strict JSON, trying each configured model before failing."""
+    from groq import Groq
+
+    client = Groq(api_key=current_app.config["GROQ_API_KEY"])
+    models = _groq_models()
+    last_error = None
+    for index, model in enumerate(models):
+        try:
+            chat = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.1,
+                response_format={"type": "json_object"},
+            )
+            content = chat.choices[0].message.content.strip()
+            match = re.search(r"\{.*\}", content, re.DOTALL)
+            data = json.loads(match.group(0) if match else content)
+            record_usage(
+                tenant_id, "ai", usage_feature, external_id=getattr(chat, "id", None),
+                metadata={"model": model},
+            )
+            return data
+        except Exception as exc:
+            last_error = exc
+            if index < len(models) - 1:
+                current_app.logger.warning(
+                    "Groq %s failed with model %s; trying fallback model %s: %s",
+                    usage_feature, model, models[index + 1], exc,
+                )
+    if last_error:
+        raise last_error
+    raise RuntimeError("No Groq model is configured")
+
+
 def _intent_in_excerpt(text):
     if any(re.search(pattern, text, re.IGNORECASE) for pattern in STRONG_NEGATIVE_NOTE_PATTERNS):
         return "cold"
@@ -163,9 +206,6 @@ def classify_lead(lead, message_count=0, successful_messages=0, open_tasks=0):
     if not key:
         return fallback
     try:
-        from groq import Groq
-        client = Groq(api_key=key)
-        model = current_app.config.get("GROQ_MODEL") or "openai/gpt-oss-120b"
         prompt = (
             "You classify CRM sales leads using only the supplied facts. The notes are the primary intent signal: "
             "identify urgency, explicit interest, requested callbacks or demos, pricing questions, purchase timing, "
@@ -188,18 +228,7 @@ def classify_lead(lead, message_count=0, successful_messages=0, open_tasks=0):
             f"stage: {lead.status}; deal_value: {lead.deal_value}; notes: {lead.notes}; "
             f"message_count: {message_count}; successful_messages: {successful_messages}; open_tasks: {open_tasks}"
         )
-        chat = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.1,
-        )
-        record_usage(
-            getattr(lead, "tenant_id", None), "ai", "lead_scoring", external_id=getattr(chat, "id", None),
-            metadata={"model": model},
-        )
-        content = chat.choices[0].message.content.strip()
-        match = re.search(r"\{.*\}", content, re.DOTALL)
-        data = json.loads(match.group(0) if match else content)
+        data = _groq_json(prompt, getattr(lead, "tenant_id", None), "lead_scoring")
         tag = str(data.get("tag") or fallback["tag"]).strip().lower()
         if tag not in {"hot", "warm", "cold"}:
             tag = fallback["tag"]
@@ -241,6 +270,10 @@ def classify_lead(lead, message_count=0, successful_messages=0, open_tasks=0):
             result = fallback
         return result
     except Exception:
+        current_app.logger.exception(
+            "Lead priority classification failed for tenant %s; deterministic scoring was used",
+            getattr(lead, "tenant_id", None),
+        )
         return fallback
 
 
@@ -253,25 +286,13 @@ def classify_lead_type(notes, tenant_id=None):
     if not key:
         return {"lead_type": "Unclassified", "status": "pending", "error": "AI classifier is not configured"}
     try:
-        from groq import Groq
-        client = Groq(api_key=key)
-        model = current_app.config.get("GROQ_MODEL") or "openai/gpt-oss-120b"
         prompt = (
             "Classify this CRM enquiry into one short, useful lead type such as Course Enquiry, "
             "Internship Enquiry, Software Project, Marketing Service, Product Enquiry, Partnership, "
             "Support, or Other. Use only the enquiry text. Return only JSON with lead_type. "
             f"Enquiry: {text[:6000]}"
         )
-        chat = client.chat.completions.create(
-            model=model, messages=[{"role": "user", "content": prompt}], temperature=0.1,
-        )
-        record_usage(
-            tenant_id, "ai", "lead_type_classification", external_id=getattr(chat, "id", None),
-            metadata={"model": model},
-        )
-        content = chat.choices[0].message.content.strip()
-        match = re.search(r"\{.*\}", content, re.DOTALL)
-        data = json.loads(match.group(0) if match else content)
+        data = _groq_json(prompt, tenant_id, "lead_type_classification")
         value = str(data.get("lead_type") or "").strip()[:120]
         if not value:
             raise ValueError("Classifier returned an empty lead type")

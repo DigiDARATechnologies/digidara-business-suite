@@ -53,7 +53,7 @@ export default function Reports() {
       anchor.download = `digidara-business-report-${period}.csv`;
       anchor.click();
       URL.revokeObjectURL(url);
-    }).catch(() => setError("The operational report could not be exported."))
+    }).catch((error) => setError(error.response?.data?.message || "The operational report could not be exported."))
       .finally(() => setExporting(false));
   };
 

@@ -9,5 +9,7 @@ requests
 google-auth>=2.35,<3
 groq
 pymysql
+argon2-cffi>=23.1,<26
+pydantic>=2.6,<3
 
 cryptography>=46,<51

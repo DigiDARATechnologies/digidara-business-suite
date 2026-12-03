@@ -156,8 +156,12 @@ export default function Campaigns() {
     } catch (error) { setToast({ type: "error", message: error.response?.data?.message || "Template synchronization failed" }); setTemplatesLoading(false); }
   };
   const exportAudience = async () => {
-    const { data } = await api.get("/campaigns/audience/export", { params: audienceFilters, responseType: "blob" });
-    downloadBlob(data, "whatsapp-audience.csv");
+    try {
+      const { data } = await api.get("/campaigns/audience/export", { params: audienceFilters, responseType: "blob" });
+      downloadBlob(data, "whatsapp-audience.csv");
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Audience export failed." });
+    }
   };
   const payload = (campaignName = name) => ({
     name: campaignName, audience_type: audienceType, audience: audienceCards.find(([key]) => key === audienceType)?.[1], audience_filter: audienceFilters,

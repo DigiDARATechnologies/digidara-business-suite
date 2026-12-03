@@ -858,6 +858,8 @@ def create_app():
 
     db.init_app(app)
     jwt.init_app(app)
+    import security
+    security.init_app(app)
 
     @jwt.unauthorized_loader
     def missing_token(reason):

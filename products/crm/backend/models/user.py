@@ -1,7 +1,13 @@
 from datetime import datetime
-from werkzeug.security import check_password_hash, generate_password_hash
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from werkzeug.security import check_password_hash
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from extensions import db
+
+
+# Argon2id with the RFC 9106 "low memory" profile (64 MiB, t=3, p=4).
+PASSWORD_HASHER = PasswordHasher()
 
 
 class User(db.Model):
@@ -43,10 +49,32 @@ class User(db.Model):
     onboarding_completed_at = db.Column(db.DateTime)
 
     def set_password(self, password):
-        self.password_hash = generate_password_hash(password, method="pbkdf2:sha256")
+        self.password_hash = PASSWORD_HASHER.hash(password)
 
     def check_password(self, password):
-        return check_password_hash(self.password_hash, password)
+        """Verify, transparently upgrading legacy or outdated hashes.
+
+        Existing pbkdf2:sha256 hashes keep working; after a successful check
+        they are replaced with Argon2id in the caller's session/commit.
+        """
+        stored = self.password_hash or ""
+        if not isinstance(password, str) or not stored:
+            return False
+        if stored.startswith("$argon2"):
+            try:
+                PASSWORD_HASHER.verify(stored, password)
+            except (VerifyMismatchError, VerificationError, InvalidHashError):
+                return False
+            if PASSWORD_HASHER.check_needs_rehash(stored):
+                self.set_password(password)
+            return True
+        try:
+            valid = check_password_hash(stored, password)
+        except (ValueError, TypeError):
+            return False
+        if valid:
+            self.set_password(password)
+        return valid
 
     def to_dict(self):
         return {

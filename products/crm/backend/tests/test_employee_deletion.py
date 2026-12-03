@@ -123,8 +123,8 @@ class EmployeeDeletionTestCase(unittest.TestCase):
                 "phone": "+919876540000",
                 "branch": "Chennai",
                 "department": "Support",
-                "password": "Updated@1234",
-                "confirm_password": "Updated@1234",
+                "password": "Velvet!Harbor2026",
+                "confirm_password": "Velvet!Harbor2026",
             },
             headers=self.headers,
         )
@@ -137,7 +137,7 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.assertEqual(saved.phone, "+919876540000")
         self.assertEqual(saved.branch, "Chennai")
         self.assertEqual(saved.department, "Support")
-        self.assertTrue(saved.check_password("Updated@1234"))
+        self.assertTrue(saved.check_password("Velvet!Harbor2026"))
 
     def test_employee_edit_rejects_duplicate_email_and_login_id(self):
         second = User(
@@ -182,8 +182,8 @@ class EmployeeDeletionTestCase(unittest.TestCase):
                 "branch": "Main",
                 "department": "Sales",
                 "role": "admin",
-                "password": "Admin@1234",
-                "confirm_password": "Admin@1234",
+                "password": "Tangerine!Orbit42",
+                "confirm_password": "Tangerine!Orbit42",
             },
             headers=self.headers,
         )

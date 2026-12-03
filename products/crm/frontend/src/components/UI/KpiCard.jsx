@@ -3,10 +3,10 @@ import { IconAlertTriangle, IconBell, IconBriefcase, IconChartBar, IconChevronRi
 import { Link } from "react-router-dom";
 import { sentenceCase } from "../../utils/text.js";
 
-export default function KpiCard({ label, value, sub, color = "purple", to, onClick }) {
-  const MetricIcon = iconFor(label);
+export default function KpiCard({ label, value, sub, color = "purple", to, onClick, icon, active = false }) {
+  const MetricIcon = icon || iconFor(label);
   const content = <><div className="kpi-icon" aria-hidden="true"><MetricIcon size={23} stroke={1.8} /></div><span>{sentenceCase(label)}</span><strong>{value}</strong><small>{sub}</small>{to && <IconChevronRight className="kpi-arrow" size={18} />}</>;
-  if (onClick) return <button type="button" className={`card kpi clickable kpi-button ${color}`} onClick={onClick}>{content}</button>;
+  if (onClick) return <button type="button" className={`card kpi clickable kpi-button ${color}${active ? " active" : ""}`} aria-pressed={active} onClick={onClick}>{content}</button>;
   return to ? <Link className={`card kpi clickable ${color}`} to={to}>{content}</Link> : <Card className={`kpi ${color}`}>{content}</Card>;
 }
 

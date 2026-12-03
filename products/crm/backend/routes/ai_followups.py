@@ -18,6 +18,7 @@ from services.lead_acknowledgement_service import lead_interest
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
 from services.operational_template_service import rendered_body, template_for_trigger
 from services import plan_service
+from security import throttle_ai_chat
 from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required, tenant_get_or_404
 
 bp = Blueprint("ai_followups", __name__, url_prefix="/api/ai-followups")
@@ -349,6 +350,7 @@ def resume(lead_id):
 
 @bp.post("/lead/<int:lead_id>/generate")
 @permission_required("ai_followups", "generate")
+@throttle_ai_chat
 def generate(lead_id):
     lead = visible_lead(lead_id)
     db.session.refresh(lead)
@@ -363,6 +365,7 @@ def generate(lead_id):
 
 @bp.post("/lead/<int:lead_id>/preview")
 @permission_required("ai_followups", "generate")
+@throttle_ai_chat
 def preview(lead_id):
     lead = visible_lead(lead_id)
     settings = settings_row()

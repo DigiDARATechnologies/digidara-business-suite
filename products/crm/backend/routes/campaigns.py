@@ -23,6 +23,7 @@ from services.whatsapp_service import (
     send_whatsapp_template, upload_whatsapp_media, validate_whatsapp_credentials,
 )
 from services.whatsapp_template_status import process_template_status_webhook
+from security import attachment_disposition, throttle_export
 from .utils import csv_safe, current_tenant_id, current_user, log_activity, parse_datetime, permission_required
 
 bp = Blueprint("campaigns", __name__, url_prefix="/api/campaigns")
@@ -174,11 +175,12 @@ def lead_export_response(filters, filename="lead-audience.csv", use_customizatio
             ])
     log_activity(current_user().id, "campaign_audience_exported", "campaign", meta=json.dumps(filters, default=str)[:1000])
     db.session.commit()
-    return Response(rows(), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    return Response(rows(), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": attachment_disposition(filename, "export.csv")})
 
 
 @bp.get("/audience/export")
 @permission_required("campaigns", "export")
+@throttle_export
 def export_audience():
     return lead_export_response(filters_from_request())
 
@@ -523,6 +525,7 @@ def replies(campaign_id):
 
 @bp.get("/<int:campaign_id>/export")
 @permission_required("campaigns", "export")
+@throttle_export
 def export_campaign(campaign_id):
     campaign = scoped_campaign(campaign_id)
 
@@ -541,7 +544,7 @@ def export_campaign(campaign_id):
             ])
     log_activity(current_user().id, "campaign_results_exported", "campaign", campaign.id, campaign.name)
     db.session.commit()
-    return Response(rows(), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="campaign-{campaign.id}-results.csv"'})
+    return Response(rows(), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": attachment_disposition(f"campaign-{campaign.id}-results.csv")})
 
 
 def verify_internal_webhook():

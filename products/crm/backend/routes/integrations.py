@@ -11,7 +11,7 @@ from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import ActivityLog, InboundWebhook, IntegrationConnectCode, Lead, Tenant, TenantSyncSource, User
+from models import ActivityLog, InboundWebhook, Integration, IntegrationConnectCode, IntegrationReceipt, Lead, Tenant, TenantSyncSource, User
 from routes.utils import LEGACY_TENANT_ID, admin_required, current_tenant_id, current_user, log_activity, login_required, permission_required, tenant_get_or_404
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
@@ -781,6 +781,221 @@ def call_lead_via_voice_ai(lead_id):
     )
     db.session.commit()
     return jsonify(response_data), 200
+
+
+# --------------------------------------------------------------------------
+# Tely IVR calling
+# --------------------------------------------------------------------------
+
+TELY_EVENT_TITLES = {
+    "call.started": "Tely call started",
+    "call.answered": "Tely call answered",
+    "call.completed": "Tely call completed",
+    "call.ended": "Tely call ended",
+    "call.missed": "Tely call missed",
+    "recording.ready": "Tely call recording ready",
+    "ai.completed": "Tely call AI summary",
+}
+TELY_CONTACT_EVENTS = {"call.answered", "call.completed"}
+TELY_PHONE_KEYS = ("phone", "customer_phone", "customer_number", "to", "lead_phone")
+
+
+def _tely_integration(tenant_id):
+    return Integration.query.filter_by(tenant_id=tenant_id, type="tely", is_active=True).first()
+
+
+@bp.post("/leads/<int:lead_id>/tely-call")
+@permission_required("communication", "send")
+def call_lead_via_tely(lead_id):
+    """Start a Tely IVR call from the CRM server: Tely rings the signed-in
+    staff member's phone first, then connects the lead. The lead id travels
+    as crm_lead_id so Tely's call-result webhook lands on this lead."""
+    lead = tenant_get_or_404(Lead, lead_id)
+    if not _tely_integration(lead.tenant_id):
+        return jsonify({"message": "Tely calling is not enabled for this workspace."}), 403
+    phone = (lead.phone or "").strip()
+    if not phone:
+        return jsonify({"message": "This lead has no phone number."}), 400
+    cfg = current_app.config
+    url, api_key = cfg.get("TELY_CALLS_URL"), cfg.get("TELY_API_KEY")
+    if not (url and api_key):
+        return jsonify({"message": "Tely calling is not configured on the server."}), 503
+
+    staff = current_user()
+    try:
+        response = requests.post(
+            url,
+            json={"to": phone, "staff_email": staff.email, "crm_lead_id": str(lead.id), "name": lead.name or None},
+            headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+            timeout=15,
+        )
+    except requests.RequestException as exc:
+        current_app.logger.warning("Tely call trigger failed for lead %s: %s", lead_id, exc)
+        return jsonify({"message": "Could not reach Tely."}), 502
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if not response.ok:
+        message = body.get("message") or body.get("detail") or body.get("error") if isinstance(body, dict) else None
+        current_app.logger.warning("Tely refused call for lead %s: HTTP %s", lead_id, response.status_code)
+        return jsonify({"message": str(message or f"Tely refused the call (HTTP {response.status_code}).")[:300]}), 502
+
+    log_activity(staff.id, "tely_call_started", "lead", lead.id, lead.name)
+    external_id = (body.get("call_id") or body.get("id")) if isinstance(body, dict) else None
+    record_usage(current_tenant_id(), "tely", "call_started", external_id=external_id, metadata={"lead_id": lead.id})
+    db.session.commit()
+    return jsonify({
+        "status": "initiated",
+        "call_id": external_id,
+        "message": "Tely is ringing your phone. Pick up to be connected to the lead.",
+    }), 200
+
+
+@bp.get("/tely")
+@admin_required
+def tely_status():
+    """Admin view of the Tely connection: the webhook address to register in
+    Tely Settings -> Webhooks (CRM), and whether the server keys are set."""
+    integration = _tely_integration(current_tenant_id())
+    if not integration:
+        return jsonify({"enabled": False})
+    cfg = current_app.config
+    base = (cfg.get("CRM_PUBLIC_API_URL") or request.host_url.rstrip("/")).rstrip("/")
+    last = ActivityLog.query.filter(
+        ActivityLog.tenant_id == integration.tenant_id, ActivityLog.action.like("tely\\_%", escape="\\"),
+        ActivityLog.user_id.is_(None),
+    ).order_by(ActivityLog.created_at.desc()).first()
+    return jsonify({
+        "enabled": True,
+        "webhook_url": f"{base}/api/integrations/tely/webhook/{integration.id}",
+        "api_key_configured": bool(cfg.get("TELY_API_KEY")),
+        "webhook_secret_configured": bool(cfg.get("TELY_WEBHOOK_SECRET")),
+        "last_event_at": last.created_at.isoformat() if last and last.created_at else None,
+    })
+
+
+def _tely_signature_ok(raw_body, signature, secret):
+    if not (secret and signature):
+        return False
+    expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    got = signature.strip()
+    if got.lower().startswith("sha256="):
+        got = got[7:]
+    return hmac.compare_digest(got.lower(), expected)
+
+
+def _tely_find_lead(tenant_id, data):
+    raw_id = str(data.get("crm_lead_id") or "").strip()
+    if raw_id.isdigit():
+        lead = Lead.query.filter_by(tenant_id=tenant_id, id=int(raw_id)).first()
+        if lead:
+            return lead
+    for key in TELY_PHONE_KEYS:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            lead = find_lead_by_identity(tenant_id, phone=value)
+            if lead:
+                return lead
+    return None
+
+
+def _tely_duration(seconds):
+    try:
+        seconds = int(float(seconds))
+    except (TypeError, ValueError):
+        return None
+    return f"{seconds // 60}m {seconds % 60:02d}s" if seconds >= 60 else f"{seconds}s"
+
+
+def _tely_summary_text(event, data):
+    parts = [TELY_EVENT_TITLES.get(event, f"Tely {event}")]
+    status = data.get("status") or data.get("disposition")
+    if status and event not in {"ai.completed", "recording.ready"}:
+        parts.append(str(status).replace("_", " "))
+    duration = _tely_duration(data.get("duration") or data.get("duration_seconds") or data.get("talk_time"))
+    if duration:
+        parts.append(duration)
+    staff = data.get("agent_name") or data.get("staff_name") or data.get("staff_email")
+    if staff:
+        parts.append(f"by {staff}")
+    if data.get("lead_temperature"):
+        parts.append(f"{str(data['lead_temperature']).title()} lead")
+    if data.get("overall_score") is not None:
+        parts.append(f"score {data['overall_score']}")
+    text = " · ".join(str(part) for part in parts)
+    if data.get("summary"):
+        text += f"\n{str(data['summary']).strip()}"
+    if data.get("next_action"):
+        text += f"\nNext: {str(data['next_action']).strip()}"
+    return text[:4000]
+
+
+@bp.post("/tely/webhook/<int:integration_id>")
+def receive_tely_webhook(integration_id):
+    """Public: Tely posts each call event here, signed with HMAC-SHA256 of the
+    raw body in X-Tely-Signature. The integration id picks the workspace; the
+    signature is the credential. Body: {"event": ..., "data": {crm_lead_id, ...}}."""
+    from routes.auth import client_ip
+
+    if _inbound_rate_limited("tely_ip", client_ip(), int(current_app.config.get("INBOUND_WEBHOOK_IP_RATE_LIMIT") or 120)):
+        db.session.commit()
+        return jsonify({"message": "Too many requests"}), 429
+    raw = request.get_data(cache=True) or b""
+    secret = current_app.config.get("TELY_WEBHOOK_SECRET") or ""
+    if not _tely_signature_ok(raw, request.headers.get("X-Tely-Signature", ""), secret):
+        db.session.commit()
+        return jsonify({"message": "Invalid signature"}), 401
+    integration = db.session.get(Integration, integration_id)
+    tenant = db.session.get(Tenant, integration.tenant_id) if integration else None
+    if not integration or integration.type != "tely" or not integration.is_active or not tenant or tenant.status != "active":
+        db.session.commit()
+        return jsonify({"message": "Unknown webhook URL"}), 404
+
+    try:
+        payload = json.loads(raw.decode("utf-8") or "{}")
+    except (UnicodeDecodeError, ValueError):
+        return jsonify({"message": "Body must be JSON"}), 400
+    if not isinstance(payload, dict):
+        return jsonify({"message": "Body must be a JSON object"}), 400
+    event = str(payload.get("event") or payload.get("type") or "").strip()[:60]
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    if not event:
+        return jsonify({"message": "Missing event"}), 400
+
+    call_id = str(data.get("call_id") or data.get("id") or "").strip()
+    event_id = str(payload.get("event_id") or payload.get("id") or request.headers.get("X-Tely-Event-Id") or "").strip()
+    if not event_id:
+        event_id = f"{event}:{call_id}" if call_id else hashlib.sha256(raw).hexdigest()
+    event_id = event_id[:190]
+    if IntegrationReceipt.query.filter_by(crm_tenant_id=tenant.id, source_system="tely", event_id=event_id).first():
+        return jsonify({"status": "duplicate"}), 200
+
+    lead = _tely_find_lead(tenant.id, data)
+    result = {"status": "recorded" if lead else "unmatched", "lead_id": lead.id if lead else None, "event": event}
+    if lead:
+        meta = {key: data.get(key) for key in (
+            "call_id", "status", "direction", "duration", "staff_email", "agent_name", "recording_url",
+            "summary", "overall_score", "lead_temperature", "next_action",
+        ) if data.get(key) not in (None, "")}
+        meta["event"] = event
+        db.session.add(ActivityLog(
+            tenant_id=tenant.id, user_id=None, action=f"tely_{event.replace('.', '_')}",
+            entity_type="lead", entity_id=lead.id, entity_name=_tely_summary_text(event, data),
+            meta=json.dumps(meta, default=str)[:8000],
+        ))
+        if event in TELY_CONTACT_EVENTS:
+            lead.last_contacted = datetime.utcnow()
+    db.session.add(IntegrationReceipt(
+        crm_tenant_id=tenant.id, source_system="tely", event_id=event_id, result_json=json.dumps(result),
+    ))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"status": "duplicate"}), 200
+    # Unmatched events are acknowledged (200) so Tely does not retry forever.
+    return jsonify(result), 200
 
 
 @bp.post("/sync/automation")
