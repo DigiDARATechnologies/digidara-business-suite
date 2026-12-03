@@ -91,11 +91,24 @@ def execute_action(action, lead, actor_user):
 
     if action_type == "send_whatsapp":
         body = render_template(action.get("template") or "", lead)
-        result = send_whatsapp(lead.phone, body)
+        if not body.strip():
+            raise ValueError("WhatsApp message is required")
+        target = action.get("target") or "lead"
+        if target == "assignee":
+            recipient = notification_user({"target": "assignee"}, lead)
+            if not recipient or not recipient.is_active:
+                raise ValueError("Assigned employee is unavailable")
+            recipient_type, recipient_id = "employee", recipient.id
+            recipient_name, recipient_phone, recipient_email = recipient.name, recipient.phone, recipient.email
+        else:
+            recipient_type, recipient_id = "lead", lead.id
+            recipient_name, recipient_phone, recipient_email = lead.name, lead.phone, lead.email
+        result = send_whatsapp(recipient_phone, body, tenant_id=lead.tenant_id)
         db.session.add(MessageLog(
-            recipient_type="lead",
-            recipient_id=lead.id,
-            recipient_name=lead.name,
+            recipient_type=recipient_type,
+            recipient_id=recipient_id,
+            recipient_name=recipient_name,
+            recipient_phone=result.get("recipient_phone"),
             channel="WhatsApp",
             message_body=body,
             template_used="Workflow automation",
@@ -103,18 +116,18 @@ def execute_action(action, lead, actor_user):
             tenant_id=lead.tenant_id,
         ))
         send_communication_email_copy(
-            recipient_email=lead.email,
+            recipient_email=recipient_email,
             subject="Workflow update from Digidara Technologies",
             body=body,
             tenant_id=lead.tenant_id,
-            recipient_type="lead",
-            recipient_id=lead.id,
-            recipient_name=lead.name,
+            recipient_type=recipient_type,
+            recipient_id=recipient_id,
+            recipient_name=recipient_name,
             template_used="Workflow automation email copy",
         )
-        if not result.get("ok") and not result.get("skipped"):
+        if not result.get("ok"):
             raise ValueError(result.get("error") or "WhatsApp send failed")
-        return f"WhatsApp {message_status(result)}"
+        return f"WhatsApp sent to {recipient_name}"
 
     if action_type == "send_email":
         subject = render_template(action.get("subject") or "DigiDARA AI Powered CRM update", lead)

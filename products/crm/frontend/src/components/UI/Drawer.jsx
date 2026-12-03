@@ -1,20 +1,20 @@
 import { IconX } from "@tabler/icons-react";
 import { useEffect } from "react";
 
-export default function Drawer({ open, title, children, onClose, closeOnBackdrop = true, closeOnEscape = true }) {
+export default function Drawer({ open, title, children, onClose, closeOnBackdrop = true, closeOnEscape = true, closeDisabled = false }) {
   useEffect(() => {
     if (!open) return undefined;
     const previous = document.body.style.overflow;
-    const close = (event) => { if (closeOnEscape && event.key === "Escape") onClose(); };
+    const close = (event) => { if (!closeDisabled && closeOnEscape && event.key === "Escape") onClose(); };
     document.body.style.overflow = "hidden";
     document.addEventListener("keydown", close);
     return () => { document.body.style.overflow = previous; document.removeEventListener("keydown", close); };
-  }, [open, onClose, closeOnEscape]);
+  }, [open, onClose, closeOnEscape, closeDisabled]);
   if (!open) return null;
   return (
-    <div className="drawer-backdrop" onClick={closeOnBackdrop ? onClose : undefined} role="presentation">
+    <div className="drawer-backdrop" onClick={!closeDisabled && closeOnBackdrop ? onClose : undefined} role="presentation">
       <aside className="drawer" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <header><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close drawer"><IconX size={18} /></button></header>
+        <header><h2>{title}</h2><button className="icon-btn" onClick={onClose} disabled={closeDisabled} aria-label="Close drawer"><IconX size={18} /></button></header>
         {children}
       </aside>
     </div>

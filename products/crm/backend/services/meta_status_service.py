@@ -2,7 +2,7 @@ import hashlib
 import hmac
 from flask import current_app, request, jsonify
 from extensions import db
-from models import CampaignRecipient
+from models import CampaignRecipient, MessageLog
 from services.integration_service import integration_config
 from services.whatsapp_service import whatsapp_credentials
 from services.campaign_service import process_webhook_payload
@@ -30,8 +30,9 @@ def process_signed_statuses():
             for event in value.get("statuses", []):
                 if not isinstance(event, dict) or not isinstance(event.get("id"), str): continue
                 recipient = CampaignRecipient.query.filter_by(provider_message_id=event["id"]).first()
-                if not recipient: continue
-                tid = recipient.tenant_id
+                message_log = MessageLog.query.filter_by(provider_message_id=event["id"]).first()
+                if not recipient and not message_log: continue
+                tid = recipient.tenant_id if recipient else message_log.tenant_id
                 config = integration_config("whatsapp", tenant_id=tid)
                 waba = str(config.get("waba_id") or config.get("business_account_id") or "")
                 _, configured_phone, _ = whatsapp_credentials(tid)

@@ -62,7 +62,7 @@ export default function Dashboard() {
 
   return <div className="page dashboard-page control-dashboard">
     <section className="dashboard-welcome">
-      <div><span><IconSparkles size={18} /> {greeting()}, {firstName}</span><div className="title-with-explanation"><h1>{isStaff ? "Here is your work overview" : "Here is your complete business overview"}</h1><HoverExplanation label="About your dashboard">{isStaff ? "Track your assigned leads, customers, tasks and follow-up performance from one place." : "Review leads, customers, losses, team execution and growth across every business category."}</HoverExplanation></div></div>
+      <div><span><IconSparkles size={18} /> {greeting()}, {firstName}</span><div className="title-with-explanation"><h1>{isStaff ? "Here is your work overview" : "Here is your complete business overview"}</h1><HoverExplanation label="About your dashboard">{isStaff ? "Track your assigned leads, customers, tasks and follow-up performance from one place." : "Review leads, customers, losses, team execution and growth across every business category."}</HoverExplanation></div><p>{isStaff ? "Track your assigned leads, customers, tasks and follow-ups from one place." : "Review pipeline health, customer results and team execution from one place."}</p></div>
       <div className="welcome-summary" title={isStaff ? "Leads that are still being worked" : "Items that need action"}><span>{isStaff ? "My active leads" : "Business attention"}</span><strong>{isStaff ? owner.open_leads || 0 : owner.attention_count || 0}</strong></div>
     </section>
 
@@ -213,7 +213,10 @@ function RecentActivity({ data }) {
 }
 
 function TeamMomentum({ data }) {
-  const rows = data.slice(0, 4);
+  const rows = [...data].sort((a, b) => performanceScore(b) - performanceScore(a)
+    || (b.leads_won || 0) - (a.leads_won || 0)
+    || (b.tasks_completed || 0) - (a.tasks_completed || 0)
+    || String(a.name || "").localeCompare(String(b.name || ""))).slice(0, 4);
   const totals = rows.reduce((result, row) => ({ leads: result.leads + (row.leads_assigned || 0), won: result.won + (row.leads_won || 0), tasks: result.tasks + (row.tasks_completed || 0) }), { leads: 0, won: 0, tasks: 0 });
   const topPerformer = [...rows].sort((a, b) => (b.leads_won || 0) - (a.leads_won || 0) || (b.win_rate || 0) - (a.win_rate || 0))[0];
   return <div className="team-momentum-section">
@@ -225,9 +228,15 @@ function TeamMomentum({ data }) {
     </div>}
     <div className="team-momentum-content">
       {rows.length > 0 && <div className="team-chart-card"><div className="team-section-caption"><div><strong title="Compare workload and outcomes employee by employee.">Team activity comparison</strong></div><b>Live data</b></div><div className="team-momentum-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} margin={{ top: 8, right: 4, left: -24, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tickFormatter={(name) => String(name).split(" ")[0]} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar dataKey="leads_assigned" name="Assigned leads" fill="#2374f5" radius={[5, 5, 0, 0]} /><Bar dataKey="leads_won" name="Customers won" fill="#19b979" radius={[5, 5, 0, 0]} /><Bar dataKey="tasks_completed" name="Tasks completed" fill="#8b5cf6" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div></div>}
-      <div className="team-scorecard"><div className="team-section-caption"><div><strong title="Ranked by customers won, conversion and completed work.">Performance leaderboard</strong></div></div><div className="performance-leaderboard">{rows.map((row, index) => { const score = Math.min(99, Math.round(55 + (row.win_rate || 0) * .35 + Math.min(row.tasks_completed || 0, 20))); const tone = score >= 80 ? "high" : score >= 65 ? "mid" : "low"; return <Link to="/employees" className="performance-person" key={row.name}><b className="performance-rank">#{index + 1}</b><span className="performance-avatar">{initials(row.name)}</span><div className="performance-person-main"><strong>{row.name}</strong><span>{row.win_rate || 0}% lead-to-customer conversion</span><div className="performance-metrics"><span><b>{row.leads_assigned}</b> Leads</span><span><b>{row.leads_won}</b> Won</span><span><b>{row.tasks_completed}</b> Tasks</span></div></div><div className={`performance-score ${tone}`}><strong>{score}</strong><span>Momentum</span><div><i style={{ width: `${score}%` }} /></div></div></Link>; })}{!rows.length && <div className="empty-control">No team performance data yet.</div>}</div></div>
+      <div className="team-scorecard"><div className="team-section-caption"><div><strong title="Ranked by customers won, conversion and completed work.">Performance leaderboard</strong></div></div><div className="performance-leaderboard">{rows.map((row, index) => { const score = performanceScore(row); const tone = score >= 80 ? "high" : score >= 50 ? "mid" : "low"; return <Link to="/employees" className="performance-person" key={row.name}><b className="performance-rank">#{index + 1}</b><span className="performance-avatar">{initials(row.name)}</span><div className="performance-person-main"><strong>{row.name}</strong><span>{row.win_rate || 0}% lead-to-customer conversion</span><div className="performance-metrics"><span><b>{row.leads_assigned}</b> Leads</span><span><b>{row.leads_won}</b> Won</span><span><b>{row.tasks_completed}</b> Tasks</span></div></div><div className={`performance-score ${tone}`}><strong>{score}</strong><span>Momentum</span><div><i style={{ width: `${score}%` }} /></div></div></Link>; })}{!rows.length && <div className="empty-control">No team performance data yet.</div>}</div></div>
     </div>
   </div>;
+}
+
+function performanceScore(row) {
+  const conversion = Math.max(0, Math.min(100, Number(row.win_rate) || 0));
+  const execution = Math.min(20, Math.max(0, Number(row.tasks_completed) || 0));
+  return Math.round(conversion * .6 + execution * 2);
 }
 
 function TeamHighlight({ icon: Icon, tone, label, value, note }) {

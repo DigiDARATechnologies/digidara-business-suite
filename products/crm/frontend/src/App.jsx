@@ -13,6 +13,7 @@ const Communication = lazy(() => import("./pages/Communication.jsx"));
 const ConnectedProducts = lazy(() => import("./pages/ConnectedProducts.jsx"));
 const ContactSupport = lazy(() => import("./pages/ContactSupport.jsx"));
 const HelpCenter = lazy(() => import("./pages/HelpCenter.jsx"));
+const ReleaseNotes = lazy(() => import("./pages/ReleaseNotes.jsx"));
 const Customers = lazy(() => import("./pages/Customers.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Employees = lazy(() => import("./pages/Employees.jsx"));
@@ -38,13 +39,28 @@ function PrivateRoute({ children, page, superAdmin = false }) {
   if (superAdmin && !user.is_super_admin) return <Navigate to="/dashboard" replace />;
   if (page && !can(user, page)) return <Shell><div className="access-denied"><strong>Access denied</strong><span>You do not have permission to open this page.</span><Link to="/dashboard">Back to dashboard</Link></div></Shell>;
   if (!superAdmin && planLoading) return <div className="boot">Checking your CRM plan...</div>;
-  if (!superAdmin && subscription?.read_only && page !== "settings") {
-    return <Navigate to="/settings?tab=billing&trial=ended" replace />;
+  if (!superAdmin && !user.is_super_admin && subscription?.locked) {
+    // Locked workspace: Admins can only reach billing; Employees see a notice.
+    if (user.role !== "admin") return <SubscriptionInactive />;
+    if (page !== "settings") return <Navigate to="/settings?tab=billing&locked=1" replace />;
   }
+  // Read-only workspaces can still view data; the server rejects changes and
+  // the shell shows the billing banner.
   if (pageRequiresPlan(page) && !planAllowsPage(subscription, page)) {
     return <Navigate to={`/settings?tab=billing&upgrade=${encodeURIComponent(page)}`} replace />;
   }
   return <Shell>{children}</Shell>;
+}
+
+function SubscriptionInactive() {
+  const { logout } = useAuth();
+  return <div className="subscription-inactive" role="alert">
+    <div>
+      <h1>Subscription inactive</h1>
+      <p>Your workspace subscription is inactive. Please contact your admin.</p>
+      <button className="btn secondary" type="button" onClick={() => logout()}>Sign out</button>
+    </div>
+  </div>;
 }
 
 // 10 Oct 2026: /login in a new or duplicated tab showed the form although the
@@ -125,6 +141,7 @@ export default function App() {
           <Route path="/connected-products" element={<PrivateRoute page="settings"><ConnectedProducts /></PrivateRoute>} />
           <Route path="/contact-support" element={<PrivateRoute><ContactSupport /></PrivateRoute>} />
           <Route path="/help-center" element={<PrivateRoute><HelpCenter /></PrivateRoute>} />
+          <Route path="/release-notes" element={<PrivateRoute><ReleaseNotes /></PrivateRoute>} />
           <Route path="/communication/whatsapp" element={<PrivateRoute page="whatsapp_messages"><WhatsAppMessages /></PrivateRoute>} />
           <Route path="/reports" element={<PrivateRoute page="reports"><Reports /></PrivateRoute>} />
           <Route path="/employees" element={<PrivateRoute page="employees"><Employees /></PrivateRoute>} />

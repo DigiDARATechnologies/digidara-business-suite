@@ -25,17 +25,14 @@ const TABS = [
   ["lead_customization", "Fields and Forms", "Configure your CRM from scratch", "Customize lead and customer fields, pipeline choices, sources and forms so the CRM matches your business process."],
   ["ai_followups", "AI Follow-ups", "Cadence, timing and safeguards", "Control automatic follow-ups, including timing, working days, preferred channels, message limits and stop conditions."],
   ["permissions", "Permissions", "Role-based page and action access", "Choose which CRM pages each role can see and whether users may create, update, delete or manage records."],
-  ["billing", "Plan & Billing", "Your plan, usage and payments", "Review your current subscription, compare available plans, manage paid user seats and open secure payment options."],
+  ["billing", "Plan & Usage", "Your subscription and limits", "Review your current subscription, compare plans, and monitor the included Admin, Employee and usage capacity."],
 ];
-
-const PAYMENT_PAGE_PLANS = new Set(["starter", "pro", "premium"]);
 
 function initialSettingsTab() {
   const requestedTab = new URLSearchParams(window.location.search).get("tab");
   if (requestedTab && TABS.some(([key]) => key === requestedTab)) return requestedTab;
 
-  const pendingPaymentPlan = window.localStorage.getItem("crm_payment_page_plan");
-  return PAYMENT_PAGE_PLANS.has(pendingPaymentPlan) ? "billing" : "integrations";
+  return "integrations";
 }
 
 export default function Settings() {
@@ -57,7 +54,7 @@ export default function Settings() {
   const mayUpdate = can(user, "settings", "update");
   const mayManage = can(user, "settings", "manage");
   const isAdministrator = user?.role === "admin" || user?.permission_role === "admin";
-  const hasCustomRoles = planAllowsFeature(subscription, "custom_roles");
+  const hasCustomRoles = planAllowsFeature(subscription, "employees.custom_roles");
   const [workspaceCodeCopied, setWorkspaceCodeCopied] = useState(false);
   const [leadCustomization, setLeadCustomization] = useState(null);
   const [savedLeadCustomization, setSavedLeadCustomization] = useState(null);
@@ -70,8 +67,6 @@ export default function Settings() {
       return;
     }
 
-    const pendingPaymentPlan = window.localStorage.getItem("crm_payment_page_plan");
-    if (PAYMENT_PAGE_PLANS.has(pendingPaymentPlan)) setTab("billing");
   }, [location.search]);
 
   useEffect(() => {
@@ -80,8 +75,8 @@ export default function Settings() {
       if (tab !== "billing") setTab("billing");
       return;
     }
-    const blocked = (tab === "ai_followups" && !planAllowsFeature(subscription, "ai_followups"))
-      || (tab === "whatsapp_templates" && !planAllowsFeature(subscription, "campaigns"));
+    const blocked = (tab === "ai_followups" && !planAllowsFeature(subscription, "ai.followups"))
+      || (tab === "whatsapp_templates" && !planAllowsFeature(subscription, "campaigns.manage"));
     if (blocked) setTab("billing");
   }, [tab, planLoading, subscription]);
 
@@ -415,9 +410,10 @@ export default function Settings() {
     }
   };
 
-  const hasCampaigns = planAllowsFeature(subscription, "campaigns");
-  const hasAIFollowups = planAllowsFeature(subscription, "ai_followups");
-  const hasVoiceWebhooks = planAllowsFeature(subscription, "voice_webhooks");
+  const hasCampaigns = planAllowsFeature(subscription, "campaigns.manage");
+  const hasAIFollowups = planAllowsFeature(subscription, "ai.followups");
+  const hasVoiceWebhooks = planAllowsFeature(subscription, "integrations.voice_ai");
+  const hasGmail = planAllowsFeature(subscription, "integrations.gmail");
   const visibleTabs = TABS.filter(([key]) => {
     if (subscription?.read_only) return key === "billing";
     if (key === "permissions" && !mayManage) return false;
@@ -507,9 +503,9 @@ export default function Settings() {
               {mayUpdate && <Button type="button" disabled={saving === "whatsapp"} onClick={() => saveIntegration("whatsapp")}>{saving === "whatsapp" ? "Saving..." : "Save manual configuration"}</Button>}
               </div></details>
             </IntegrationCard>
-            <IntegrationCard id="gmail-integration" title="Gmail" description="Send email follow-ups and secure login codes from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
-              <Field label="Sender Gmail address"><input type="email" value={integrationDraft.gmail_address || ""} onChange={(e) => setIntegration("gmail_address", e.target.value.trim())} placeholder="team@gmail.com" /></Field>
-              <SecretField label="Google app password" configured={integrations.gmail?.secret_configured} value={integrationDraft.gmail_app_password} onChange={(value) => setIntegration("gmail_app_password", value)} />
+            <IntegrationCard id="gmail-integration" title="Gmail" description={hasGmail ? "Send email follow-ups and secure login codes from the company inbox." : "Gmail configuration is included with Growth and higher plans."} state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate && hasGmail}>
+              <Field label="Sender Gmail address"><input disabled={!hasGmail} type="email" value={integrationDraft.gmail_address || ""} onChange={(e) => setIntegration("gmail_address", e.target.value.trim())} placeholder="team@gmail.com" /></Field>
+              <SecretField label="Google app password" disabled={!hasGmail} configured={integrations.gmail?.secret_configured} value={integrationDraft.gmail_app_password} onChange={(value) => setIntegration("gmail_app_password", value)} />
               <div className="integration-login-fallback-note"><strong>Email login fallback</strong><span>When WhatsApp is not configured, employees receive their six-digit login code at the email address saved in Employees.</span></div>
             </IntegrationCard>
             <IntegrationCard title="Google Reviews" description="Send customers directly to your Google review page." state={integrations.google_reviews} saving={saving === "google_reviews"} onSave={() => saveIntegration("google_reviews")} canSave={mayUpdate}>
@@ -693,18 +689,18 @@ function Field({ label, children, wide = false, help }) {
   return <label className={`field ${wide ? "wide" : ""}`}><span>{label}</span>{children}</label>;
 }
 
-function SecretField({ label, configured, value, onChange, help }) {
-  return <Field label={label} help={help}><input type="password" value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={configured ? "Configured — enter only to replace" : "Enter credential"} autoComplete="new-password" /></Field>;
+function SecretField({ label, configured, value, onChange, help, disabled = false }) {
+  return <Field label={label} help={help}><input disabled={disabled} type="password" value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={configured ? "Configured — enter only to replace" : "Enter credential"} autoComplete="new-password" /></Field>;
 }
 
 function NumberField({ label, value, onChange, min = 1, max = 90, unit = "days" }) {
   return <Field label={label}><div className="number-with-unit"><input type="number" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} /><span>{unit}</span></div></Field>;
 }
 
-function IntegrationCard({ id, title, state, saving, onSave, canSave, children }) {
+function IntegrationCard({ id, title, description, state, saving, onSave, canSave, children }) {
   return (
     <section id={id} className="card integration-card">
-      <div className="integration-head"><div><h2>{title}</h2></div><Badge tone={state?.configured ? "teal" : "amber"}>{state?.configured ? "Configured" : "Setup needed"}</Badge></div>
+      <div className="integration-head"><div><h2>{title}</h2>{description && <p>{description}</p>}</div><Badge tone={state?.configured ? "teal" : "amber"}>{state?.configured ? "Configured" : "Setup needed"}</Badge></div>
       <div className="settings-form compact">{children}</div>
       {canSave && <Button disabled={saving} onClick={onSave}>{saving ? "Saving..." : "Save Configuration"}</Button>}
       <small className="credential-note">Secret credentials are stored securely and are never shown again after saving.</small>

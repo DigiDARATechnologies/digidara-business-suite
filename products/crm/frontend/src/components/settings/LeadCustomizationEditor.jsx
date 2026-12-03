@@ -6,6 +6,15 @@ import ContextHelp from "../UI/ContextHelp.jsx";
 import { AddCustomField, CustomFieldSettings } from "./CustomFieldEditor.jsx";
 import CustomFields from "../shared/CustomFields.jsx";
 import Modal from "../UI/Modal.jsx";
+import { defaultStageType } from "../../utils/leadCustomization.js";
+
+// What each stage means to reports, AI follow-ups and the "Why Lost" question.
+const stageTypeOptions = [
+  ["open", "Open", "Still being worked; counted as an open lead and gets AI follow-ups"],
+  ["lost", "Lost", "Shows an optional Why Lost question; counted as lost in reports"],
+  ["closed", "Closed", "Finished without a loss reason; follow-ups stop"],
+];
+const stageTypeOf = (status) => status.key === "won" ? "won" : status.key === "new" ? "open" : (status.type || defaultStageType(status.key));
 
 const mandatoryKeys = ["name", "phone", "email", "source", "status", "city", "notes", "lead_type"];
 const newFormMandatoryKeys = ["name", "phone", "email", "source", "status", "city", "notes"];
@@ -226,7 +235,7 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
     }
     setStageError("");
     const key = stableFormKey(label, value.statuses);
-    const next = { ...value, statuses: [...value.statuses, { key, label }] };
+    const next = { ...value, statuses: [...value.statuses, { key, label, type: "open" }] };
     onChange(next);
     setStageName("");
     setAddingStage(false);
@@ -330,6 +339,9 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
             <div className="pipeline-stage-name"><input aria-label={`Stage ${index + 1} name`} disabled={!canEdit || saving} value={status.label} maxLength={80} onChange={(event) => updateChoice("statuses", index, { label: event.target.value })} />
               {protectedStageKeys.has(status.key) && <span className="pipeline-protected"><IconLock size={13} />Protected</span>}
             </div>
+            {protectedStageKeys.has(status.key)
+              ? <span className={`pipeline-stage-type fixed type-${stageTypeOf(status)}`} title={status.key === "won" ? "Won converts the lead into a customer" : "New is the starting stage"}>{status.key === "won" ? "Won" : "Open"}</span>
+              : <select className={`pipeline-stage-type type-${stageTypeOf(status)}`} aria-label={`${status.label || "Stage"} type`} disabled={!canEdit || saving} value={stageTypeOf(status)} title={stageTypeOptions.find(([key]) => key === stageTypeOf(status))?.[2]} onChange={(event) => updateChoice("statuses", index, { type: event.target.value })}>{stageTypeOptions.map(([key, label, hint]) => <option key={key} value={key} title={hint}>{label}</option>)}</select>}
             <MoveButtons index={index} length={value.statuses.length} disabled={!canEdit || saving} onMove={(offset) => moveChoice("statuses", index, offset)} />
             {!protectedStageKeys.has(status.key) && <button type="button" className="pipeline-stage-remove" disabled={!canEdit || saving} title={`Remove ${status.label}`} aria-label={`Remove ${status.label}`} onClick={() => removeStage(index)}><IconTrash size={15} /></button>}
           </div>)}
@@ -343,8 +355,8 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
       </section>
       <section className="pipeline-settings-panel pipeline-preview" aria-label="Live pipeline preview">
         <header><h4>Live preview</h4><p>How stages appear to your team.</p></header>
-        <ol>{value.statuses.map((status) => <li key={status.key}><span>{status.label || "Untitled stage"}</span>{protectedStageKeys.has(status.key) && <span className="pipeline-protected"><IconLock size={13} />Protected</span>}</li>)}</ol>
-        <div className="pipeline-outcomes-note"><IconLock size={23} /><div><strong>Protected outcomes</strong><p>Won and Lost stay connected to reports and automations. New is the starting stage.</p></div></div>
+        <ol>{value.statuses.map((status) => <li key={status.key} className={`type-${stageTypeOf(status)}`}><span>{status.label || "Untitled stage"}</span><small className="pipeline-preview-type">{({ open: "Open", won: "Won", lost: "Lost · asks Why Lost", closed: "Closed" })[stageTypeOf(status)]}</small>{protectedStageKeys.has(status.key) && <span className="pipeline-protected"><IconLock size={13} />Protected</span>}</li>)}</ol>
+        <div className="pipeline-outcomes-note"><IconLock size={23} /><div><strong>Stage types</strong><p>Choose a type for each stage. <b>Open</b> stages count as open leads and get AI follow-ups. <b>Lost</b> stages show an optional "Why Lost" question and count as lost. <b>Closed</b> stages end follow-ups without a reason. Renaming a stage does not change its type. New and Won are fixed.</p></div></div>
       </section>
       <div className={`pipeline-publish-status${hasChanges ? " is-pending" : ""}`} role="status"><span className="pipeline-status-dot" /><strong>{hasChanges ? "Unpublished changes" : "All changes published"}</strong><span>{hasChanges ? "Your changes will be applied after publishing." : "Your team is using this pipeline."}</span></div>
     </div>}

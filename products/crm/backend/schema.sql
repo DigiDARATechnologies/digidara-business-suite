@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS tenants (
     billing_exempt TINYINT(1) NOT NULL DEFAULT 0,
     billing_exemption_reason VARCHAR(190) NULL,
     extra_user_count INT NOT NULL DEFAULT 0,
+    entitlement_version VARCHAR(30) NOT NULL DEFAULT 'legacy_v1',
+    subscription_started_at DATETIME NULL,
+    trial_ends_at DATETIME NULL,
+    billing_issue_since DATETIME NULL,
+    billing_gstin VARCHAR(15) NULL,
+    billing_legal_name VARCHAR(190) NULL,
+    billing_state VARCHAR(60) NULL,
     deleted_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -68,7 +75,8 @@ CREATE TABLE IF NOT EXISTS roles (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Seed row so id=1 is a known, stable legacy tenant for any environment that runs this fresh-install script
-INSERT IGNORE INTO tenants (id, name, slug, status) VALUES (1, 'Digidara Legacy', 'digidara-legacy', 'active');
+INSERT IGNORE INTO tenants (id, name, slug, status, entitlement_version)
+VALUES (1, 'Digidara Legacy', 'digidara-legacy', 'active', 'legacy_v1');
 
 CREATE TABLE IF NOT EXISTS users (
     id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -85,6 +93,7 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_color    VARCHAR(20) NOT NULL DEFAULT '#534AB7',
     avatar_url      MEDIUMTEXT NULL,
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    is_primary_admin TINYINT(1) NOT NULL DEFAULT 0,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_login      DATETIME NULL,
     welcome_email_sent_at DATETIME NULL,
@@ -1314,12 +1323,53 @@ CREATE TABLE IF NOT EXISTS crm_plans (
     code             VARCHAR(40) NOT NULL,
     name             VARCHAR(80) NOT NULL,
     price_paise      INT NOT NULL,
+    monthly_price_paise INT NULL,
+    annual_price_paise INT NULL,
+    catalogue_version VARCHAR(30) NOT NULL DEFAULT 'legacy_v1',
+    sort_order INT NOT NULL DEFAULT 0,
     razorpay_plan_id VARCHAR(64) NULL,
     is_active        TINYINT(1) NOT NULL DEFAULT 1,
     created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_crm_plans_code (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_features (
+    id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `key`      VARCHAR(100) NOT NULL,
+    name       VARCHAR(120) NOT NULL,
+    area       VARCHAR(50) NOT NULL,
+    is_active  TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_crm_features_key (`key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_plan_features (
+    id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    plan_code   VARCHAR(40) NOT NULL,
+    feature_key VARCHAR(100) NOT NULL,
+    included    TINYINT(1) NOT NULL DEFAULT 1,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_crm_plan_feature (plan_code, feature_key),
+    KEY idx_crm_plan_features_plan (plan_code, included),
+    CONSTRAINT fk_crm_plan_features_plan FOREIGN KEY (plan_code) REFERENCES crm_plans(code) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_crm_plan_features_feature FOREIGN KEY (feature_key) REFERENCES crm_features(`key`) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_plan_limits (
+    id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    plan_code    VARCHAR(40) NOT NULL,
+    resource_key VARCHAR(80) NOT NULL,
+    limit_value  BIGINT NOT NULL,
+    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_crm_plan_limit (plan_code, resource_key),
+    CONSTRAINT fk_crm_plan_limits_plan FOREIGN KEY (plan_code) REFERENCES crm_plans(code) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS crm_subscriptions (
@@ -1331,12 +1381,27 @@ CREATE TABLE IF NOT EXISTS crm_subscriptions (
     status                   VARCHAR(30) NOT NULL DEFAULT 'created',
     current_period_end       DATETIME NULL,
     extra_user_count         INT NOT NULL DEFAULT 0,
+    razorpay_plan_id         VARCHAR(64) NULL,
+    cycle                    VARCHAR(20) NOT NULL DEFAULT 'monthly',
+    payment_method           VARCHAR(20) NULL,
+    amount_paise             INT NULL,
+    current_start            DATETIME NULL,
+    start_at                 DATETIME NULL,
+    cancel_at_cycle_end      TINYINT(1) NOT NULL DEFAULT 0,
+    replaces_subscription_id VARCHAR(64) NULL,
+    pending_since            DATETIME NULL,
+    is_legacy                TINYINT(1) NOT NULL DEFAULT 0,
+    scheduled_plan_code      VARCHAR(40) NULL,
+    scheduled_change_at      DATETIME NULL,
+    last_payment_error       VARCHAR(255) NULL,
+    last_payment_failed_at   DATETIME NULL,
     created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_crm_subscriptions_rzp (razorpay_subscription_id),
     KEY idx_crm_subscriptions_tenant (tenant_id),
+    KEY idx_crm_subscriptions_tenant_status (tenant_id, status),
     CONSTRAINT fk_crm_subscriptions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1357,9 +1422,33 @@ CREATE TABLE IF NOT EXISTS crm_payment_events (
     event_id   VARCHAR(80) NOT NULL,
     event_type VARCHAR(80) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    payload    LONGTEXT NULL,
+    processed_at DATETIME NULL,
+    error      VARCHAR(255) NULL,
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_crm_payment_events (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_billing_payments (
+    id                       INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id                INT UNSIGNED NOT NULL,
+    razorpay_subscription_id VARCHAR(64) NULL,
+    razorpay_payment_id      VARCHAR(80) NOT NULL,
+    razorpay_invoice_id      VARCHAR(80) NULL,
+    amount_paise             INT NOT NULL,
+    plan_code                VARCHAR(40) NULL,
+    period_start             DATETIME NULL,
+    period_end               DATETIME NULL,
+    invoice_url              VARCHAR(500) NULL,
+    paid_at                  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_crm_billing_payments_payment (razorpay_payment_id),
+    KEY idx_crm_billing_payments_tenant (tenant_id, paid_at),
+    KEY idx_crm_billing_payments_invoice (razorpay_invoice_id),
+    CONSTRAINT fk_crm_billing_payments_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS crm_payment_page_intents (
@@ -1400,6 +1489,59 @@ CREATE TABLE IF NOT EXISTS crm_usage_events (
     UNIQUE KEY uq_crm_usage_external (tenant_id, service, external_id),
     KEY idx_crm_usage_tenant_date (tenant_id, occurred_at),
     CONSTRAINT fk_crm_usage_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_tenant_usage (
+    id                INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id         INT UNSIGNED NOT NULL,
+    resource_key      VARCHAR(80) NOT NULL,
+    period_start      DATETIME NOT NULL,
+    period_end        DATETIME NOT NULL,
+    used_quantity     BIGINT NOT NULL DEFAULT 0,
+    reserved_quantity BIGINT NOT NULL DEFAULT 0,
+    updated_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_crm_tenant_usage_period (tenant_id, resource_key, period_start),
+    KEY idx_crm_tenant_usage_lookup (tenant_id, resource_key, period_end),
+    CONSTRAINT fk_crm_tenant_usage_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_usage_transactions (
+    id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id       INT UNSIGNED NOT NULL,
+    resource_key    VARCHAR(80) NOT NULL,
+    operation       VARCHAR(80) NOT NULL,
+    idempotency_key VARCHAR(190) NOT NULL,
+    quantity        BIGINT NOT NULL,
+    status          VARCHAR(20) NOT NULL DEFAULT 'reserved',
+    period_start    DATETIME NOT NULL,
+    period_end      DATETIME NOT NULL,
+    metadata_json   LONGTEXT NULL,
+    created_by      INT UNSIGNED NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_crm_usage_transaction_key (tenant_id, resource_key, idempotency_key),
+    KEY idx_crm_usage_transactions_period (tenant_id, resource_key, period_start, status),
+    CONSTRAINT fk_crm_usage_transactions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_crm_usage_transactions_user FOREIGN KEY (created_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_subscription_history (
+    id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id      INT UNSIGNED NOT NULL,
+    from_plan_code VARCHAR(40) NULL,
+    to_plan_code   VARCHAR(40) NULL,
+    from_status    VARCHAR(30) NULL,
+    to_status      VARCHAR(30) NOT NULL,
+    reason         VARCHAR(255) NULL,
+    metadata_json  LONGTEXT NULL,
+    changed_by     INT UNSIGNED NULL,
+    changed_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_crm_subscription_history_tenant (tenant_id, changed_at),
+    CONSTRAINT fk_crm_subscription_history_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_crm_subscription_history_user FOREIGN KEY (changed_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS inbound_webhooks (
@@ -2146,7 +2288,7 @@ WHERE agency_id = 2 AND type = 'whatsapp';
 -- USE digidara_crm13;
 -- SHOW TABLES;
 -- SELECT id, name, email, role FROM users;
- 
+
 
 CREATE TABLE IF NOT EXISTS account_tokens (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -2190,3 +2332,59 @@ CREATE TABLE IF NOT EXISTS whatsapp_connections (
     UNIQUE KEY uq_whatsapp_connection_phone (phone_number_id),
     CONSTRAINT fk_whatsapp_connection_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Human lead calls (31 October 2026)
+CREATE TABLE IF NOT EXISTS lead_calls (
+	id VARCHAR(36) NOT NULL,
+	tenant_id INTEGER UNSIGNED NOT NULL,
+	lead_id INTEGER UNSIGNED,
+	staff_id INTEGER UNSIGNED NOT NULL,
+	initiator_id INTEGER UNSIGNED NOT NULL,
+	staff_name TEXT NOT NULL,
+	initiator_name TEXT NOT NULL,
+	lead_name TEXT NOT NULL,
+	staff_phone VARCHAR(20) NOT NULL,
+	lead_phone VARCHAR(20) NOT NULL,
+	caller_id VARCHAR(20) NOT NULL,
+	idempotency_key VARCHAR(64) NOT NULL,
+	active_lead_key VARCHAR(80),
+	active_staff_key VARCHAR(80),
+	status VARCHAR(32) NOT NULL,
+	outcome VARCHAR(32),
+	staff_status VARCHAR(32),
+	lead_status VARCHAR(32),
+	staff_request_id VARCHAR(80),
+	staff_call_id VARCHAR(80),
+	lead_call_id VARCHAR(80),
+	created_at DATETIME NOT NULL,
+	staff_answered_at DATETIME,
+	connected_at DATETIME,
+	ended_at DATETIME,
+	duration_seconds INTEGER,
+	end_requested BOOL NOT NULL,
+	last_error VARCHAR(200),
+	recording_id VARCHAR(100),
+	recording_status VARCHAR(24) NOT NULL,
+	recording_path TEXT,
+	transcript MEDIUMTEXT,
+	analysis_json MEDIUMTEXT,
+	processing_status VARCHAR(24) NOT NULL,
+	processing_attempts INTEGER NOT NULL,
+	job_due_at DATETIME,
+	job_lease_until DATETIME,
+	job_token VARCHAR(36),
+	PRIMARY KEY (id),
+	CONSTRAINT uq_lead_call_request UNIQUE (tenant_id, idempotency_key),
+	FOREIGN KEY(tenant_id) REFERENCES tenants (id),
+	FOREIGN KEY(lead_id) REFERENCES leads (id) ON DELETE SET NULL,
+	FOREIGN KEY(staff_id) REFERENCES users (id),
+	FOREIGN KEY(initiator_id) REFERENCES users (id),
+	UNIQUE (active_lead_key),
+	UNIQUE (active_staff_key),
+	UNIQUE (staff_call_id),
+	UNIQUE (lead_call_id),
+	KEY ix_lead_call_jobs (processing_status, job_due_at),
+	KEY ix_lead_calls_lead_id (lead_id),
+	KEY ix_lead_calls_live (ended_at, created_at),
+	KEY ix_lead_calls_tenant_id (tenant_id)
+) ENGINE=InnoDB CHARSET=utf8mb4;

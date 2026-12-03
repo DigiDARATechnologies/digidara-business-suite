@@ -5,7 +5,7 @@ import io
 import json
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 from werkzeug.utils import secure_filename
@@ -13,17 +13,19 @@ from werkzeug.utils import secure_filename
 from extensions import db
 from models import Campaign, CampaignRecipient, Lead, MessageLog, WhatsAppTemplate
 from services.campaign_service import (
-    audience_analysis, campaign_query, process_webhook_payload, refresh_campaign_counts,
+    RECIPIENT_GROUPS, actual_recipient_filter, apply_recipient_group, audience_analysis,
+    campaign_breakdown, campaign_query, process_webhook_payload, refresh_campaign_counts,
     required_body_variables, scoped_leads, snapshot_campaign,
 )
 from services.integration_service import configured_agency_id
+from services.entitlement_service import require_feature
 from services.lead_customization_service import config_for_tenant, custom_values
 from services.whatsapp_service import (
     fetch_approved_templates, provider_message_id, safe_provider_response,
     send_whatsapp_template, upload_whatsapp_media, validate_whatsapp_credentials,
 )
 from services.whatsapp_template_status import process_template_status_webhook
-from security import attachment_disposition, throttle_export
+from security import attachment_disposition, throttle, throttle_export
 from .utils import csv_safe, current_tenant_id, current_user, log_activity, parse_datetime, permission_required
 
 bp = Blueprint("campaigns", __name__, url_prefix="/api/campaigns")
@@ -33,6 +35,7 @@ ALLOWED = {
     "audience_filter", "audience_snapshot", "scheduled_at", "from_name", "message_body",
 }
 ALLOWED_IMAGE_TYPES = {"image/jpeg": {"jpg", "jpeg"}, "image/png": {"png"}, "image/webp": {"webp"}}
+IST_OFFSET = timedelta(hours=5, minutes=30)
 
 
 def scoped_campaign(campaign_id):
@@ -134,9 +137,14 @@ def lead_export_response(filters, filename="lead-audience.csv", use_customizatio
     if filters:
         query = apply_custom_filters(query, Lead, config, "leads", {key: value for key, value in filters.items() if key.startswith("cf_")})
     field_definitions = {field["key"]: field for field in all_entity_fields(config)}
+    # A lead export is also the portable copy of the details shown in the
+    # drawer.  Keep those core details even when the user has hidden them from
+    # the compact table; hiding a table column must not silently discard it
+    # from the downloaded file.
+    detail_export_keys = {"phone", "email", "city", "qualification", "notes"}
     export_columns = [
         row for row in (config or {}).get("table_columns", [])
-        if (row.get("visible") or row.get("key") in {"phone", "notes"}) and row.get("key") != "lead_type"
+        if (row.get("visible") or row.get("key") in detail_export_keys) and row.get("key") != "lead_type"
     ]
     source_labels = {row["key"]: row["label"] for row in (config or {}).get("sources", [])}
     status_labels = {row["key"]: row["label"] for row in (config or {}).get("statuses", [])}
@@ -149,7 +157,9 @@ def lead_export_response(filters, filename="lead-audience.csv", use_customizatio
         if key == "status":
             return status_labels.get(lead.status, lead.status)
         if key == "created_at":
-            return lead.created_at.isoformat() if lead.created_at else ""
+            # Database timestamps are UTC-naive.  Excel must receive the same
+            # India-local value that the Leads page displays, not raw UTC.
+            return (lead.created_at + IST_OFFSET).strftime("%d %b %Y, %I:%M %p") if lead.created_at else ""
         if key in custom_values(lead):
             return display_custom_value(field_definitions.get(key), custom_values(lead).get(key))
         return getattr(lead, key, "")
@@ -180,6 +190,7 @@ def lead_export_response(filters, filename="lead-audience.csv", use_customizatio
 
 @bp.get("/audience/export")
 @permission_required("campaigns", "export")
+@require_feature("campaigns.export")
 @throttle_export
 def export_audience():
     return lead_export_response(filters_from_request())
@@ -499,11 +510,45 @@ def stats(campaign_id):
     return jsonify(data)
 
 
+@bp.get("/<int:campaign_id>/analytics")
+@permission_required("campaigns", "view")
+def analytics(campaign_id):
+    campaign = scoped_campaign(campaign_id)
+    refresh_campaign_counts(campaign)
+    db.session.commit()
+    data = campaign_breakdown(campaign)
+    data["campaign"] = campaign.to_dict()
+    return jsonify(data)
+
+
+GROUP_FILE_LABELS = {
+    "all": "all-recipients", "sent": "sent", "delivered": "delivered", "read": "read",
+    "replied": "replied", "not_delivered": "sent-not-delivered", "failed": "failed",
+    "not_sent": "not-sent", "pending": "pending",
+}
+
+
+def ist_text(value):
+    return (value + IST_OFFSET).strftime("%d %b %Y, %I:%M %p") if value else ""
+
+
+def throttle_campaign_export(fn):
+    # A campaign has several per-group downloads; give them their own budget
+    # instead of sharing the general five-per-ten-minutes export limit.
+    return throttle(
+        "campaign_export", "CAMPAIGN_EXPORT_RATE_LIMIT", 30, "CAMPAIGN_EXPORT_RATE_WINDOW_SECONDS", 600,
+        "Download limit reached. Please wait a few minutes before downloading again.",
+    )(fn)
+
+
 @bp.get("/<int:campaign_id>/recipients")
 @permission_required("campaigns", "view")
 def recipients(campaign_id):
     campaign = scoped_campaign(campaign_id)
     query = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id)
+    group = str(request.args.get("group") or "").lower()
+    if group in RECIPIENT_GROUPS:
+        query = apply_recipient_group(query.filter(actual_recipient_filter()), group)
     if request.args.get("status"):
         query = query.filter_by(status=request.args["status"])
     search = str(request.args.get("search") or "").strip()
@@ -525,26 +570,35 @@ def replies(campaign_id):
 
 @bp.get("/<int:campaign_id>/export")
 @permission_required("campaigns", "export")
-@throttle_export
+@require_feature("campaigns.export")
+@throttle_campaign_export
 def export_campaign(campaign_id):
     campaign = scoped_campaign(campaign_id)
+    group = str(request.args.get("group") or "").lower()
+    if group and group not in RECIPIENT_GROUPS:
+        return jsonify({"message": "Unknown recipient group"}), 400
+    query = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id)
+    if group:
+        query = apply_recipient_group(query.filter(actual_recipient_filter()), group)
 
     @stream_with_context
     def rows():
-        yield "\ufeff" + csv_line([
-            "Lead", "Phone", "Template", "Message Sent", "Delivery Status", "Meta Message ID",
-            "Skip Reason", "Error Code", "Error Message", "Sent At", "Delivered At", "Read At",
-            "Reply", "Reply At",
+        yield "﻿" + csv_line([
+            "Name", "Phone", "Delivery Status", "Reason / Error", "Sent At", "Delivered At", "Read At",
+            "Reply", "Reply At", "Template", "Message Sent", "Meta Message ID",
         ])
-        for row in CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).order_by(CampaignRecipient.id).yield_per(500):
+        for row in query.order_by(CampaignRecipient.id).yield_per(500):
             yield csv_line([
-                row.recipient_name, row.recipient_phone, campaign.template_name, row.rendered_message(),
-                row.status, row.provider_message_id, row.skip_reason, row.error_code, row.error_message,
-                row.sent_at, row.delivered_at, row.read_at, row.last_reply_text, row.last_reply_at,
+                row.recipient_name, row.recipient_phone, row.status,
+                row.error_message or row.skip_reason or "",
+                ist_text(row.sent_at), ist_text(row.delivered_at), ist_text(row.read_at),
+                row.last_reply_text, ist_text(row.last_reply_at), campaign.template_name,
+                row.rendered_message(), row.provider_message_id,
             ])
-    log_activity(current_user().id, "campaign_results_exported", "campaign", campaign.id, campaign.name)
+    label = GROUP_FILE_LABELS.get(group, "results")
+    log_activity(current_user().id, "campaign_results_exported", "campaign", campaign.id, campaign.name, f"group:{group or 'all'}")
     db.session.commit()
-    return Response(rows(), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": attachment_disposition(f"campaign-{campaign.id}-results.csv")})
+    return Response(rows(), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": attachment_disposition(f"{campaign.name}-{label}.csv", f"campaign-{campaign.id}-{label}.csv")})
 
 
 def verify_internal_webhook():

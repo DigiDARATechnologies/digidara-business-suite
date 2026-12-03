@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime
 import test_whatsapp_signup as fixtures
 from extensions import db
-from models import Campaign, CampaignRecipient, Integration
+from models import Campaign, CampaignRecipient, Integration, MessageLog
 
 class MetaStatusRelayTests(unittest.TestCase):
     setUp = fixtures.WhatsAppSignupTests.setUp
@@ -35,3 +35,13 @@ class MetaStatusRelayTests(unittest.TestCase):
         r=self.seed();self.assertEqual(self.send(status="failed").status_code,200)
         self.assertEqual(r.status,"failed");self.assertEqual(r.error_code,"131049")
         self.assertEqual(r.error_message,"Meta declined delivery")
+    def test_signed_status_updates_customer_communication_without_campaign(self):
+        db.session.add(Integration(name="WhatsApp",type="whatsapp",tenant_id=1,is_active=True,config={"api_key":"fake","waba_id":"123","sender_number":"456"}))
+        log=MessageLog(tenant_id=1,recipient_type="customer",recipient_id=10,recipient_name="Customer",channel="WhatsApp",message_body="Update",status="accepted",provider_status="accepted",provider_message_id="wamid.test")
+        db.session.add(log);db.session.commit()
+        response=self.send(status="delivered")
+        self.assertEqual(response.status_code,200);self.assertEqual(response.get_json()["processed"],1)
+        self.assertEqual(log.status,"delivered");self.assertEqual(log.provider_status,"delivered")
+        response=self.send(status="failed")
+        self.assertEqual(response.status_code,200);self.assertEqual(response.get_json()["processed"],1)
+        self.assertEqual(log.status,"failed");self.assertEqual(log.error_message,"Meta error 131049: Meta declined delivery")

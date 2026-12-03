@@ -15,11 +15,22 @@ from models import (
 from permissions import has_permission
 from services.ai_tool_registry import TOOL_REGISTRY, ToolError, capability_payload, execute_action, validate_proposal, tenant_field_catalog
 from services.billing_usage_service import record_usage
+from services.entitlement_service import require_feature
+from services.usage_meter_service import meter_ai
 from security import throttle_ai_chat
 from .utils import current_tenant_id, current_user, log_activity, permission_required
 
 bp = Blueprint("ai_chat", __name__, url_prefix="/api/ai-chat")
-OPEN_LEAD_STATUSES = ("new", "contacted", "qualified")
+def open_lead_statuses():
+    """Stage keys typed "open" in this tenant's pipeline settings."""
+    from services.lead_customization_service import status_keys_by_type
+    return status_keys_by_type(current_tenant_id(), "open")
+
+
+def lost_lead_statuses():
+    """Stage keys typed "lost" in this tenant's pipeline settings."""
+    from services.lead_customization_service import status_keys_by_type
+    return status_keys_by_type(current_tenant_id(), "lost")
 TABLE_LIMIT = 100
 IST_OFFSET = timedelta(hours=5, minutes=30)
 AGENT_TOOLS = {
@@ -223,6 +234,11 @@ def resolve_plan_owner(plan, prompt):
         repaired.update(owner_id=matches[0]["id"], owner_requested=True, scope="named")
     elif len(matches) > 1:
         raise AIQueryClarification("More than one employee matched that request. Please use the employee's full CRM name.")
+    elif current_user().role == "admin" and not re.search(r"\b(?:employees?|staff|assignee|assigned to|owned by|owner)\b", text):
+        # A model may infer an employee scope even when an administrator asked
+        # for workspace-wide CRM data. Only an explicit person/scope in the
+        # user's own words is allowed to narrow the query.
+        repaired.update(owner_id=None, owner_requested=False, scope="none")
     return repaired
 
 
@@ -270,6 +286,77 @@ def apply_datetime_period(query, column, start, end):
     if end:
         query = query.filter(column < datetime.combine(end + timedelta(days=1), time.min) - IST_OFFSET)
     return query
+
+
+def wants_monthly_breakdown(prompt):
+    return bool(re.search(
+        r"\b(month(?:ly)?[- ]wise|month by month|by month|monthly (?:data|breakdown|trend|report|summary))\b",
+        normalized_prompt(prompt),
+    ))
+
+
+def monthly_lead_answer(query):
+    """Return a deterministic twelve-month CRM lead trend.
+
+    The assistant previously treated "monthly-wise" as all-time data because
+    only relative periods such as "this month" were understood.  Aggregate
+    against the already tenant/owner-scoped query so no model-generated value
+    or cross-workspace row can enter the answer.
+    """
+    today = crm_today()
+    month_cursor = today.replace(day=1)
+    for _ in range(11):
+        month_cursor = (month_cursor - timedelta(days=1)).replace(day=1)
+    range_start = datetime.combine(month_cursor, time.min) - IST_OFFSET
+    range_end = datetime.combine(today + timedelta(days=1), time.min) - IST_OFFSET
+    records = query.filter(Lead.created_at >= range_start, Lead.created_at < range_end).with_entities(
+        Lead.created_at, Lead.status,
+    ).all()
+    counts = {}
+    open_keys, lost_keys = set(open_lead_statuses()), set(lost_lead_statuses())
+    for created_at, status in records:
+        local_date = (created_at + IST_OFFSET).date()
+        key = (local_date.year, local_date.month)
+        bucket = counts.setdefault(key, {"leads": 0, "open": 0, "won": 0, "lost": 0})
+        bucket["leads"] += 1
+        if status in open_keys:
+            bucket["open"] += 1
+        elif status == "won":
+            bucket["won"] += 1
+        elif status in lost_keys:
+            bucket["lost"] += 1
+
+    rows = []
+    cursor = month_cursor
+    while cursor <= today.replace(day=1):
+        values = counts.get((cursor.year, cursor.month), {})
+        rows.append({
+            "month": cursor.strftime("%b %Y"),
+            "leads": values.get("leads", 0),
+            "open": values.get("open", 0),
+            "won": values.get("won", 0),
+            "lost": values.get("lost", 0),
+        })
+        cursor = (cursor.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+    total = sum(row["leads"] for row in rows)
+    columns = [{"key": key, "label": label} for key, label in (
+        ("month", "Month"), ("leads", "Leads"), ("open", "Open"), ("won", "Won"), ("lost", "Lost"),
+    )]
+    points = [
+        f"{row['month']}: {row['leads']} leads, {row['open']} open, {row['won']} won and {row['lost']} lost."
+        for row in rows if row["leads"]
+    ] or ["No leads were created during the last 12 months."]
+    return result(
+        f"The CRM contains {total} leads created across the last 12 calendar months.",
+        "Monthly CRM lead data",
+        ["leads"],
+        [{"label": "Leads in 12 months", "value": total}],
+        columns,
+        rows,
+        ["Months use the CRM workspace timezone (Asia/Kolkata)."],
+        points=points,
+    )
 
 
 def wants_table(prompt):
@@ -522,15 +609,17 @@ def lead_answer(prompt, owner_id=None, owner_name=None, owner_records=False):
         query = query.filter(Lead.assigned_to.is_(None))
     if "hot" in prompt:
         query = query.filter(Lead.tag == "hot")
+    if wants_monthly_breakdown(prompt):
+        return monthly_lead_answer(query)
     total = query.count()
-    open_count = query.filter(Lead.status.in_(OPEN_LEAD_STATUSES)).count()
+    open_count = query.filter(Lead.status.in_(open_lead_statuses())).count()
     won_count = query.filter(Lead.status == "won").count()
-    lost_count = query.filter(Lead.status == "lost").count()
+    lost_count = query.filter(Lead.status.in_(lost_lead_statuses())).count()
     course_count = query.filter(Lead.lead_category == "course").count()
     internship_count = query.filter(Lead.lead_category == "internship").count()
     project_count = query.filter(Lead.lead_category.in_(("business", "project"))).count()
-    unassigned_count = query.filter(Lead.assigned_to.is_(None), Lead.status.in_(OPEN_LEAD_STATUSES)).count()
-    hot_count = query.filter(Lead.tag == "hot", Lead.status.in_(OPEN_LEAD_STATUSES)).count()
+    unassigned_count = query.filter(Lead.assigned_to.is_(None), Lead.status.in_(open_lead_statuses())).count()
+    hot_count = query.filter(Lead.tag == "hot", Lead.status.in_(open_lead_statuses())).count()
     today = crm_today()
     today_count = apply_datetime_period(query, Lead.created_at, today, today).count()
     week_count = apply_datetime_period(query, Lead.created_at, today - timedelta(days=today.weekday()), today).count()
@@ -602,7 +691,7 @@ def conversion_answer(prompt, owner_id=None, owner_name=None):
         query = query.filter(Lead.lead_category.in_(("business", "project")))
     total = query.count()
     won = query.filter(Lead.status == "won").count()
-    lost = query.filter(Lead.status == "lost").count()
+    lost = query.filter(Lead.status.in_(lost_lead_statuses())).count()
     rate = round(won / total * 100, 1) if total else 0
     metrics = [{"label": "Leads", "value": total}, {"label": "Won", "value": won}, {"label": "Lost", "value": lost}, {"label": "Conversion", "value": f"{rate}%"}]
     categories = (("Course", ("course",)), ("Internship", ("internship",)), ("Projects", ("business", "project")))
@@ -610,7 +699,7 @@ def conversion_answer(prompt, owner_id=None, owner_name=None):
     for name, values in categories:
         category_total = query.filter(Lead.lead_category.in_(values)).count()
         category_won = query.filter(Lead.lead_category.in_(values), Lead.status == "won").count()
-        rows.append({"segment": name, "leads": category_total, "won": category_won, "lost": query.filter(Lead.lead_category.in_(values), Lead.status == "lost").count(), "conversion": f"{round(category_won / category_total * 100, 1) if category_total else 0}%"})
+        rows.append({"segment": name, "leads": category_total, "won": category_won, "lost": query.filter(Lead.lead_category.in_(values), Lead.status.in_(lost_lead_statuses())).count(), "conversion": f"{round(category_won / category_total * 100, 1) if category_total else 0}%"})
     columns = [{"key": "segment", "label": "Business line"}, {"key": "leads", "label": "Leads"}, {"key": "won", "label": "Won"}, {"key": "lost", "label": "Lost"}, {"key": "conversion", "label": "Conversion"}]
     points = [f"{row['segment']}: {row['leads']} leads, {row['won']} won, {row['lost']} lost, {row['conversion']} conversion." for row in rows]
     best = max(rows, key=lambda row: float(row["conversion"].rstrip("%")))
@@ -637,7 +726,7 @@ def demand_answer(prompt, owner_id=None, owner_name=None):
         segment = query.filter(Lead.lead_category.in_(categories))
         total = segment.count()
         won = segment.filter(Lead.status == "won").count()
-        rows.append({"segment": name, "leads": total, "open": segment.filter(Lead.status.in_(OPEN_LEAD_STATUSES)).count(), "won": won, "lost": segment.filter(Lead.status == "lost").count(), "conversion": f"{round(won / total * 100, 1) if total else 0}%"})
+        rows.append({"segment": name, "leads": total, "open": segment.filter(Lead.status.in_(open_lead_statuses())).count(), "won": won, "lost": segment.filter(Lead.status.in_(lost_lead_statuses())).count(), "conversion": f"{round(won / total * 100, 1) if total else 0}%"})
     leading = max(rows, key=lambda row: row["leads"])
     metrics = [{"label": "Academic demand", "value": rows[0]["leads"] + rows[1]["leads"]}, {"label": "Project demand", "value": rows[2]["leads"]}, {"label": "Highest demand", "value": leading["segment"]}]
     columns = [{"key": "segment", "label": "Business line"}, {"key": "leads", "label": "Leads"}, {"key": "open", "label": "Open"}, {"key": "won", "label": "Won"}, {"key": "lost", "label": "Lost"}, {"key": "conversion", "label": "Conversion"}]
@@ -651,7 +740,7 @@ def neutral_sales_answer(query, prompt, label, owner_name=None):
     from services.lead_customization_service import config_for_tenant, configured_category_rows
     total = query.count()
     won = query.filter(Lead.status == "won").count()
-    lost = query.filter(Lead.status == "lost").count()
+    lost = query.filter(Lead.status.in_(lost_lead_statuses())).count()
     rate = round(won / max(total, 1) * 100, 1)
     rows = configured_category_rows(query, config_for_tenant(current_tenant_id()))
     columns = [{"key": key, "label": title} for key, title in (("name", "Category"), ("leads", "Leads"), ("won", "Won"), ("lost", "Lost"), ("conversion_rate", "Conversion %"))]
@@ -1139,11 +1228,11 @@ def overview_answer(prompt):
     won = leads.filter(Lead.status == "won").count()
     metrics = [
         {"label": "Total leads", "value": total},
-        {"label": "Open leads", "value": leads.filter(Lead.status.in_(OPEN_LEAD_STATUSES)).count()},
+        {"label": "Open leads", "value": leads.filter(Lead.status.in_(open_lead_statuses())).count()},
         {"label": "Conversion", "value": f"{round(won / total * 100, 1) if total else 0}%"},
         {"label": "Active customers", "value": customers.filter(Customer.status == "active").count()},
         {"label": "Overdue tasks", "value": tasks.filter(Task.status != "done", Task.due_date < crm_today()).count()},
-        {"label": "Unassigned leads", "value": leads.filter(Lead.assigned_to.is_(None), Lead.status.in_(OPEN_LEAD_STATUSES)).count()},
+        {"label": "Unassigned leads", "value": leads.filter(Lead.assigned_to.is_(None), Lead.status.in_(open_lead_statuses())).count()},
     ]
     rows = [
         {"area": "Academic leads", "count": leads.filter(Lead.lead_category.in_(("course", "internship"))).count(), "owner_action": "Review open course and internship demand"},
@@ -2673,7 +2762,7 @@ def welcome():
     company = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
     lead_query = scoped_query(Lead)
     task_query = scoped_query(Task)
-    open_leads = lead_query.filter(Lead.status.in_(OPEN_LEAD_STATUSES)).count() if has_permission(user, "leads", "view") else None
+    open_leads = lead_query.filter(Lead.status.in_(open_lead_statuses())).count() if has_permission(user, "leads", "view") else None
     overdue = task_query.filter(Task.status != "done", Task.due_date < crm_today()).count() if has_permission(user, "tasks", "view") else None
     hour = datetime.now().hour
     greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
@@ -2748,6 +2837,8 @@ def action_detail(action_id):
 
 @bp.post("/actions/<int:action_id>/confirm")
 @permission_required("ai_chat", "ask")
+@require_feature("ai.confirmed_actions")
+@meter_ai("confirmed_crm_action")
 def confirm_action(action_id):
     action = _action_or_404(action_id)
     if not action: return jsonify({"message": "Action not found."}), 404
@@ -2926,6 +3017,7 @@ def delete_conversation(conversation_id):
 @bp.post("/ask")
 @permission_required("ai_chat", "ask")
 @throttle_ai_chat
+@meter_ai("assistant_question")
 def ask():
     payload = request.get_json() or {}
     prompt = (payload.get("prompt") or "Summarize CRM").strip()

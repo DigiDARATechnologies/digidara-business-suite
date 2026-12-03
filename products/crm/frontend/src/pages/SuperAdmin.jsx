@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { IconBuilding, IconCalendarPlus, IconRecycle, IconRestore, IconSearch, IconShieldCheck, IconTrash, IconUsers } from "@tabler/icons-react";
-import api from "../api/client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { IconBuilding, IconCalendarPlus, IconChartBar, IconLock, IconRecycle, IconRestore, IconSearch, IconSettings, IconShieldCheck, IconTable, IconTrash, IconUsers } from "@tabler/icons-react";
+import SuperAdminLock from "../components/superAdmin/SuperAdminLock.jsx";
+import SuperAdminDashboard from "../components/superAdmin/SuperAdminDashboard.jsx";
+import TenantDetailsTab from "../components/superAdmin/TenantDetailsTab.jsx";
+import { adminApi, clearUnlock, isLockedError, unlockExpiresAt } from "../utils/superAdminSession.js";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 
-const PLAN_NAMES = { starter: "Basic", pro: "Pro", premium: "Premium" };
+const PLAN_NAMES = { starter: "Starter", growth: "Growth", pro: "Pro", business: "Business", premium: "Legacy Premium" };
 const STATUS_TONES = { active: "teal", trialing: "amber", exempt: "teal", expired: "red", cancelled: "red", halted: "red", past_due: "amber" };
 
 function localDateTime(value) {
@@ -24,16 +27,102 @@ function apiDateTime(value) {
 
 function draftFor(tenant) {
   return {
-    plan_code: tenant.plan_code === "premium" || tenant.plan_code === "pro" ? tenant.plan_code : "starter",
+    plan_code: ["starter", "growth", "pro", "business"].includes(tenant.plan_code) ? tenant.plan_code : "starter",
     subscription_status: tenant.billing_exempt ? "active" : (tenant.stored_subscription_status || "active"),
     current_period_end: localDateTime(tenant.current_period_end),
-    extra_user_count: tenant.extra_user_count || 0,
     billing_exempt: Boolean(tenant.billing_exempt),
     billing_exemption_reason: tenant.billing_exemption_reason || "Granted by DigiDARA Super Admin",
   };
 }
 
+const TABS = [
+  ["dashboard", "Dashboard", IconChartBar],
+  ["tenants", "Tenant Details", IconTable],
+  ["manage", "Manage tenants", IconSettings],
+];
+
 export default function SuperAdmin() {
+  const [session, setSession] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [tab, setTab] = useState("dashboard");
+  const [openTenantId, setOpenTenantId] = useState(null);
+  const [expiresAt, setExpiresAt] = useState(unlockExpiresAt());
+  const [now, setNow] = useState(Date.now());
+
+  const checkSession = useCallback(async () => {
+    try {
+      const { data } = await adminApi.get("/super-admin/session");
+      if (!data.unlocked) clearUnlock();
+      setExpiresAt(data.unlocked ? unlockExpiresAt() : 0);
+      setSession(data);
+    } catch {
+      setSession({ configured: false, unlocked: false, unlock_minutes: 30, error: true });
+    }
+  }, []);
+
+  useEffect(() => { checkSession(); }, [checkSession]);
+
+  const lockNow = useCallback((message = "") => {
+    clearUnlock();
+    setExpiresAt(0);
+    setNotice(message);
+    setSession((current) => (current ? { ...current, unlocked: false } : current));
+  }, []);
+
+  // True when the server says the console is locked (expired or revoked).
+  const handleLocked = useCallback((error) => {
+    if (!isLockedError(error)) return false;
+    lockNow("Your Super Admin session ended. Log in again to continue.");
+    return true;
+  }, [lockNow]);
+
+  useEffect(() => {
+    if (!expiresAt) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= expiresAt) lockNow("Locked automatically after the time limit. Log in again to continue.");
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [expiresAt, lockNow]);
+
+  const lockClicked = async () => {
+    try { await adminApi.post("/super-admin/lock"); } catch { /* lock locally regardless */ }
+    lockNow("Super Admin locked.");
+  };
+
+  const openTenant = useCallback((id) => { setOpenTenantId(id); setTab("tenants"); }, []);
+  const clearOpenTenant = useCallback(() => setOpenTenantId(null), []);
+
+  if (!session) return <div className="page super-admin-page"><div className="boot">Checking Super Admin access...</div></div>;
+  if (session.error) return <div className="page super-admin-page"><div className="empty">Super Admin access could not be checked. Refresh the page.</div></div>;
+  if (!session.unlocked) {
+    return <div className="page super-admin-page">
+      <SuperAdminLock configured={session.configured} minutes={session.unlock_minutes} notice={notice}
+        onUnlocked={() => { setNotice(""); setNow(Date.now()); setExpiresAt(unlockExpiresAt()); setSession({ ...session, unlocked: true }); }} />
+    </div>;
+  }
+
+  const remaining = Math.max(1, Math.min(session.unlock_minutes || 30, Math.ceil((expiresAt - now) / 60000)));
+  return <div className="page super-admin-page">
+    <section className="super-admin-hero">
+      <div><span>DIGIDARA INTERNAL</span><div className="title-with-explanation"><h2>Super Admin</h2><HoverExplanation label="About Super Admin">Every workspace, owner, plan and payment. Visible only after the separate Super Admin login.</HoverExplanation></div></div>
+      <div className="super-admin-hero-actions">
+        <Badge tone="teal"><IconShieldCheck size={16} /> Unlocked: {remaining} min left</Badge>
+        <button type="button" className="super-admin-lock-btn" onClick={lockClicked}><IconLock size={16} /> Lock</button>
+      </div>
+    </section>
+    <div className="super-admin-tabs" role="tablist" aria-label="Super Admin sections">
+      {TABS.map(([key, label, Icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}><Icon size={17} /> {label}</button>)}
+    </div>
+    {tab === "dashboard" && <SuperAdminDashboard onLocked={handleLocked} onOpenTenant={openTenant} />}
+    {tab === "tenants" && <TenantDetailsTab onLocked={handleLocked} openTenantId={openTenantId} onOpened={clearOpenTenant} />}
+    {tab === "manage" && <TenantManager onLocked={handleLocked} />}
+  </div>;
+}
+
+/** The original tenant access console: plan, expiry, exemption, suspend, recycle, delete. */
+function TenantManager({ onLocked }) {
   const [tenants, setTenants] = useState([]);
   const [deletedTenants, setDeletedTenants] = useState([]);
   const [plans, setPlans] = useState([]);
@@ -46,7 +135,7 @@ export default function SuperAdmin() {
 
   const load = async (mode = view, keepId = selectedId) => {
     try {
-      const { data } = await api.get("/super-admin/tenants");
+      const { data } = await adminApi.get("/super-admin/tenants");
       const activeRows = data.tenants || [];
       const deletedRows = data.deleted_tenants || [];
       setTenants(activeRows);
@@ -57,6 +146,7 @@ export default function SuperAdmin() {
       setSelectedId(selected?.id || null);
       setDraft(selected ? draftFor(selected) : null);
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Could not load tenants." });
     }
   };
@@ -90,11 +180,12 @@ export default function SuperAdmin() {
     if (!selected) return;
     setBusy(operation);
     try {
-      const { data } = await api.patch(`/super-admin/tenants/${selected.id}`, payload);
+      const { data } = await adminApi.patch(`/super-admin/tenants/${selected.id}`, payload);
       setTenants((rows) => rows.map((tenant) => tenant.id === data.tenant.id ? data.tenant : tenant));
       setDraft(draftFor(data.tenant));
       setToast({ type: "success", message: data.message });
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Tenant access could not be updated." });
     } finally {
       setBusy("");
@@ -107,7 +198,6 @@ export default function SuperAdmin() {
       plan_code: draft.plan_code,
       subscription_status: draft.subscription_status,
       current_period_end: apiDateTime(draft.current_period_end),
-      extra_user_count: Number(draft.extra_user_count || 0),
       billing_exempt: draft.billing_exempt,
       billing_exemption_reason: draft.billing_exemption_reason,
     });
@@ -127,10 +217,11 @@ export default function SuperAdmin() {
     if (!selected || !window.confirm(`Move ${selected.name} to the Recycle Bin? Every user in this workspace will immediately lose CRM access.`)) return;
     setBusy("recycle");
     try {
-      const { data } = await api.delete(`/super-admin/tenants/${selected.id}`);
+      const { data } = await adminApi.delete(`/super-admin/tenants/${selected.id}`);
       setToast({ type: "success", message: data.message });
       await load("active", null);
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Tenant could not be moved to the Recycle Bin." });
     } finally {
       setBusy("");
@@ -141,10 +232,11 @@ export default function SuperAdmin() {
     if (!selected) return;
     setBusy("restore");
     try {
-      const { data } = await api.post(`/super-admin/tenants/${selected.id}/restore`);
+      const { data } = await adminApi.post(`/super-admin/tenants/${selected.id}/restore`);
       setToast({ type: "success", message: data.message });
       await load("recycle", null);
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Tenant could not be restored." });
     } finally {
       setBusy("");
@@ -157,10 +249,11 @@ export default function SuperAdmin() {
     if (confirmation === null) return;
     setBusy("permanent-delete");
     try {
-      const { data } = await api.delete(`/super-admin/tenants/${selected.id}/permanent`, { data: { confirm_slug: confirmation.trim() } });
+      const { data } = await adminApi.delete(`/super-admin/tenants/${selected.id}/permanent`, { data: { confirm_slug: confirmation.trim() } });
       setToast({ type: "success", message: data.message });
       await load("recycle", null);
     } catch (error) {
+      if (onLocked(error)) return;
       setToast({ type: "error", message: error.response?.data?.message || "Tenant could not be permanently deleted." });
     } finally {
       setBusy("");
@@ -171,12 +264,7 @@ export default function SuperAdmin() {
   const activeTenants = tenants.filter((tenant) => tenant.tenant_status === "active").length;
   const trials = tenants.filter((tenant) => tenant.subscription_status === "trialing").length;
 
-  return <div className="page super-admin-page">
-    <section className="super-admin-hero">
-      <div><span>DIGIDARA INTERNAL</span><div className="title-with-explanation"><h2>Tenant access control</h2><HoverExplanation label="About tenant access control">Manage every CRM workspace, registered account, plan and expiration from one protected console.</HoverExplanation></div></div>
-      <Badge tone="teal"><IconShieldCheck size={16} /> Super Admin</Badge>
-    </section>
-
+  return <div className="super-admin-manage">
     <div className="super-admin-summary">
       <Card><IconBuilding /><span>Current tenants</span><strong>{tenants.length}</strong></Card>
       <Card><IconShieldCheck /><span>Active tenants</span><strong>{activeTenants}</strong></Card>
@@ -227,10 +315,9 @@ export default function SuperAdmin() {
           <div className="tenant-admin-title"><div><span>Workspace #{selected.id}</span><h2>{selected.name}</h2><p>{selected.slug}</p></div><div><Badge tone={selected.tenant_status === "active" ? "teal" : "red"}>{selected.tenant_status}</Badge><Badge tone={STATUS_TONES[selected.subscription_status] || "amber"}>{selected.subscription_status}</Badge></div></div>
           <form className="tenant-plan-form" onSubmit={save}>
             <label><span>CRM plan</span><select value={draft.plan_code} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, plan_code: event.target.value })}>{plans.map((plan) => <option value={plan.code} key={plan.code}>{plan.name}</option>)}</select></label>
-            <label><span>Access status</span><select value={draft.subscription_status} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, subscription_status: event.target.value })}><option value="trialing">Trial</option><option value="active">Active</option><option value="past_due">Payment due</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option><option value="halted">Payment failed</option></select></label>
+            <label><span>Access status</span><select value={draft.subscription_status} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, subscription_status: event.target.value })}><option value="trialing">Trial</option><option value="active">Active</option><option value="past_due">Payment due</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option><option value="halted">Payment failed</option><option value="suspended">Suspended</option></select></label>
             <label><span>Expiration</span><input type="datetime-local" value={draft.current_period_end} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, current_period_end: event.target.value })} /></label>
-            <label><span>Additional licenses</span><input type="number" min="0" max="1000" value={draft.extra_user_count} onChange={(event) => setDraft({ ...draft, extra_user_count: event.target.value })} /></label>
-            <label className="tenant-exemption"><input type="checkbox" checked={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, billing_exempt: event.target.checked })} /><span><strong>Internal-company exemption</strong><small>Grants full Premium access without expiration.</small></span></label>
+            <label className="tenant-exemption"><input type="checkbox" checked={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, billing_exempt: event.target.checked })} /><span><strong>Internal-company exemption</strong><small>Grants full Business access without expiration.</small></span></label>
             {draft.billing_exempt && <label className="wide"><span>Exemption reason</span><input value={draft.billing_exemption_reason} onChange={(event) => setDraft({ ...draft, billing_exemption_reason: event.target.value })} /></label>}
             <div className="tenant-plan-actions wide"><Button disabled={Boolean(busy)}>{busy === "save" ? "Saving..." : "Save plan & access"}</Button><Button type="button" variant="secondary" disabled={Boolean(busy) || selected.billing_exempt} onClick={() => extend(3)}>Extend 3 days</Button><Button type="button" variant="secondary" disabled={Boolean(busy) || selected.billing_exempt} onClick={() => extend(30)}>Extend 30 days</Button><button type="button" className="danger-btn" disabled={Boolean(busy) || selected.billing_exempt} onClick={expire}>Expire now</button></div>
           </form>
@@ -239,7 +326,7 @@ export default function SuperAdmin() {
         </Card>
 
         <div className="tenant-admin-metrics">
-          <Card><span>Users</span><strong>{selected.usage.users}{selected.limits.users == null ? "" : ` / ${selected.limits.users}`}</strong><small>{selected.extra_user_count} extra</small></Card>
+          <Card><span>Users</span><strong>{selected.usage.users}{selected.limits.users == null ? "" : ` / ${selected.limits.users}`}</strong><small>1 Admin + 1 Employee</small></Card>
           <Card><span>Workflows</span><strong>{selected.usage.workflows}{selected.limits.workflows == null ? "" : ` / ${selected.limits.workflows}`}</strong></Card>
           <Card><span>Lead sources</span><strong>{selected.usage.sources}{selected.limits.sources == null ? "" : ` / ${selected.limits.sources}`}</strong></Card>
           <Card><span>Provider charges</span><strong>₹{((selected.provider_usage.total_charge_paise || 0) / 100).toLocaleString("en-IN")}</strong><small>{selected.provider_usage.period}</small></Card>

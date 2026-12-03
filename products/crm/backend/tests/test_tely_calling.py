@@ -152,6 +152,101 @@ class TelyCallingTestCase(unittest.TestCase):
         response = self._post_event({"event": "call.completed", "data": {"crm_lead_id": str(self.lead.id)}})
         self.assertEqual(response.status_code, 404)
 
+    # ---- call record, recording and AI data stored in the CRM -------------
+
+    def _call_record(self):
+        from models.lead_call import LeadCall
+        return LeadCall.query.filter_by(lead_id=self.lead.id, caller_id="tely").one()
+
+    @patch("routes.integrations.requests.post")
+    def test_started_call_creates_timeline_card(self, post):
+        post.return_value = MagicMock(ok=True, status_code=200, json=lambda: {"call_id": "c-10"})
+        self.client.post(f"/api/integrations/leads/{self.lead.id}/tely-call", headers=self._auth(self.admin))
+        call = self._call_record()
+        self.assertEqual((call.staff_id, call.status, call.ended_at), (self.admin.id, "ringing_staff", None))
+        timeline = self.client.get(f"/api/leads/{self.lead.id}/timeline", headers=self._auth(self.admin)).get_json()
+        card = next(item for item in timeline if item["kind"] == "call")
+        self.assertEqual((card["title"], card["call"]["provider"]), ("Tely call", "tely"))
+        # A Tely call in progress never locks the drawer or reaches Plivo controls.
+        active = self.client.get(f"/api/leads/{self.lead.id}/calls/active", headers=self._auth(self.admin)).get_json()
+        self.assertIsNone(active["call"])
+        end = self.client.post(f"/api/leads/{self.lead.id}/calls/{call.id}/end", headers=self._auth(self.admin))
+        self.assertEqual(end.status_code, 409)
+
+    def test_full_call_lifecycle_is_stored(self):
+        lead_id = str(self.lead.id)
+        self._post_event({"event": "call.answered", "data": {"call_id": "c-11", "crm_lead_id": lead_id, "staff_email": "owner@example.com"}})
+        self._post_event({"event": "call.completed", "data": {"call_id": "c-11", "crm_lead_id": lead_id, "duration": 95}})
+        self._post_event({"event": "recording.ready", "data": {"call_id": "c-11", "crm_lead_id": lead_id,
+                                                               "recording_url": "https://media.tely.example/r/c-11.mp3?sig=x"}})
+        self._post_event({"event": "ai.completed", "data": {
+            "call_id": "c-11", "crm_lead_id": lead_id, "summary": "Wants the weekend batch.",
+            "overall_score": 82, "lead_temperature": "hot", "next_action": "Send fee details",
+            "transcript": [{"speaker": "staff", "text": "Hello"}, {"speaker": "customer", "text": "Vanakkam"}],
+        }})
+        call = self._call_record()
+        self.assertEqual((call.status, call.duration_seconds, call.staff_id), ("completed", 95, self.admin.id))
+        self.assertIsNotNone(call.ended_at)
+        self.assertEqual((call.recording_status, call.recording_path), ("pending", "https://media.tely.example/r/c-11.mp3?sig=x"))
+        self.assertEqual(call.transcript, "Staff: Hello\nCustomer: Vanakkam")
+        public = call.public()
+        self.assertEqual(public["processing_status"], "completed")
+        self.assertEqual(public["analysis"]["summary"], "Wants the weekend batch.")
+        self.assertEqual(public["analysis"]["Lead temperature"], "Hot")
+        self.assertEqual(public["analysis"]["Call score"], "82")
+        meta = json.loads(ActivityLog.query.filter_by(action="tely_recording_ready").one().meta)
+        self.assertNotIn("recording_url", meta)  # Signed media links are not copied into activity logs.
+
+    def test_missed_call_has_no_recording(self):
+        self._post_event({"event": "call.missed", "data": {"call_id": "c-12", "crm_lead_id": str(self.lead.id)}})
+        call = self._call_record()
+        self.assertEqual((call.status, call.recording_status, call.processing_status), ("no_answer", "unavailable", "not_applicable"))
+
+    def _pending_recording(self, url="https://media.tely.example/r/c-13.mp3?sig=x"):
+        self._post_event({"event": "recording.ready", "data": {"call_id": "c-13", "crm_lead_id": str(self.lead.id), "recording_url": url}})
+        return self._call_record()
+
+    def test_worker_copies_recording_and_serves_it_privately(self):
+        import tempfile
+        from services import tely_call_service
+
+        call = self._pending_recording()
+        response = MagicMock(status_code=200, headers={"Content-Type": "audio/mpeg"})
+        response.iter_content.return_value = [b"ID3fake-mp3-audio"]
+        response.__enter__ = lambda s: s
+        response.__exit__ = lambda *a: False
+        with tempfile.TemporaryDirectory() as folder:
+            self.app.config["CRM_CALL_RECORDING_DIR"] = folder
+            with patch("services.tely_call_service.socket.getaddrinfo", return_value=[(None, None, None, None, ("93.184.216.34", 443))]), \
+                 patch("services.tely_call_service.requests.get", return_value=response) as get:
+                self.assertEqual(tely_call_service.process_tely_downloads(), 1)
+            self.assertNotIn("X-API-Key", get.call_args.kwargs["headers"])  # Key only goes to Tely's own host.
+            call = self._call_record()
+            self.assertEqual(call.recording_status, "ready")
+            self.assertTrue(call.recording_path.startswith(folder) and call.recording_path.endswith(".mp3"))
+            audio = self.client.get(f"/api/leads/{self.lead.id}/calls/{call.id}/recording", headers=self._auth(self.admin))
+            self.assertEqual((audio.status_code, audio.mimetype, audio.data), (200, "audio/mpeg", b"ID3fake-mp3-audio"))
+            self.assertEqual(audio.headers["Cache-Control"], "private, no-store")
+            audio.close()
+            other = self.client.get(f"/api/leads/{self.lead.id}/calls/{call.id}/recording", headers=self._auth(self.other_admin))
+            self.assertEqual(other.status_code, 404)
+
+    def test_recording_on_private_address_is_refused(self):
+        from services import tely_call_service
+
+        self._pending_recording("https://internal.example/r.mp3")
+        with patch("services.tely_call_service.socket.getaddrinfo", return_value=[(None, None, None, None, ("10.0.0.5", 443))]), \
+             patch("services.tely_call_service.requests.get") as get:
+            for _ in range(tely_call_service.MAX_DOWNLOAD_ATTEMPTS):
+                call = self._call_record()
+                call.job_due_at = call.job_due_at.replace(year=2000)
+                db.session.commit()
+                tely_call_service.process_tely_downloads()
+            get.assert_not_called()
+        call = self._call_record()
+        self.assertEqual(call.recording_status, "failed")
+        self.assertEqual(call.recording_path, "https://internal.example/r.mp3")
+
     def test_admin_sees_webhook_url(self):
         data = self.client.get("/api/integrations/tely", headers=self._auth(self.admin)).get_json()
         self.assertTrue(data["enabled"])

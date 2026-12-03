@@ -197,6 +197,37 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(row["assigned_to"], self.staff.id)
         self.assertEqual(row["assigned_name"], self.staff.name)
 
+    @patch("routes.leads.send_lead_assignment_notification")
+    def test_edited_name_and_assignee_are_not_masked_by_stale_custom_copies(self, _notify):
+        lead = Lead(
+            name="Old Name", phone="9000000044", service="Internship", lead_category="internship",
+            internship_name="Internship", source="whatsapp", status="new", tenant_id=1,
+            custom_fields_json='{"name":"Old Name","assigned_to":null,"status":"new"}',
+        )
+        db.session.add(lead)
+        db.session.commit()
+        row = next(item for item in self.client.get("/api/leads/", headers=self.admin_headers).get_json()["items"] if item["id"] == lead.id)
+
+        # The Leads page sends the whole lead back with the edited values.
+        response = self.client.put(
+            f"/api/leads/{lead.id}",
+            json={**row, "name": "New Name", "assigned_to": self.staff.id, "status": "contacted"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["name"], "New Name")
+        self.assertEqual(response.get_json()["assigned_to"], self.staff.id)
+        listed = next(item for item in self.client.get("/api/leads/", headers=self.admin_headers).get_json()["items"] if item["id"] == lead.id)
+        self.assertEqual((listed["name"], listed["assigned_to"], listed["assigned_name"], listed["status"]),
+                         ("New Name", self.staff.id, self.staff.name, "contacted"))
+        pipeline = self.client.get("/api/leads/pipeline", headers=self.admin_headers)
+        if pipeline.status_code == 200:
+            card = next(item for items in pipeline.get_json().values() for item in items if item["id"] == lead.id)
+            self.assertEqual((card["name"], card["assigned_to"]), ("New Name", self.staff.id))
+        db.session.expire_all()
+        self.assertNotIn("name", db.session.get(Lead, lead.id).custom_fields_json)
+
     @patch("services.lead_assignment_service.send_whatsapp_template")
     def test_assignment_notification_uses_meta_template_and_logs_delivery(self, send_template):
         send_template.return_value = {"ok": True, "data": {"messages": [{"id": "wamid.test"}]}}
@@ -272,12 +303,13 @@ class LeadAssignmentTestCase(unittest.TestCase):
             headers=self.admin_headers,
         )
 
-        self.assertEqual(missing.status_code, 400)
-        self.assertIn("Choose a Why Lost category", missing.get_json()["message"])
+        # Why Lost is optional.
+        self.assertEqual(missing.status_code, 200)
+        self.assertIsNone(missing.get_json()["lost_reason"])
         self.assertEqual(selected.status_code, 200)
         self.assertEqual(selected.get_json()["lost_reason"], "Payment too high")
 
-    def test_other_loss_category_requires_and_preserves_details(self):
+    def test_other_loss_category_preserves_optional_details(self):
         lead = Lead(name="Other Loss", phone="9000000064", service="Course", assigned_to=self.staff.id, tenant_id=1)
         db.session.add(lead)
         db.session.commit()
@@ -293,7 +325,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
             headers=self.admin_headers,
         )
 
-        self.assertEqual(missing_detail.status_code, 400)
+        self.assertEqual(missing_detail.status_code, 200)
         self.assertEqual(saved.status_code, 200)
         self.assertEqual(saved.get_json()["lost_reason_detail"], "Relocating overseas")
 

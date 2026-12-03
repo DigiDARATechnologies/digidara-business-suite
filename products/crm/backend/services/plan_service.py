@@ -1,7 +1,8 @@
-"""CRM plans and plan limits (approved per-license pricing, Oct 2026).
+"""Legacy plan adapter and coarse endpoint compatibility checks.
 
 Basic / Pro / Premium, priced per active user license; prices exclude GST.
-New and transitioned workspaces get a 7-day trial with Premium limits. The
+New catalogue workspaces get a 7-day Growth trial. Legacy workspaces retain
+their existing access until an authorized catalogue assignment is made. The
 verified DigiDARA company workspace is explicitly exempt. A trial that has
 ended, or a cancelled/unpaid plan, makes the workspace read-only until a plan
 is chosen (billing, login and settings still work).
@@ -15,7 +16,7 @@ import os
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
-TRIAL_DAYS = 7
+TRIAL_DAYS = 7  # legacy_v1 and catalogue v2 both use seven days.
 INTERNAL_COMPANY_EMAIL = os.getenv("CRM_INTERNAL_BILLING_EMAIL", "digidaratechnologies@gmail.com").strip().lower()
 
 PLAN_CATALOG: list[dict[str, Any]] = [
@@ -94,7 +95,11 @@ BLUEPRINT_RULES: dict[str, tuple[str, str]] = {
 }
 
 # Still allowed while a workspace is read-only (ended trial / no paid plan).
-READ_ONLY_ALLOWED_PREFIXES = ("/api/auth", "/api/account", "/api/billing", "/api/settings", "/api/health")
+READ_ONLY_ALLOWED_PREFIXES = ("/api/auth", "/api/account", "/api/billing", "/api/razorpay", "/api/settings", "/api/health")
+# Still allowed once a workspace is locked: sign-in/out, billing and webhooks,
+# plus read-only company settings so the billing page can render its shell.
+LOCKED_ALLOWED_PREFIXES = ("/api/auth", "/api/account", "/api/billing", "/api/razorpay", "/api/health")
+LOCKED_ALLOWED_GET_PREFIXES = ("/api/settings",)
 
 
 class PlanLimitError(Exception):
@@ -106,6 +111,32 @@ class PlanLimitError(Exception):
 def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
     """The workspace's billing state and the limits that apply right now."""
     now = now or datetime.utcnow()
+    from services.subscription_catalog import CATALOGUE_VERSION, PLANS as V2_PLANS
+    if getattr(tenant, "entitlement_version", None) == CATALOGUE_VERSION:
+        from services.entitlement_service import get_active_subscription
+
+        current = get_active_subscription(tenant, now=now)
+        plan = V2_PLANS.get(current["plan_code"], V2_PLANS["starter"])
+        features = plan["features"]
+        return {
+            "status": current["status"],
+            "plan_code": current["plan_code"],
+            "read_only": current["read_only"],
+            "locked": current["locked"],
+            "access": current["access"],
+            "period_end": current["period_end"],
+            "limits": {
+                "users": plan["limits"]["active_users"],
+                "workflows": plan["limits"]["workflows"],
+                "sources": None,
+                "campaigns": "campaigns.manage" in features,
+                "ai_scoring": "ai.lead_scoring" in features,
+                "ai_followups": "ai.followups" in features,
+                "ai_chat": "ai.assistant" in features,
+                "voice_webhooks": "integrations.voice_ai" in features,
+                "custom_roles": "employees.custom_roles" in features,
+            },
+        }
     status = getattr(tenant, "subscription_status", None) or "trialing"
     code = getattr(tenant, "plan_code", None) or "premium"
     period_end = getattr(tenant, "current_period_end", None)
@@ -115,15 +146,19 @@ def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
         from services import razorpay_service
         if razorpay_service.configured():
             status, code = "trialing", "premium"
+    from services.billing_access import evaluate, is_read_only
+
     if bool(getattr(tenant, "billing_exempt", False)):
-        return {"status": "exempt", "plan_code": "premium", "read_only": False,
+        return {"status": "exempt", "plan_code": "premium", "read_only": False, "locked": False,
+                "access": evaluate(tenant, now, status="exempt"),
                 "limits": dict(UNLIMITED), "period_end": None}
     if status == "legacy":
         status, code = "trialing", "premium"
     if status == "trialing" and period_end is None:
         created_at = getattr(tenant, "created_at", None) or now
         period_end = created_at + timedelta(days=TRIAL_DAYS)
-    expired = status in {"cancelled", "halted", "expired"} or (period_end is not None and now >= period_end)
+    access = evaluate(tenant, now, status=status, period_end=period_end)
+    expired = is_read_only(access)
     if status == "trialing":
         limits = {key: PLANS["premium"][key] for key in UNLIMITED}
     else:
@@ -132,9 +167,11 @@ def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
         if limits["users"] is not None:
             limits["users"] += max(0, int(getattr(tenant, "extra_user_count", 0) or 0))
     return {
-        "status": "expired" if expired else status,
+        "status": "expired" if expired and status not in {"cancelled", "halted", "suspended"} else status,
         "plan_code": code,
         "read_only": expired,
+        "locked": access["phase"] == "locked",
+        "access": access,
         "limits": limits,
         "period_end": period_end,
     }
@@ -142,9 +179,15 @@ def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
 
 def start_trial(tenant: Any, now: Optional[datetime] = None) -> None:
     now = now or datetime.utcnow()
-    tenant.plan_code = "premium"
+    from services.subscription_catalog import CATALOGUE_VERSION, TRIAL_DAYS as V2_TRIAL_DAYS, TRIAL_PLAN_CODE
+
+    tenant.entitlement_version = CATALOGUE_VERSION
+    tenant.plan_code = TRIAL_PLAN_CODE
     tenant.subscription_status = "trialing"
-    tenant.current_period_end = now + timedelta(days=TRIAL_DAYS)
+    tenant.subscription_started_at = now
+    tenant.current_period_end = now + timedelta(days=V2_TRIAL_DAYS)
+    tenant.trial_ends_at = tenant.current_period_end
+    tenant.extra_user_count = 0
 
 
 def apply_verified_company_exemption(tenant: Any, email: str, verified: bool, is_admin: bool = True) -> bool:
@@ -153,7 +196,9 @@ def apply_verified_company_exemption(tenant: Any, email: str, verified: bool, is
         return False
     tenant.billing_exempt = True
     tenant.billing_exemption_reason = "Verified DigiDARA company workspace"
-    tenant.plan_code = "premium"
+    from services.subscription_catalog import CATALOGUE_VERSION
+
+    tenant.plan_code = "business" if getattr(tenant, "entitlement_version", None) == CATALOGUE_VERSION else "premium"
     tenant.subscription_status = "exempt"
     tenant.current_period_end = None
     tenant.extra_user_count = 0
@@ -191,6 +236,30 @@ def available(tenant: Any, name: str, now: Optional[datetime] = None) -> bool:
 
 
 def check(tenant: Any, kind: str, name: str) -> None:
+    from services.subscription_catalog import CATALOGUE_VERSION
+    if getattr(tenant, "entitlement_version", None) == CATALOGUE_VERSION:
+        from services.entitlement_service import EntitlementError, check_limit, require_active_subscription, require_feature_access
+
+        feature_aliases = {
+            "campaigns": "campaigns.manage",
+            "ai_scoring": "ai.lead_scoring",
+            "ai_followups": "ai.followups",
+            "ai_chat": "ai.assistant",
+            "voice_webhooks": "integrations.voice_ai",
+            "custom_roles": "employees.custom_roles",
+            "workflows": "workflows.basic",
+        }
+        try:
+            require_active_subscription(tenant)
+            if kind in {"feature", "available"}:
+                require_feature_access(tenant, feature_aliases[name])
+            elif kind == "limit":
+                resource = {"users": "active_users", "workflows": "workflows"}.get(name)
+                if resource:
+                    check_limit(tenant, resource, 1)
+            return
+        except EntitlementError as exc:
+            raise PlanLimitError(str(exc), exc.code) from exc
     current = state(tenant)
     if current["read_only"]:
         raise PlanLimitError("Your trial or plan has ended. Choose a plan in Settings > Plan & Billing to continue.", "plan_expired")
@@ -225,8 +294,18 @@ def enforce_request(request: Any, tenant: Any) -> Optional[PlanLimitError]:
     if tenant is None:
         return None
     current = state(tenant)
+    if current.get("locked") and request.method != "OPTIONS" \
+            and not request.path.startswith(LOCKED_ALLOWED_PREFIXES) \
+            and not (request.method in {"GET", "HEAD"} and request.path.startswith(LOCKED_ALLOWED_GET_PREFIXES)):
+        return PlanLimitError(
+            "This workspace subscription is inactive. An administrator can restore access from Plan & Billing.",
+            "SUBSCRIPTION_LOCKED",
+        )
     if current["read_only"] and request.method not in {"GET", "HEAD", "OPTIONS"} \
             and not request.path.startswith(READ_ONLY_ALLOWED_PREFIXES):
+        if getattr(tenant, "entitlement_version", None) == "catalog_v2":
+            code = "SUBSCRIPTION_EXPIRED" if current["status"] == "expired" else "SUBSCRIPTION_REQUIRED"
+            return PlanLimitError("This workspace subscription is not active. Contact an administrator to restore access.", code)
         return PlanLimitError("Your trial or plan has ended. Choose a plan in Settings > Plan & Billing to continue.", "plan_expired")
     if request.method not in {"OPTIONS"}:
         area_rule = BLUEPRINT_RULES.get(request.blueprint or "")

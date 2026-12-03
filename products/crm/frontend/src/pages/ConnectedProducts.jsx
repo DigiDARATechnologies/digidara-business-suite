@@ -56,7 +56,7 @@ export default function ConnectedProducts({ embedded = false }) {
   const [connections, setConnections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
-  const voiceEnabled = !planLoading && planAllowsFeature(subscription, "voice_webhooks");
+  const voiceEnabled = !planLoading && planAllowsFeature(subscription, "integrations.voice_ai");
   const mayManage = user?.role === "admin" && can(user, "settings", "update");
 
   const loadConnections = useCallback(async () => {

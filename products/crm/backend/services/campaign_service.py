@@ -16,6 +16,8 @@ from services.integration_service import configured_agency_id
 from services.notification_service import notify_user_and_admins
 from services.communication_email_service import send_communication_email_copy
 from services import plan_service
+from services.entitlement_service import EntitlementError, require_feature_access
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp_template, whatsapp_recipient
 
 
@@ -196,8 +198,77 @@ def audience_analysis(user, filters=None, mapping=None, template_snapshot=None, 
     }
 
 
+# Analytics groups. Each one answers "who" for a dashboard tile and its CSV.
+# Definitions match refresh_campaign_counts so a tile and its download agree.
+RECIPIENT_GROUPS = (
+    "all", "sent", "delivered", "read", "replied", "not_delivered", "failed", "not_sent", "pending",
+)
+NOT_SENT_STATUSES = ("skipped", "opted_out", "cancelled")
+PENDING_STATUSES = ("queued", "sending", "retry", "accepted")
+
+
+def actual_recipient_filter():
+    """Exclude single test sends from campaign analytics."""
+    return or_(CampaignRecipient.skip_reason.is_(None), CampaignRecipient.skip_reason != "test_recipient")
+
+
+def apply_recipient_group(query, group):
+    group = str(group or "all").lower()
+    if group == "sent":
+        return query.filter(CampaignRecipient.sent_at.isnot(None))
+    if group == "delivered":
+        return query.filter(CampaignRecipient.delivered_at.isnot(None))
+    if group == "read":
+        return query.filter(or_(CampaignRecipient.read_at.isnot(None), CampaignRecipient.reply_count > 0))
+    if group == "replied":
+        return query.filter(CampaignRecipient.reply_count > 0)
+    if group == "not_delivered":
+        return query.filter(
+            CampaignRecipient.sent_at.isnot(None), CampaignRecipient.delivered_at.is_(None),
+            CampaignRecipient.read_at.is_(None), CampaignRecipient.reply_count == 0,
+            CampaignRecipient.status != "failed",
+        )
+    if group == "failed":
+        return query.filter(CampaignRecipient.status == "failed")
+    if group == "not_sent":
+        # A lead who received the message and then replied STOP is opted_out
+        # too; only rows that never left the CRM count as "not sent".
+        return query.filter(CampaignRecipient.status.in_(NOT_SENT_STATUSES), CampaignRecipient.sent_at.is_(None))
+    if group == "pending":
+        return query.filter(CampaignRecipient.status.in_(PENDING_STATUSES), CampaignRecipient.sent_at.is_(None))
+    return query
+
+
+def campaign_breakdown(campaign):
+    base = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).filter(actual_recipient_filter())
+    groups = {group: apply_recipient_group(base, group).count() for group in RECIPIENT_GROUPS}
+
+    def reasons(column, statuses, limit=8, unsent_only=False):
+        query = (db.session.query(column, db.func.count(CampaignRecipient.id))
+                 .filter(CampaignRecipient.tenant_id == campaign.tenant_id, CampaignRecipient.campaign_id == campaign.id)
+                 .filter(actual_recipient_filter(), CampaignRecipient.status.in_(statuses)))
+        if unsent_only:
+            query = query.filter(CampaignRecipient.sent_at.is_(None))
+        rows = (query
+                .group_by(column).order_by(db.func.count(CampaignRecipient.id).desc()).limit(limit).all())
+        return [{"reason": reason or "unknown", "count": count} for reason, count in rows]
+
+    sent = groups["sent"]
+    return {
+        "groups": groups,
+        "rates": {
+            "delivery_rate": round(groups["delivered"] / sent * 100, 1) if sent else 0,
+            "read_rate": round(groups["read"] / sent * 100, 1) if sent else 0,
+            "reply_rate": round(groups["replied"] / sent * 100, 1) if sent else 0,
+            "reach_rate": round(sent / groups["all"] * 100, 1) if groups["all"] else 0,
+        },
+        "not_sent_reasons": reasons(CampaignRecipient.skip_reason, NOT_SENT_STATUSES, unsent_only=True),
+        "failure_reasons": reasons(CampaignRecipient.error_message, ("failed",)),
+    }
+
+
 def refresh_campaign_counts(campaign):
-    actual = or_(CampaignRecipient.skip_reason.is_(None), CampaignRecipient.skip_reason != "test_recipient")
+    actual = actual_recipient_filter()
     base = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).filter(actual)
     counts = dict(db.session.query(CampaignRecipient.status, db.func.count(CampaignRecipient.id)).filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).filter(actual).group_by(CampaignRecipient.status).all())
     campaign.total_count = sum(counts.values())
@@ -259,6 +330,30 @@ def send_recipient(recipient):
         recipient.status = "failed"
         recipient.error_code = "tenant_mismatch"
         recipient.error_message = "Campaign recipient relationships must belong to the campaign workspace."
+        db.session.commit()
+        return False
+    tenant = db.session.get(Tenant, campaign.tenant_id)
+    try:
+        require_feature_access(tenant, "campaigns.manage")
+        period = datetime.utcnow().strftime("%Y%m")
+        usage_transaction = reserve_usage(
+            campaign.tenant_id,
+            "campaign_contacts",
+            1,
+            "campaign_contact_attempt",
+            f"campaign-contact:{period}:{recipient.normalized_phone}",
+            metadata={"campaign_id": campaign.id, "recipient_id": recipient.id},
+        )
+        # A contact is counted on its first provider attempt. Failed attempts
+        # and retries do not charge again because the month/phone key is stable.
+        commit_usage(usage_transaction)
+        db.session.commit()
+    except EntitlementError as exc:
+        db.session.rollback()
+        recipient = db.session.get(CampaignRecipient, recipient.id)
+        recipient.status = "failed"
+        recipient.error_code = exc.code
+        recipient.error_message = str(exc)
         db.session.commit()
         return False
     now = datetime.utcnow()
@@ -349,6 +444,11 @@ def process_due_campaigns(limit=None):
     }, synchronize_session=False)
     db.session.commit()
     eligible_tenant_ids = [tenant.id for tenant in Tenant.query.all() if plan_service.available(tenant, "campaigns", now=now)]
+    Campaign.query.filter(
+        Campaign.status.in_(["queued", "sending", "scheduled"]),
+        ~Campaign.tenant_id.in_(eligible_tenant_ids),
+    ).update({Campaign.status: "paused", Campaign.paused_at: now}, synchronize_session=False)
+    db.session.commit()
     if not eligible_tenant_ids:
         return {"processed": 0, "campaigns": 0}
     due = Campaign.query.filter(
@@ -441,20 +541,54 @@ def process_webhook_payload(payload, tenant_id=None):
                 recipient_query = CampaignRecipient.query.filter_by(provider_message_id=provider_id)
                 if tenant_id is not None: recipient_query = recipient_query.filter_by(tenant_id=tenant_id)
                 recipient = recipient_query.first()
-                if not recipient or not store_event(status_event, status, provider_id, recipient, event_time(status_event.get("timestamp"))):
-                    continue
                 when = event_time(status_event.get("timestamp"))
-                if status == "failed":
-                    error = (status_event.get("errors") or [{}])[0]
-                    recipient.status = "failed"
-                    recipient.error_code = str(error.get("code") or "")[:80] or None
-                    recipient.error_message = str(error.get("title") or error.get("message") or "Delivery failed")[:1000]
-                elif status in DELIVERY_RANK and DELIVERY_RANK[status] >= DELIVERY_RANK.get(recipient.status, 0):
-                    recipient.status = status
-                    setattr(recipient, f"{status}_at", when)
-                recipient.last_event_at = when
-                refresh_campaign_counts(recipient.campaign)
-                processed += 1
+                changed = False
+                if recipient and store_event(status_event, status, provider_id, recipient, when):
+                    if status == "failed":
+                        error = (status_event.get("errors") or [{}])[0]
+                        recipient.status = "failed"
+                        recipient.error_code = str(error.get("code") or "")[:80] or None
+                        recipient.error_message = str(error.get("title") or error.get("message") or "Delivery failed")[:1000]
+                    elif status in DELIVERY_RANK and DELIVERY_RANK[status] >= DELIVERY_RANK.get(recipient.status, 0):
+                        recipient.status = status
+                        setattr(recipient, f"{status}_at", when)
+                        # Meta can skip or reorder events; a read message was
+                        # also sent and delivered, so fill earlier milestones.
+                        for earlier in ("sent", "delivered"):
+                            if DELIVERY_RANK[earlier] < DELIVERY_RANK[status] and status in ("delivered", "read") and getattr(recipient, f"{earlier}_at") is None:
+                                setattr(recipient, f"{earlier}_at", when)
+                    recipient.last_event_at = when
+                    refresh_campaign_counts(recipient.campaign)
+                    changed = True
+
+                log_query = MessageLog.query.filter_by(provider_message_id=provider_id, channel="WhatsApp")
+                if tenant_id is not None:
+                    log_query = log_query.filter_by(tenant_id=tenant_id)
+                for message_log in log_query.all():
+                    current_status = str(message_log.provider_status or message_log.status or "").lower()
+                    message_log.provider_response = json.dumps(
+                        status_event, ensure_ascii=False, default=str,
+                    )[:16000]
+                    if status == "failed":
+                        error = (status_event.get("errors") or [{}])[0]
+                        detail = str(
+                            (error.get("error_data") or {}).get("details")
+                            or error.get("title") or error.get("message") or "Delivery failed"
+                        )
+                        code = str(error.get("code") or "").strip()
+                        message_log.status = "failed"
+                        message_log.provider_status = "failed"
+                        message_log.error_message = (
+                            f"Meta error {code}: {detail}" if code else detail
+                        )[:1000]
+                        changed = True
+                    elif status in DELIVERY_RANK and DELIVERY_RANK[status] >= DELIVERY_RANK.get(current_status, 0):
+                        message_log.status = status
+                        message_log.provider_status = status
+                        message_log.error_message = None
+                        changed = changed or status != current_status
+                if changed:
+                    processed += 1
             for message in value.get("messages", []):
                 phone = normalize_phone(message.get("from"))
                 provider_id = str(message.get("id") or "")

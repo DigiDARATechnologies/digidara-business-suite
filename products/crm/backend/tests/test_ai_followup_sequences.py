@@ -107,6 +107,38 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         self.assertEqual(delivery["whatsapp"]["status"], "accepted")
         self.assertEqual(delivery["email"]["status"], "accepted")
 
+    def test_successful_workbench_filter_includes_sent_delivered_and_read(self):
+        lead = self.lead()
+        unmatched = self.lead("warm")
+        db.session.add(AIFollowUpHistory(
+            lead_id=unmatched.id, status="failed", delivery_status="failed", sequence_step=1,
+            temperature_snapshot="hot", idempotency_key="status-filter:unmatched", tenant_id=1,
+        ))
+        for index, status in enumerate(("sent", "delivered", "read", "failed"), start=1):
+            db.session.add(AIFollowUpHistory(
+                lead_id=lead.id, status=status, delivery_status=status, sequence_step=index,
+                temperature_snapshot="hot", idempotency_key=f"status-filter:{status}", tenant_id=1,
+            ))
+        db.session.commit()
+        response = self.client.get("/api/ai-followups/workbench?status=successful", headers=self.admin_headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({row["status"] for row in response.get_json()["history"]}, {"sent", "delivered", "read"})
+
+    def test_queue_status_filter_matches_the_status_displayed_in_queue(self):
+        stopped_lead = self.lead("hot")
+        scheduled_lead = self.lead("warm", ai_next_followup_at=datetime.utcnow() + timedelta(days=1))
+        stopped_lead.ai_followup_enabled = False
+        stopped_lead.ai_followup_paused_reason = "Paused for testing"
+        db.session.commit()
+
+        response = self.client.get("/api/ai-followups/workbench?queue_status=stopped", headers=self.admin_headers)
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual([row["id"] for row in body["leads"]], [stopped_lead.id])
+        self.assertEqual(body["leads"][0]["automation_status"], "stopped")
+        self.assertNotIn(scheduled_lead.id, [row["id"] for row in body["leads"]])
+
     def test_whatsapp_failure_is_failed_and_does_not_advance(self):
         lead = self.lead()
         history = generate_for_lead(lead, self.settings)

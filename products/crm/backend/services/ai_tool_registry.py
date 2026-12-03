@@ -136,6 +136,26 @@ def _staff_scope(row, user, field="assigned_to"):
         raise ToolError("The requested record is outside your assigned scope.")
 
 
+def _reserve_capacity(tenant_id, resource_key, quantity, operation, action, user_id):
+    from services.entitlement_service import EntitlementError
+    from services.usage_meter_service import reserve
+
+    try:
+        return reserve(
+            tenant_id, resource_key, quantity, operation,
+            f"ai-action:{action.id}:{resource_key}:{operation}",
+            created_by=user_id, metadata={"ai_action_id": action.id, "tool": action.tool},
+        )
+    except EntitlementError as exc:
+        raise ToolError(f"{exc.code}: {exc}") from exc
+
+
+def _commit_capacity(transaction):
+    from services.usage_meter_service import commit
+
+    commit(transaction, count_usage=False)
+
+
 def execute_action(action, user, tenant_id):
     """Execute one already-confirmed action. Caller owns commit/rollback and audit status."""
     spec, changes = validate_proposal(action.tool, json.loads(action.payload or "{}"), user)
@@ -189,7 +209,8 @@ def execute_action(action, user, tenant_id):
             ensure_unique_lead_identity(lead)
         for key in ("expected_close_date", "travel_date"):
             if key in changes: setattr(lead, key, parse_date(changes[key]) if changes[key] else None)
-        db.session.add(lead); db.session.flush(); return lead
+        capacity = _reserve_capacity(tenant_id, "records", 1, "lead_create", action, user.id)
+        db.session.add(lead); db.session.flush(); _commit_capacity(capacity); return lead
     if tool.startswith("lead_"):
         lead = _record(Lead, tenant_id, record_id); _staff_scope(lead, user)
         if tool == "lead_delete":
@@ -198,13 +219,16 @@ def execute_action(action, user, tenant_id):
         if tool == "lead_assign": _ensure_user(int(changes["assigned_to"]), tenant_id)
         if tool == "lead_classify":
             from services.lead_scoring_service import score_and_apply_lead
-            score_and_apply_lead(lead); return lead
+            score_and_apply_lead(lead, meter_usage=False); return lead
         if tool == "lead_convert_to_customer":
             from routes.leads import customer_conversion_data
             customer_conversion_data(lead, changes.get("custom_fields"))
             lead.status, lead.probability = "won", 100
             from routes.leads import convert_won_lead_to_customer
+            existing_customer = Customer.query.filter_by(tenant_id=tenant_id, lead_id=lead.id).first()
+            capacity = None if existing_customer else _reserve_capacity(tenant_id, "records", 1, "lead_conversion", action, user.id)
             customer = convert_won_lead_to_customer(lead, changes.get("custom_fields"))
+            if capacity is not None: _commit_capacity(capacity)
             db.session.flush(); return customer
         from routes.leads import normalize_consent, normalize_lead
         from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
@@ -219,7 +243,9 @@ def execute_action(action, user, tenant_id):
             ensure_unique_lead_identity(lead)
         for key in ("expected_close_date", "travel_date"):
             if key in changes: setattr(lead, key, parse_date(changes[key]) if changes[key] else None)
-        rescore_if_changed(lead, previous_signature)
+        # The confirmed action has its own Business credit charge. Rescoring is
+        # an internal consequence and must not create a second charge.
+        rescore_if_changed(lead, previous_signature, meter_usage=False)
         if tool == "lead_assign" and old_assignee != lead.assigned_to:
             from services.lead_assignment_service import send_lead_assignment_notification
             send_lead_assignment_notification(lead, _ensure_user(int(lead.assigned_to), tenant_id))
@@ -232,8 +258,9 @@ def execute_action(action, user, tenant_id):
         from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
         validate_custom_values(changes, config_for_tenant(tenant_id), "customers", existing=customer)
         if not customer:
+            capacity = _reserve_capacity(tenant_id, "records", 1, "customer_create", action, user.id)
             customer = Customer(tenant_id=tenant_id, lead_id=lead.id, name=lead.name, phone=lead.phone, email=lead.email, company=lead.company, service=lead.service, value=lead.deal_value or 0, assigned_to=lead.assigned_to, notes=lead.notes)
-            db.session.add(customer); db.session.flush()
+            db.session.add(customer); db.session.flush(); _commit_capacity(capacity)
         apply_custom_values(customer, {"custom_fields": changes["custom_fields"]})
         return customer
     if tool.startswith("customer_"):
@@ -281,10 +308,11 @@ def execute_action(action, user, tenant_id):
         return campaign
 
     if tool == "workflow_create":
+        capacity = _reserve_capacity(tenant_id, "workflows", 1, "workflow_create", action, user.id)
         rule = WorkflowRule(tenant_id=tenant_id, created_by=user.id, name=changes["name"], entity_type=changes.get("entity_type") or "lead", trigger_type=changes.get("trigger_type") or "status_changed", actions=_json(changes.get("actions") or []), trigger_config=_json(changes.get("trigger_config") or {}), conditions=_json(changes.get("conditions") or {}), is_active=1 if changes.get("is_active", True) else 0)
         from routes.workflows import normalize
         normalize(rule, changes)
-        db.session.add(rule); db.session.flush(); return rule
+        db.session.add(rule); db.session.flush(); _commit_capacity(capacity); return rule
     if tool.startswith("workflow_"):
         rule = _record(WorkflowRule, tenant_id, record_id)
         if user.role != "admin" and rule.created_by != user.id:
@@ -305,6 +333,13 @@ def execute_action(action, user, tenant_id):
         if User.query.filter_by(tenant_id=tenant_id, email=email).first(): raise ToolError("An employee with that email already exists.")
         role_key = str(changes.get("role") or "staff").lower()
         if role_key not in {"admin", "staff"} and not Role.query.filter_by(tenant_id=tenant_id, key=role_key, is_active=1).first(): raise ToolError("Choose an active CRM role.")
+        from services.account_capacity_service import require_employee_slot, require_role_assignment
+        from services.entitlement_service import EntitlementError
+        try:
+            require_role_assignment(tenant_id, role_key)
+            require_employee_slot(tenant_id)
+        except EntitlementError as exc:
+            raise ToolError(f"{exc.code}: {exc}") from exc
         employee = User(tenant_id=tenant_id, name=changes["name"], email=email, phone=changes.get("phone"), branch=changes.get("branch"), department=changes.get("department"), role=changes.get("role") or "staff", avatar_initials="".join(x[0] for x in changes["name"].split()[:2]).upper())
         temporary_password = secrets.token_urlsafe(12)
         employee.login_id = email.split("@")[0]; employee.set_password(temporary_password); db.session.add(employee); db.session.flush()
@@ -313,13 +348,29 @@ def execute_action(action, user, tenant_id):
     if tool.startswith("employee_"):
         employee = _record(User, tenant_id, record_id)
         deactivates_employee = tool == "employee_deactivate" or _normalize_employee_active_flag(changes)
+        if employee.is_primary_admin and (deactivates_employee or changes.get("role", "admin") != "admin"):
+            raise ToolError("The primary Admin cannot be deactivated or assigned another role.")
         if employee.id == user.id and (deactivates_employee or ("role" in changes and changes["role"] != employee.role)):
             raise ToolError("You cannot deactivate or change your own role.")
         removes_admin = employee.role == "admin" and (deactivates_employee or changes.get("role", "admin") != "admin")
         if removes_admin and User.query.filter_by(tenant_id=tenant_id, role="admin", is_active=1).count() <= 1:
             raise ToolError("At least one active administrator is required.")
+        from services.account_capacity_service import require_employee_slot, require_role_assignment
+        from services.entitlement_service import EntitlementError
+        try:
+            if not employee.is_active and changes.get("is_active") == 1:
+                require_employee_slot(tenant_id, exclude_user_id=employee.id)
+            if "role" in changes:
+                require_role_assignment(tenant_id, changes["role"], user=employee)
+        except EntitlementError as exc:
+            raise ToolError(f"{exc.code}: {exc}") from exc
         if tool == "employee_deactivate": employee.is_active = 0
         else: _apply(employee, changes)
+        if not employee.is_active:
+            from models import AuthSession
+            AuthSession.query.filter_by(user_id=employee.id, revoked_at=None).update(
+                {"revoked_at": datetime.utcnow(), "revoke_reason": "employee_deactivated"}, synchronize_session=False,
+            )
         return employee
     if tool == "settings_update":
         settings = CompanySettings.query.filter_by(tenant_id=tenant_id).first()

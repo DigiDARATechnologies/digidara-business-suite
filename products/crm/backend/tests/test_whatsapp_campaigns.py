@@ -142,9 +142,10 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         text = exported.data.decode("utf-8-sig")
         rows = list(csv.reader(io.StringIO(text)))
         customization = self.client.get("/api/settings/lead-options", headers=self.headers).get_json()["lead_customization"]
+        detail_export_keys = {"phone", "email", "city", "qualification", "notes"}
         expected_headers = [
             column["label"] for column in customization["table_columns"]
-            if (column.get("visible") or column.get("key") in {"phone", "notes"}) and column.get("key") != "lead_type"
+            if (column.get("visible") or column.get("key") in detail_export_keys) and column.get("key") != "lead_type"
         ]
 
         self.assertEqual(visible["total"], 1)
@@ -152,9 +153,22 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         self.assertEqual(exported.status_code, 200)
         self.assertEqual(rows[0], expected_headers)
         self.assertIn("Phone Number", rows[0])
+        self.assertIn("Email ID", rows[0])
+        self.assertIn("City", rows[0])
+        self.assertIn("Qualification", rows[0])
         self.assertIn("Notes", rows[0])
         self.assertIn("Warm Lead", text)
         self.assertNotIn("Hot Lead", text)
+
+    def test_lead_export_converts_utc_creation_time_to_india_time(self):
+        self.warm.created_at = datetime(2026, 11, 12, 11, 30)
+        db.session.commit()
+
+        exported = self.client.get("/api/leads/export?search=Warm", headers=self.headers)
+        rows = list(csv.DictReader(io.StringIO(exported.data.decode("utf-8-sig"))))
+
+        self.assertEqual(exported.status_code, 200)
+        self.assertEqual(rows[0]["Date and Time"], "12 Nov 2026, 05:00 PM")
 
     @patch("routes.campaigns.fetch_approved_templates")
     def test_template_refresh_only_persists_approved_templates(self, fetch):
@@ -350,6 +364,59 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         # Idempotent duplicate inbound event does not increment twice.
         self.signed_webhook({"entry": [{"changes": [{"value": {"messages": [{"id": "wamid.reply", "from": "919000000001", "timestamp": "1789027300", "type": "text", "text": {"body": "STOP"}, "context": {"id": "wamid.events"}}]}}]}]})
         self.assertEqual(recipient.reply_count, 1)
+
+
+    def add_recipient(self, campaign, name, phone, status, **values):
+        row = CampaignRecipient(agency_id=2, campaign_id=campaign.id, recipient_name=name, recipient_phone=phone,
+                                normalized_phone=values.pop("normalized_phone", phone), status=status, tenant_id=1, **values)
+        db.session.add(row)
+        return row
+
+    def test_analytics_groups_and_per_group_csv_downloads(self):
+        campaign = self.create_campaign()
+        now = datetime.utcnow()
+        self.add_recipient(campaign, "Delivered Dev", "911", "delivered", sent_at=now, delivered_at=now)
+        self.add_recipient(campaign, "Read Ria", "912", "read", sent_at=now, delivered_at=now, read_at=now)
+        self.add_recipient(campaign, "Sent Sam", "913", "accepted", sent_at=now)
+        self.add_recipient(campaign, "Failed Fay", "914", "failed", error_message="Number not on WhatsApp")
+        self.add_recipient(campaign, "Skipped Sid", "915", "skipped", skip_reason="consent_required")
+        self.add_recipient(campaign, "Queued Quinn", "916", "queued")
+        # Received the message, then replied STOP: still counted as sent, never as "not sent".
+        self.add_recipient(campaign, "Stopped Stu", "917", "opted_out", sent_at=now, delivered_at=now, reply_count=1)
+        self.add_recipient(campaign, "Test recipient", "918", "accepted", sent_at=now, skip_reason="test_recipient", normalized_phone="test:x")
+        db.session.commit()
+
+        data = self.client.get(f"/api/campaigns/{campaign.id}/analytics", headers=self.headers).get_json()
+        self.assertEqual(data["groups"], {
+            "all": 7, "sent": 4, "delivered": 3, "read": 2, "replied": 1, "not_delivered": 1,
+            "failed": 1, "not_sent": 1, "pending": 1,
+        })
+        self.assertEqual(data["rates"]["delivery_rate"], 75.0)
+        self.assertEqual(data["not_sent_reasons"], [{"reason": "consent_required", "count": 1}])
+        self.assertEqual(data["failure_reasons"], [{"reason": "Number not on WhatsApp", "count": 1}])
+
+        listed = self.client.get(f"/api/campaigns/{campaign.id}/recipients?group=not_delivered", headers=self.headers).get_json()
+        self.assertEqual([row["recipient_name"] for row in listed["items"]], ["Sent Sam"])
+
+        exported = self.client.get(f"/api/campaigns/{campaign.id}/export?group=delivered", headers=self.headers)
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn("delivered.csv", exported.headers["Content-Disposition"])
+        rows = list(csv.reader(io.StringIO(exported.get_data(as_text=True).lstrip("﻿"))))
+        self.assertEqual(rows[0][:2], ["Name", "Phone"])
+        self.assertEqual(sorted(row[0] for row in rows[1:]), ["Delivered Dev", "Read Ria", "Stopped Stu"])
+        self.assertEqual(self.client.get(f"/api/campaigns/{campaign.id}/export?group=bogus", headers=self.headers).status_code, 400)
+
+    @patch("services.campaign_service.send_whatsapp_template")
+    def test_read_event_without_delivered_event_backfills_delivery(self, send):
+        send.return_value = {"ok": True, "data": {"messages": [{"id": "wamid.skip"}]}}
+        campaign = self.create_campaign()
+        self.client.post(f"/api/campaigns/{campaign.id}/launch", json={"confirmed": True}, headers=self.headers)
+        process_due_campaigns()
+        self.signed_webhook({"entry": [{"changes": [{"value": {"statuses": [{"id": "wamid.skip", "status": "read", "timestamp": "1789027200"}]}}]}]})
+        recipient = CampaignRecipient.query.filter_by(provider_message_id="wamid.skip").first()
+        self.assertIsNotNone(recipient.delivered_at)
+        db.session.refresh(campaign)
+        self.assertEqual(campaign.delivered_count, 1)
 
 
 if __name__ == "__main__":

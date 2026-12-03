@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
-import { IconArrowsDiagonal, IconBrandWhatsapp, IconBriefcase, IconChevronDown, IconCircleX, IconColumns3, IconDownload, IconEdit, IconEye, IconFileImport, IconFilter, IconFlame, IconLayoutList, IconProgress, IconTargetArrow, IconTrophy, IconMail, IconPhoneCall, IconPlus, IconSchool, IconSearch, IconSend, IconSquareCheck, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
+import { IconArrowsDiagonal, IconBrandWhatsapp, IconBriefcase, IconChevronDown, IconCircleX, IconColumns3, IconDownload, IconEdit, IconEye, IconFileImport, IconFilter, IconFlame, IconLayoutList, IconMail, IconPhoneCall, IconProgress, IconSquareCheck, IconTargetArrow, IconTrophy, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
 import api from "../api/client";
 import { pollAutomationSync } from "../utils/automationSync.js";
 import Badge from "../components/UI/Badge.jsx";
@@ -9,6 +9,7 @@ import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import KpiCard from "../components/UI/KpiCard.jsx";
 import Drawer from "../components/UI/Drawer.jsx";
+import { useLeadCall, LeadCallPanel, LeadCallCard } from "../components/shared/LeadCall.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import Modal from "../components/UI/Modal.jsx";
 import HoverExplanation from "../components/UI/HoverExplanation.jsx";
@@ -17,8 +18,9 @@ import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import { lostReasonOptions } from "../constants/leadOptions.js";
+import MultiSelectDropdown, { splitMultiValue } from "../components/UI/MultiSelectDropdown.jsx";
 import { sentenceCase } from "../utils/text.js";
-import { activeSources, fallbackLeadCustomization, fieldValue, labelMap } from "../utils/leadCustomization.js";
+import { activeSources, fallbackLeadCustomization, fieldValue, isInactiveStage, isLostStage, labelMap, registerStageTypes, stageTone, stageTypeOf } from "../utils/leadCustomization.js";
 import CustomFields, { CustomField } from "../components/shared/CustomFields.jsx";
 import CustomFilters from "../components/shared/CustomFilters.jsx";
 import { defaultValues, fieldApplies, fieldDisplay, applicableValues } from "../utils/customFields.js";
@@ -89,12 +91,13 @@ const emptyAdvanced = {
 const removedAdvancedFilterKeys = ["expected_from", "expected_to", "service", "min_value", "max_value"];
 const emptySmartFilters = {
   search: "",
-  source: "",
-  status: "",
-  tag: "",
+  source: [],
+  status: [],
+  tag: [],
   created_from: "",
   created_to: "",
 };
+const smartFilterParamKeys = ["search", "source", "source_system", "status", "stage", "tag", "created_from", "created_to"];
 const smartFilterFields = [
   { key: "search", label: "Search leads" },
   { key: "source", label: "Source" },
@@ -105,10 +108,10 @@ const smartFilterFields = [
 ];
 const smartFilterFieldKeys = new Set(smartFilterFields.map((field) => field.key));
 const advancedFilterKeys = Object.keys(emptyAdvanced);
-const OPEN_LEAD_STATUSES = ["new", "contacted", "qualified"];
-// Priority now lives in Quick filters, but saved views still store and restore it.
+// Priority lives in Quick filters, but saved views still store and restore it.
 const savedViewFilterKeys = [...advancedFilterKeys, "tag"];
 const leadPriorityOptions = ["new", "hot", "warm", "cold"];
+const leadFilterParamKeys = new Set([...smartFilterParamKeys, ...advancedFilterKeys, ...removedAdvancedFilterKeys, "segment", "lead_category"]);
 const isBlankLeadValue = (value) => value === null || value === undefined || String(value).trim() === "";
 function formatLeadCreatedAt(value) {
   if (!value) return "Not available";
@@ -142,17 +145,17 @@ export function canUseTely(user) {
 
 export default function Leads() {
   const { user, subscription } = useAuth();
-  const hasAIScoring = planAllowsFeature(subscription, "ai_scoring");
-  const hasAIFollowups = planAllowsFeature(subscription, "ai_followups");
-  const hasVoiceAI = planAllowsFeature(subscription, "voice_webhooks");
+  const hasAIScoring = planAllowsFeature(subscription, "ai.lead_scoring");
+  const hasAIFollowups = planAllowsFeature(subscription, "ai.followups");
+  const hasVoiceAI = planAllowsFeature(subscription, "integrations.voice_ai");
   const [searchParams, setSearchParams] = useSearchParams();
   const [leads, setLeads] = useState([]);
   const [overview, setOverview] = useState({ total: 0, forms: {}, statuses: {} });
-  const [kpiOverview, setKpiOverview] = useState({ total: 0, statuses: {}, hot_open: 0 });
   const [resultTotal, setResultTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState([]);
   const [selectMode, setSelectMode] = useState(false);
+  const [kpiOverview, setKpiOverview] = useState({ total: 0, statuses: {}, hot_open: 0 });
   const [syncingSources, setSyncingSources] = useState(false);
   const [syncingAutomation, setSyncingAutomation] = useState({});
   const [automationSync, setAutomationSync] = useState(null);
@@ -239,10 +242,10 @@ export default function Leads() {
   const canAssignLead = can(user, "leads", "assign");
   const canBulkLead = canUpdateLead || canAssignLead || canDeleteLead;
   const categoryFilter = searchParams.get("form_key") || "all";
-  const filter = statusFromSearch(searchParams);
   const perPage = view === "table" ? 20 : 200;
   const appliedAdvanced = advancedFromSearch(searchParams);
   const appliedFilterCount = advancedFilterKeys.filter((key) => appliedAdvanced[key]).length;
+  const hasActiveLeadFilters = [...searchParams].some(([key, value]) => value && (leadFilterParamKeys.has(key) || key.startsWith("cf_")));
   const filterQueryKey = `${searchParams.toString()}|${view}`;
   const previousFilterQuery = useRef(filterQueryKey);
   const sources = activeSources(leadCustomization).map((item) => ({ value: item.key, label: item.label }));
@@ -252,6 +255,7 @@ export default function Leads() {
   }
   const statuses = (leadCustomization.statuses || fallbackLeadCustomization.statuses).map((item) => item.key);
   const statusLabels = { ...statusLabelsDefault, ...labelMap(leadCustomization.statuses) };
+  registerStageTypes(leadCustomization.statuses || fallbackLeadCustomization.statuses);
   const configuredForms = leadCustomization.forms || fallbackLeadCustomization.forms;
   const selectedImportForm = configuredForms.find((item) => item.key === importFormKey);
   const categoryTabs = [
@@ -315,7 +319,7 @@ export default function Leads() {
     finally { setImportBusy(false); }
   };
 
-  const load = () => {
+  const load = (pageOverride = page) => {
     const params = Object.fromEntries(Object.entries({
       ...appliedAdvanced,
       ...Object.fromEntries([...searchParams].filter(([key]) => key.startsWith("cf_"))),
@@ -331,7 +335,7 @@ export default function Leads() {
       lost_reason: searchParams.get("lost_reason") || "",
       created_from: searchParams.get("created_from") || "",
       created_to: searchParams.get("created_to") || "",
-      page,
+      page: pageOverride,
       per_page: perPage,
     }).filter(([, value]) => value !== "" && value !== null && value !== undefined));
     const overviewParams = { ...params };
@@ -340,7 +344,7 @@ export default function Leads() {
     // so the other cards keep their counts after one is clicked.
     const kpiParams = { ...overviewParams };
     ["status", "stage", "tag"].forEach((key) => delete kpiParams[key]);
-    Promise.all([api.get("/leads", { params }), api.get("/leads/overview", { params: overviewParams }), api.get("/leads/overview", { params: kpiParams })])
+    return Promise.all([api.get("/leads", { params }), api.get("/leads/overview", { params: overviewParams }), api.get("/leads/overview", { params: kpiParams })])
       .then(([listResponse, overviewResponse, kpiResponse]) => {
         setLeads(listResponse.data.items);
         setResultTotal(listResponse.data.total || 0);
@@ -385,7 +389,7 @@ export default function Leads() {
     };
     document.addEventListener("keydown", closeOnEscape);
     document.addEventListener("mousedown", closeOnOutside);
-    const frame = window.requestAnimationFrame(() => advancedPanelRef.current?.querySelector("select, input")?.focus());
+    const frame = window.requestAnimationFrame(() => advancedPanelRef.current?.querySelector(".filter-drawer-body button, .filter-drawer-body select, .filter-drawer-body input")?.focus());
     return () => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", closeOnEscape);
@@ -456,15 +460,19 @@ export default function Leads() {
       return;
     }
     const next = new URLSearchParams(searchParams);
-    ["search", "source", "source_system", "status", "stage", "tag", "created_from", "created_to"].forEach((key) => next.delete(key));
+    smartFilterParamKeys.forEach((key) => next.delete(key));
     const search = smartFilters.search.trim();
     if (search) next.set("search", search);
-    if (smartFilters.source === VOICE_AI_SOURCE) next.set("source_system", "voice_ai");
-    else if (smartFilters.source === AUTOMATION_SOURCE) next.set("source_system", "chatbot");
-    else if (smartFilters.source) next.set("source", smartFilters.source);
-    if (smartFilters.status === "open") next.set("stage", "open");
-    else if (smartFilters.status) next.set("status", smartFilters.status);
-    if (smartFilters.tag) next.set("tag", smartFilters.tag);
+    const sourceSystems = [];
+    if (smartFilters.source.includes(VOICE_AI_SOURCE)) sourceSystems.push("voice_ai");
+    if (smartFilters.source.includes(AUTOMATION_SOURCE)) sourceSystems.push("chatbot");
+    const plainSources = smartFilters.source.filter((value) => value !== VOICE_AI_SOURCE && value !== AUTOMATION_SOURCE);
+    if (sourceSystems.length) next.set("source_system", sourceSystems.join(","));
+    if (plainSources.length) next.set("source", plainSources.join(","));
+    const plainStatuses = smartFilters.status.filter((value) => value !== "open");
+    if (smartFilters.status.includes("open")) next.set("stage", "open");
+    if (plainStatuses.length) next.set("status", plainStatuses.join(","));
+    if (smartFilters.tag.length) next.set("tag", smartFilters.tag.join(","));
     if (smartFilters.created_from) next.set("created_from", smartFilters.created_from);
     if (smartFilters.created_to) next.set("created_to", smartFilters.created_to);
     setSearchParams(next);
@@ -472,8 +480,19 @@ export default function Leads() {
 
   const clearSmartFilters = () => {
     const next = new URLSearchParams(searchParams);
-    ["search", "source", "source_system", "status", "stage", "tag", "created_from", "created_to"].forEach((key) => next.delete(key));
+    smartFilterParamKeys.forEach((key) => next.delete(key));
     setSmartFilters(emptySmartFilters);
+    setSearchParams(next);
+  };
+
+  const clearAllFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    [...next.keys()].forEach((key) => {
+      if (leadFilterParamKeys.has(key) || key.startsWith("cf_")) next.delete(key);
+    });
+    setSmartFilters(emptySmartFilters);
+    setAdvanced(emptyAdvanced);
+    setPage(1);
     setSearchParams(next);
   };
 
@@ -485,7 +504,7 @@ export default function Leads() {
   const hideSmartFilter = (key) => {
     if (!smartFilterFieldKeys.has(key)) return;
     saveHiddenSmartFilters([...new Set([...hiddenSmartFilters, key])]);
-    setSmartFilters((current) => ({ ...current, [key]: "" }));
+    setSmartFilters((current) => ({ ...current, [key]: emptySmartFilters[key] }));
     const next = new URLSearchParams(searchParams);
     if (key === "source") {
       next.delete("source");
@@ -653,7 +672,7 @@ export default function Leads() {
     data.deal_value = Number(data.deal_value || 0);
     data.probability = Number(data.probability || 0);
     data.assigned_to = data.assigned_to ? Number(data.assigned_to) : null;
-    if (data.status !== "lost") {
+    if (!isLostStage(data.status)) {
       data.lost_reason = "";
       data.lost_reason_detail = "";
     }
@@ -750,11 +769,6 @@ export default function Leads() {
     if (status === "won" && leadCustomization.entities?.customers?.fields?.some((field) => field.active !== false && field.required)) {
       openEdit({ ...lead, status: "won", customer_custom_fields: defaultValues(leadCustomization.entities.customers.fields) });
       setToast({ type: "info", message: "Complete the customer fields before confirming this win." });
-      return;
-    }
-    if (status === "lost") {
-      openEdit({ ...lead, status: "lost", lost_reason: "", lost_reason_detail: "" });
-      setToast({ type: "info", message: "Choose why this lead was lost before saving." });
       return;
     }
     const body = { status };
@@ -871,13 +885,28 @@ export default function Leads() {
         if (data.status === "failed") throw new Error(data.error || `${label} sync failed`);
       }
       setAutomationSync((old) => old && { ...old, stage: "done", result: data });
-      if (data.delivered > 0) load();
+      // Automation job versions use different success counters. Always
+      // refresh after a terminal successful job so accepted/created/updated
+      // results cannot leave the All Leads table showing stale data.
+      setPage(1);
+      await load(1);
     } catch (error) {
       if (!controller.signal.aborted) setAutomationSync((old) => old && { ...old, stage: "error", error: error?.response?.data?.message || error?.message || `${label} sync failed` });
     } finally {
       delete automationSyncControllers.current[channel];
       if (!controller.signal.aborted) setSyncingAutomation((old) => ({ ...old, [channel]: false }));
     }
+  };
+
+  const viewAutomationLeads = () => {
+    const channel = automationSync?.channel;
+    const next = new URLSearchParams();
+    if (channel) next.set("source", channel);
+    setAdvanced(emptyAdvanced);
+    setSmartFilters({ ...emptySmartFilters, source: channel || "" });
+    setPage(1);
+    setSearchParams(next);
+    closeAutomationSync();
   };
 
   const openVoiceSync = () => {
@@ -905,19 +934,19 @@ export default function Leads() {
     setVoiceSync(null);
   };
 
-  const [callingLeadId, setCallingLeadId] = useState(null);
-
-  const callViaVoiceAI = (lead) => {
-    setCallingLeadId(lead.id);
-    api.post(`/integrations/leads/${lead.id}/call`)
-      .then(({ data }) => {
-        const toneByStatus = { initiated: "success", simulated: "success" };
-        setToast({ type: toneByStatus[data.status] || "error", message: data.message || `Call status: ${data.status}` });
-      })
-      .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || "Could not place the call" }))
-      .finally(() => setCallingLeadId(null));
+  const callControl = useLeadCall(drawer?.id, user?.id);
+  useEffect(() => {
+    const leadId = sessionStorage.getItem(`crm-active-call-${user?.id}`);
+    if (leadId) api.get(`/leads/${leadId}`).then(({ data }) => openLead(data)).catch(() => {});
+  }, [user?.id]);
+  const refreshCallTimeline = () => {
+    if (drawer?.id) api.get(`/leads/${drawer.id}/timeline`).then(({ data }) => setLeadTimeline(data)).catch(() => {});
   };
+  useEffect(() => {
+    if (callControl.call) refreshCallTimeline();
+  }, [callControl.call?.id, callControl.call?.status, callControl.call?.processing_status, callControl.call?.recording_status]);
 
+  const [callingLeadId, setCallingLeadId] = useState(null);
   const callViaTely = (lead) => {
     setCallingLeadId(lead.id);
     api.post(`/integrations/leads/${lead.id}/tely-call`)
@@ -925,7 +954,6 @@ export default function Leads() {
       .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || "Could not start the Tely call" }))
       .finally(() => setCallingLeadId(null));
   };
-
 
   const generateFollowup = () => {
     api.post(`/ai-followups/lead/${drawer.id}/generate`)
@@ -993,12 +1021,16 @@ export default function Leads() {
   ];
   const totalPages = Math.max(1, Math.ceil(resultTotal / perPage));
   const categoryCount = (value) => value === "all" ? overview.total : overview.forms?.[value] || 0;
+  // Summary cards read the tenant's stage types, so renamed or extra stages count in the right card.
   const kpiStatuses = kpiOverview.statuses || {};
-  const statusLabel = (key, fallback) => leadCustomization.statuses?.find((status) => status.key === key)?.label || fallback;
-  const hasLostStatus = leadCustomization.statuses?.some((status) => status.key === "lost") || Number(kpiStatuses.lost || 0) > 0;
-  const appliedStatus = searchParams.get("status") || "";
+  const configuredStatuses = leadCustomization.statuses || [];
+  const stageCount = (keys) => keys.reduce((sum, key) => sum + Number(kpiStatuses[key] || 0), 0);
+  const openStageKeys = [...new Set([...configuredStatuses.map((status) => status.key), ...Object.keys(kpiStatuses)])].filter((key) => stageTypeOf(key) === "open");
+  const lostStageKeys = configuredStatuses.map((status) => status.key).filter((key) => stageTypeOf(key) === "lost");
+  const wonLabel = configuredStatuses.find((status) => status.key === "won")?.label || "Won";
+  const appliedStatuses = splitMultiValue(searchParams.get("status")).sort().join(",");
   const appliedStage = searchParams.get("stage") || "";
-  const appliedTag = searchParams.get("tag") || "";
+  const appliedTags = splitMultiValue(searchParams.get("tag")).sort().join(",");
   const selectLeadKpi = ({ status = "", stage = "", tag = "" }) => {
     const next = new URLSearchParams(searchParams);
     ["status", "stage", "tag"].forEach((key) => next.delete(key));
@@ -1007,13 +1039,14 @@ export default function Leads() {
     if (tag) next.set("tag", tag);
     setSearchParams(next);
   };
+  const kpiActive = ({ status = "", stage = "", tag = "" }) => appliedStatuses === splitMultiValue(status).sort().join(",") && appliedStage === stage && appliedTags === tag;
   const leadKpis = [
-    { key: "total", label: "Total leads", value: kpiOverview.total || 0, sub: "All enquiries in this view", color: "purple", icon: IconTargetArrow, filter: {}, active: !appliedStatus && !appliedStage && !appliedTag },
-    { key: "open", label: "Open leads", value: OPEN_LEAD_STATUSES.reduce((sum, key) => sum + Number(kpiStatuses[key] || 0), 0), sub: "New, contacted or qualified", color: "teal", icon: IconProgress, filter: { stage: "open" }, active: appliedStage === "open" && !appliedStatus && !appliedTag },
-    { key: "hot", label: "Hot leads", value: kpiOverview.hot_open || 0, sub: "Open leads ready to close", color: "red", icon: IconFlame, filter: { stage: "open", tag: "hot" }, active: appliedStage === "open" && appliedTag === "hot" && !appliedStatus },
-    { key: "won", label: `${statusLabel("won", "Won")} leads`, value: Number(kpiStatuses.won || 0), sub: "Converted to customers", color: "amber", icon: IconTrophy, filter: { status: "won" }, active: appliedStatus === "won" && !appliedStage && !appliedTag },
-    ...(hasLostStatus ? [{ key: "lost", label: `${statusLabel("lost", "Lost")} leads`, value: Number(kpiStatuses.lost || 0), sub: "Closed without a sale", color: "purple", icon: IconCircleX, filter: { status: "lost" }, active: appliedStatus === "lost" && !appliedStage && !appliedTag }] : []),
-  ];
+    { key: "total", label: "Total leads", value: kpiOverview.total || 0, sub: "All enquiries in this view", color: "purple", icon: IconTargetArrow, filter: {} },
+    { key: "open", label: "Open leads", value: stageCount(openStageKeys), sub: "Still being worked on", color: "teal", icon: IconProgress, filter: { stage: "open" } },
+    { key: "hot", label: "Hot leads", value: kpiOverview.hot_open || 0, sub: "Open leads ready to close", color: "red", icon: IconFlame, filter: { stage: "open", tag: "hot" } },
+    { key: "won", label: `${wonLabel} leads`, value: Number(kpiStatuses.won || 0), sub: "Converted to customers", color: "amber", icon: IconTrophy, filter: { status: "won" } },
+    ...(lostStageKeys.length ? [{ key: "lost", label: lostStageKeys.length === 1 ? `${configuredStatuses.find((status) => status.key === lostStageKeys[0])?.label || "Lost"} leads` : "Lost leads", value: stageCount(lostStageKeys), sub: "Closed without a sale", color: "purple", icon: IconCircleX, filter: { status: lostStageKeys.join(",") } }] : []),
+  ].map((item) => ({ ...item, active: kpiActive(item.filter) }));
 
   return (
     <div className="page leads-page">
@@ -1040,10 +1073,10 @@ export default function Leads() {
         </div>}
         {editingSmartFilters && hiddenSmartFilters.length > 0 && <div className="hidden-smart-filters"><span>Hidden filters</span>{smartFilterFields.filter((field) => hiddenSmartFilters.includes(field.key)).map((field) => <button type="button" onClick={() => restoreSmartFilter(field.key)} key={field.key}><IconPlus size={14} />{field.label}</button>)}<button type="button" className="restore-all-filters" onClick={restoreAllSmartFilters}>Restore all</button></div>}
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
-          {!hiddenSmartFilters.includes("search") && <div className="editable-smart-filter smart-search-wrap"><label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("search")} aria-label="Hide Search leads filter" title="Hide Search leads"><IconX size={13} /></button>}</div>}
-          {!hiddenSmartFilters.includes("source") && <div className="editable-smart-filter"><label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sourceFilters.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}{hasVoiceAI && <option value={VOICE_AI_SOURCE}>Voice AI</option>}<option value={AUTOMATION_SOURCE}>Automation (all channels)</option></select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("source")} aria-label="Hide Source filter" title="Hide Source"><IconX size={13} /></button>}</div>}
-          {!hiddenSmartFilters.includes("status") && <div className="editable-smart-filter"><label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("status")} aria-label="Hide Status filter" title="Hide Status"><IconX size={13} /></button>}</div>}
-          {!hiddenSmartFilters.includes("tag") && <div className="editable-smart-filter"><label><span>Priority</span><select value={smartFilters.tag} onChange={(e) => setSmartFilter("tag", e.target.value)}><option value="">All priorities</option>{leadPriorityOptions.map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("tag")} aria-label="Hide Priority filter" title="Hide Priority"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("search") && <div className="editable-smart-filter smart-search-wrap"><label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Lead name or phone number" /></div></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("search")} aria-label="Hide Search leads filter" title="Hide Search leads"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("source") && <div className="editable-smart-filter"><div className="multi-filter-field"><span>Source</span><MultiSelectDropdown ariaLabel="Source" placeholder="All sources" value={smartFilters.source} onChange={(values) => setSmartFilter("source", values)} options={[...sourceFilters, ...(hasVoiceAI ? [{ value: VOICE_AI_SOURCE, label: "Voice AI" }] : []), { value: AUTOMATION_SOURCE, label: "Automation (all channels)" }]} /></div>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("source")} aria-label="Hide Source filter" title="Hide Source"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("status") && <div className="editable-smart-filter"><div className="multi-filter-field"><span>Status</span><MultiSelectDropdown ariaLabel="Status" placeholder="All statuses" value={smartFilters.status} onChange={(values) => setSmartFilter("status", values)} options={[{ value: "open", label: "Open leads" }, ...leadCustomization.statuses.map((status) => ({ value: status.key, label: status.label }))]} /></div>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("status")} aria-label="Hide Status filter" title="Hide Status"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("tag") && <div className="editable-smart-filter"><div className="multi-filter-field"><span>Priority</span><MultiSelectDropdown ariaLabel="Priority" placeholder="All priorities" value={smartFilters.tag} onChange={(values) => setSmartFilter("tag", values)} options={leadPriorityOptions.map((value) => ({ value, label: sentenceCase(value) }))} /></div>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("tag")} aria-label="Hide Priority filter" title="Hide Priority"><IconX size={13} /></button>}</div>}
           {!hiddenSmartFilters.includes("created_from") && <div className="editable-smart-filter"><label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("created_from")} aria-label="Hide From date filter" title="Hide From date"><IconX size={13} /></button>}</div>}
           {!hiddenSmartFilters.includes("created_to") && <div className="editable-smart-filter"><label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("created_to")} aria-label="Hide To date filter" title="Hide To date"><IconX size={13} /></button>}</div>}
           <div className="smart-filter-actions">
@@ -1061,6 +1094,7 @@ export default function Leads() {
               </select>
             </label>
             <button type="button" ref={moreFiltersButtonRef} className={advancedOpen ? "active" : ""} aria-expanded={advancedOpen} aria-controls="lead-more-filters" onClick={() => setAdvancedOpen((value) => !value)}><IconFilter size={16} />More filters{appliedFilterCount > 0 && <b className="filter-count">{appliedFilterCount}</b>}</button>
+            <button type="button" onClick={clearAllFilters} disabled={!hasActiveLeadFilters}><IconX size={16} />Clear filters</button>
           </div>
         </form>
         {advancedOpen && createPortal(<>
@@ -1074,11 +1108,11 @@ export default function Leads() {
               <section className="filter-drawer-section">
                 <h3>Filters</h3>
                 <div className="lead-filter-grid filter-drawer-grid">
-            {canAssignLead && <label className="field"><span>Assigned staff</span><select value={advanced.assigned_to} onChange={(e) => setAdvancedField("assigned_to", e.target.value)}><option value="">All staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label>}
-            <label className="field"><span>Why Lost</span><select value={advanced.lost_reason} onChange={(e) => setAdvancedField("lost_reason", e.target.value)}><option value="">All loss categories</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>
-            <label className="field"><span>City</span><input value={advanced.city} onChange={(e) => setAdvancedField("city", e.target.value)} placeholder="Any city" /></label>
-            <CustomFilters fields={[...new Map(configuredForms.flatMap((item) => item.fields).map((field) => [field.key, field])).values()]} values={Object.fromEntries(searchParams)} onChange={(key, value) => { const next = new URLSearchParams(searchParams); if (value) next.set(key, value); else next.delete(key); setSearchParams(next); }} />
-          </div>
+                {canAssignLead && <div className="field multi-filter-field"><span>Assigned staff</span><MultiSelectDropdown ariaLabel="Assigned staff" placeholder="All staff" value={splitMultiValue(advanced.assigned_to)} onChange={(values) => setAdvancedField("assigned_to", values.join(","))} options={assignees.map((staff) => ({ value: String(staff.id), label: `${staff.name}${staff.department ? ` - ${staff.department}` : ""}` }))} /></div>}
+                <div className="field multi-filter-field"><span>Why Lost</span><MultiSelectDropdown ariaLabel="Why Lost" placeholder="All loss categories" value={splitMultiValue(advanced.lost_reason)} onChange={(values) => setAdvancedField("lost_reason", values.join(","))} options={lostReasonOptions.map((reason) => ({ value: reason, label: reason }))} /></div>
+                <label className="field"><span>City</span><input value={advanced.city} onChange={(e) => setAdvancedField("city", e.target.value)} placeholder="Any city" /></label>
+                <CustomFilters fields={[...new Map(configuredForms.flatMap((item) => item.fields).map((field) => [field.key, field])).values()]} values={Object.fromEntries(searchParams)} onChange={(key, value) => { const next = new URLSearchParams(searchParams); if (value) next.set(key, value); else next.delete(key); setSearchParams(next); }} />
+                </div>
               </section>
               <section className="filter-drawer-section">
                 <h3>Saved views</h3>
@@ -1126,8 +1160,8 @@ export default function Leads() {
       {canBulkLead && selectedCount > 0 && <Card className="lead-bulk-bar">
         <div className="lead-bulk-summary"><div><strong>{selectedCount} lead{selectedCount === 1 ? "" : "s"} selected</strong><span>Apply one action to this selection</span></div><button type="button" onClick={() => { setSelectedIds([]); setBulkLostOpen(false); }}>Clear</button></div>
         <div className="lead-bulk-controls">
-          {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead stage" onChange={(e) => { if (e.target.value === "lost") setBulkLostOpen(true); else if (e.target.value) bulk("status", e.target.value); e.target.value = ""; }} defaultValue=""><option value="">Change stage</option>{statuses.map((x) => <option key={x} value={x}>{statusLabels[x]}</option>)}</select>}
-          {canUpdateLead && bulkLostOpen && <select disabled={bulkBusy} aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", "lost", e.target.value)}><option value="">Choose why lost</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
+          {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead stage" onChange={(e) => { if (isLostStage(e.target.value)) setBulkLostOpen(e.target.value); else if (e.target.value) bulk("status", e.target.value); e.target.value = ""; }} defaultValue=""><option value="">Change stage</option>{statuses.map((x) => <option key={x} value={x}>{statusLabels[x]}</option>)}</select>}
+          {canUpdateLead && bulkLostOpen && <select disabled={bulkBusy} aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", bulkLostOpen === true ? "lost" : bulkLostOpen, e.target.value === "__none__" ? "" : e.target.value)}><option value="">Why lost? (optional)</option><option value="__none__">Skip, no reason</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
           {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead priority" onChange={(e) => e.target.value && bulk("tag", e.target.value)} defaultValue=""><option value="">Change priority</option>{["new", "hot", "warm", "cold"].map((x) => <option key={x}>{sentenceCase(x)}</option>)}</select>}
           {canAssignLead && <select disabled={bulkBusy} aria-label="Assign selected leads" onChange={(e) => e.target.value && bulk("assign", e.target.value)} defaultValue=""><option value="">Assign staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}</option>)}</select>}
           {canDeleteLead && <button type="button" className="lead-bulk-delete" disabled={bulkBusy} onClick={() => setBulkDeleteOpen(true)}><IconTrash size={17} />Delete</button>}
@@ -1137,12 +1171,12 @@ export default function Leads() {
 
       {view === "table" ? (
         <section className="lead-results">
-          <div className="lead-results-head"><div><strong>{resultTotal} matching lead{resultTotal === 1 ? "" : "s"}</strong><span>{categoryTabs.find((item) => item.value === categoryFilter)?.label || "All Leads"} · {filter === "all" ? "All statuses" : filter === "open" ? "Open leads" : (statusLabels[filter] || sentenceCase(filter))}</span></div><div className="lead-results-meta"><small>Page {page} of {totalPages}</small>{canBulkLead && <button type="button" className={`lead-select-toggle ${selectMode ? "active" : ""}`} aria-pressed={selectMode} onClick={toggleSelectMode}>{selectMode ? <><IconX size={15} />Done</> : <><IconSquareCheck size={15} />Select</>}</button>}</div></div>
+          <div className="lead-results-head"><div><strong>{resultTotal} matching lead{resultTotal === 1 ? "" : "s"}</strong><span>{categoryTabs.find((item) => item.value === categoryFilter)?.label || "All Leads"} · {statusSummaryLabel(searchParams, statusLabels)}</span></div><div className="lead-results-meta"><small>Page {page} of {totalPages}</small>{canBulkLead && <button type="button" className={`lead-select-toggle ${selectMode ? "active" : ""}`} aria-pressed={selectMode} onClick={toggleSelectMode}>{selectMode ? <><IconX size={15} />Done</> : <><IconSquareCheck size={15} />Select</>}</button>}</div></div>
           <div className="desktop-lead-table"><DataTable columns={columns} data={leads} empty="No leads match these filters." /></div>
           <div className="mobile-lead-list">
             {leads.map((lead) => <article className="mobile-lead-card" key={lead.id}>
-              <header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || lead.status}</Badge></header>
-              <div className="mobile-lead-badges"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge></div>
+              <header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={stageTone(lead.status)}>{statusLabels[lead.status] || lead.status}</Badge></header>
+              <div className="mobile-lead-badges"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><LeadPriorityBadge lead={lead} /></div>
               <dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</dd></div><div><dt>Assigned Staff</dt><dd>{assignedStaffName(lead, assignees)}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl>
               <footer>{showSelection && <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label>}<div className="row-actions icon-actions"><button type="button" title="View lead details" aria-label={`View details for ${lead.name}`} onClick={(event) => { event.stopPropagation(); openLead(lead); }}><IconEye size={16} /></button>{canUpdateLead && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer>
             </article>)}
@@ -1174,7 +1208,7 @@ export default function Leads() {
                 <strong>{statusLabels[status]}</strong>
                 <span>{pipelineMetrics[status]?.count || 0} leads</span>
               </div>
-              <Badge tone={status === "won" ? "teal" : status === "lost" ? "red" : "purple"}>{pipelineMetrics[status]?.count || 0}</Badge>
+              <Badge tone={stageTone(status)}>{pipelineMetrics[status]?.count || 0}</Badge>
             </div>
             {visibleLeads.map((lead) => <article
               className="kanban-card deal-card"
@@ -1185,14 +1219,14 @@ export default function Leads() {
             >
               <div className="deal-card-head">
                 <strong>{lead.name}</strong>
-                <Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge>
+                <LeadPriorityBadge lead={lead} />
               </div>
               <span>{interestName(lead)}</span>
               <div className="pipeline-card-meta"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><small>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</small></div>
               <small>{lead.phone} · {assignedStaffName(lead, assignees)}</small>
               {(configuredForms.find((item) => item.key === lead.lead_form_key)?.fields || []).filter((field) => field.key.startsWith("cf_") && field.show_detail !== false && lead[field.key] !== undefined).slice(0, 3).map((field) => <small className="kanban-custom-detail" key={field.key}>{field.label}: {fieldDisplay(field, lead[field.key])}</small>)}
               <small className="lead-created-time">Date and Time: <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></small>
-              {lead.status === "lost" && <small>Reason: {lead.lost_reason || "Not specified"}</small>}
+              {isLostStage(lead.status) && <small>Reason: {lead.lost_reason || "Not specified"}</small>}
             </article>)}
             {!stageLeads.length && <div className="pipeline-empty">No leads in this stage</div>}
             {remainingCount > 0 && <button
@@ -1231,7 +1265,7 @@ export default function Leads() {
         </form>}
       </Drawer>
 
-      <Drawer open={drawer} title={drawer?.name} onClose={() => setDrawer(null)}>
+      <Drawer open={drawer} title={drawer?.name} onClose={() => setDrawer(null)} closeDisabled={Boolean(callControl.locked)}>
         {drawer && <div className="detail">
           <Badge tone={drawer.lead_category === "business" ? "teal" : "purple"}>{formLabel(drawer, configuredForms)}</Badge>
           {drawer.opted_out && <Badge tone="red">Do Not Message</Badge>}
@@ -1243,8 +1277,8 @@ export default function Leads() {
           {configuredLeadDetails(drawer, configuredForms).map((field) => <p key={field.key}><strong>{field.label}:</strong> {field.value}</p>)}
           <p><strong>WhatsApp marketing consent:</strong> {drawer.marketing_opt_in || drawer.whatsapp_opt_in ? "Granted" : "Pending"}</p>
           {drawer.opted_out_at && <p><strong>Opted out:</strong> {formatLeadCreatedAt(drawer.opted_out_at)} · {drawer.opted_out_reason || "Customer request"}</p>}
-          {drawer.status === "lost" && <p><strong>Why Lost:</strong> {drawer.lost_reason || "-"}</p>}
-          {drawer.status === "lost" && drawer.lost_reason_detail && <p><strong>Loss Details:</strong> {drawer.lost_reason_detail}</p>}
+          {isLostStage(drawer.status) && <p><strong>Why Lost:</strong> {drawer.lost_reason || "-"}</p>}
+          {isLostStage(drawer.status) && drawer.lost_reason_detail && <p><strong>Loss Details:</strong> {drawer.lost_reason_detail}</p>}
           {drawer.lead_category !== "business" && <p><strong>Qualification:</strong> {drawer.qualification || "-"}</p>}
           {drawer.lead_category === "internship" && <p><strong>Internship Duration:</strong> {drawer.program_duration || "-"}</p>}
           {drawer.lead_category === "business" && <p><strong>Client / Company:</strong> {drawer.business_name || drawer.company || "-"}</p>}
@@ -1255,20 +1289,21 @@ export default function Leads() {
           {drawer.ai_next_best_action && <p><strong>Next Best Action:</strong> {drawer.ai_next_best_action}</p>}
           {drawer.ai_scored_at && <p><strong>Scored At:</strong> {drawer.ai_scored_at.slice(0, 16).replace("T", " ")}</p>}</>}
           <div className="drawer-actions">
-            {drawer.phone && canUseTely(user) && user?.tenant?.products?.tely_direct && can(user, "communication", "send") && <Button className="btn primary tely-call-button" onClick={() => callViaTely(drawer)} disabled={callingLeadId === drawer.id}><IconPhoneCall size={17} />{callingLeadId === drawer.id ? "Ringing..." : "Call with Tely"}</Button>}
-            {drawer.phone && canUseTely(user) && !user?.tenant?.products?.tely_direct && <a className="btn tely-call-button" href={telyCallUrl(drawer, user.email)} target="_blank" rel="noopener noreferrer"><IconPhoneCall size={17} />Call with Tely</a>}
-            {can(user, "leads", "update") && <Button onClick={() => openEdit(drawer)}>Edit Lead</Button>}
+            {!callControl.locked && drawer.phone && canUseTely(user) && user?.tenant?.products?.tely_direct && can(user, "communication", "send") && <Button className="btn primary tely-call-button" onClick={() => callViaTely(drawer)} disabled={callingLeadId === drawer.id}><IconPhoneCall size={17} />{callingLeadId === drawer.id ? "Ringing..." : "Call with Tely"}</Button>}
+            {!callControl.locked && drawer.phone && canUseTely(user) && !user?.tenant?.products?.tely_direct && <a className="btn tely-call-button" href={telyCallUrl(drawer, user.email)} target="_blank" rel="noopener noreferrer"><IconPhoneCall size={17} />Call with Tely</a>}
+            {can(user, "leads", "update") && <Button disabled={callControl.locked} onClick={() => openEdit(drawer)}>Edit Lead</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "WhatsApp")}>WhatsApp</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "Email")}>Email</Button>}
-            {hasVoiceAI && can(user, "communication", "send") && drawer.phone && <Button onClick={() => callViaVoiceAI(drawer)} disabled={callingLeadId === drawer.id}>{callingLeadId === drawer.id ? "Calling..." : "Call via Voice AI"}</Button>}
             {hasAIScoring && can(user, "leads", "classify") && <Button onClick={() => classify(drawer)}>AI Classify</Button>}
-            {can(user, "leads", "delete") && <button className="danger-btn" onClick={() => remove(drawer)}>Delete</button>}
+            {can(user, "communication", "send") && <Button onClick={callControl.start} disabled={callControl.sending || callControl.checking || callControl.call?.active || callControl.failures > 0}>Call Lead</Button>}
+            {can(user, "leads", "delete") && <button className="danger-btn" disabled={callControl.locked} onClick={() => remove(drawer)}>Delete</button>}
           </div>
+          {(callControl.checking || callControl.call || callControl.error) && <LeadCallPanel control={callControl} canCall={can(user, "communication", "send")} showStart={false} />}
           {hasAIFollowups && <div className="customer-section relation-list">
             <h3>AI follow-up automation</h3>
             <div className="customer-facts">
               <div><span>Status</span><strong>{drawer.ai_followup_enabled ? "Active" : "Paused"}</strong></div>
-              <div><span>Temperature</span><strong>{sentenceCase(drawer.tag, "-")}</strong></div>
+              <div><span>Temperature</span><strong>{leadPriorityLabel(drawer)}</strong></div>
               <div><span>Last Follow-up</span><strong>{drawer.ai_last_followup_at?.slice(0, 10) || "-"}</strong></div>
               <div><span>Next Follow-up</span><strong>{drawer.ai_next_followup_at?.slice(0, 10) || "-"}</strong></div>
               <div><span>Sent</span><strong>{drawer.ai_followup_count || 0}</strong></div>
@@ -1289,14 +1324,14 @@ export default function Leads() {
           </div>}
           <div className="customer-section timeline-list">
             <h3>Lead timeline</h3>
-            {leadTimeline.map((item, index) => <div key={`${item.kind}-${index}`}><Badge>{item.kind}</Badge><strong>{item.title}</strong><span>{item.timestamp || "-"}</span><p>{item.body || "-"}</p></div>)}
+            {leadTimeline.map((item, index) => item.kind === "call" ? <LeadCallCard key={item.call.id} call={item.call} canCall={can(user, "communication", "send")} onRefresh={refreshCallTimeline} /> : <div key={`${item.kind}-${index}`}><Badge>{item.kind}</Badge><strong>{item.title}</strong><span>{item.timestamp || "-"}</span><p>{item.body || "-"}{item.error && <small className="error-text">Delivery problem: {item.error}</small>}</p></div>)}
             {!leadTimeline.length && <div className="empty compact-empty">No timeline yet.</div>}
           </div>
         </div>}
       </Drawer>
 
       <Modal open={Boolean(automationSync)} title={`Sync ${automationSync?.label || "Automation"} leads`} onClose={closeAutomationSync}>
-        {automationSync && <AutomationSyncPanel state={automationSync} setState={setAutomationSync} onSync={runAutomationSync} onClose={closeAutomationSync} />}
+        {automationSync && <AutomationSyncPanel state={automationSync} setState={setAutomationSync} onSync={runAutomationSync} onClose={closeAutomationSync} onView={viewAutomationLeads} />}
       </Modal>
       <Modal open={Boolean(voiceSync)} title="Sync Voice AI leads" onClose={() => voiceSync?.stage !== "syncing" && setVoiceSync(null)}>
         {voiceSync && <VoiceSyncPanel state={voiceSync} setState={setVoiceSync} onSync={runVoiceSync} onView={viewVoiceLeads} />}
@@ -1380,7 +1415,7 @@ function LeadForm({ form, set, save, saving, editing, error, onClear, onCancel, 
     sourceChoices.push({ value: form.source, label: AUTOMATION_CHANNEL_LABELS[form.source] || sentenceCase(form.source) });
   }
   const statusChoices = customization.statuses || fallbackLeadCustomization.statuses;
-  const fields = (selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.key !== "lead_type");
+  const fields = withAssignmentField((selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.key !== "lead_type"), canAssign);
   const chooseForm = (next) => {
     if (editing) return;
     set("lead_form_key", next.key);
@@ -1407,8 +1442,8 @@ function LeadForm({ form, set, save, saving, editing, error, onClear, onCancel, 
         <h3>Lead information</h3>
         <div className="lead-form-grid">
           {fields.map((field, index) => <Fragment key={field.key}>{field.section && field.section !== fields[index - 1]?.section && <h4 className="wide">{field.section}</h4>}<ConfiguredLeadField field={field} form={form} set={set} sources={sourceChoices} statuses={statusChoices} canConvert={canConvert} canAssign={canAssign} assignees={assignees} editing={Boolean(editing)} /></Fragment>)}
-          {(form.status || "new") === "lost" && <label className="field wide"><span>Why Lost *</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }} required><option value="">Choose a loss category</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
-          {(form.status || "new") === "lost" && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details *</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} required /></label>}
+          {isLostStage(form.status || "new") && <label className="field wide"><span>Why Lost (optional)</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }}><option value="">No reason selected</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
+          {isLostStage(form.status || "new") && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details (optional)</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} /></label>}
         </div>
       </div>
 
@@ -1433,6 +1468,16 @@ function LeadForm({ form, set, save, saving, editing, error, onClear, onCancel, 
       </div>
     </form>
   );
+}
+
+// Assignment is an essential lead field. Some tenant forms (e.g. Internship)
+// omit or hide it, which left admins unable to assign those leads at all.
+function withAssignmentField(fields, canAssign) {
+  if (!canAssign || fields.some((field) => field.key === "assigned_to")) return fields;
+  const assignment = { key: "assigned_to", label: "Assigned Staff", type: "assignee", required: false, visible: true };
+  const statusIndex = fields.findIndex((field) => field.key === "status");
+  if (statusIndex < 0) return [...fields, assignment];
+  return [...fields.slice(0, statusIndex + 1), { ...assignment, section: fields[statusIndex].section }, ...fields.slice(statusIndex + 1)];
 }
 
 function formLabel(lead, forms) {
@@ -1491,13 +1536,22 @@ function assignedStaffName(lead, assignees = []) {
   return assigned?.name || "Unassigned";
 }
 
+function leadPriorityLabel(lead) {
+  return isInactiveStage(lead?.status) ? "Inactive" : sentenceCase(lead?.tag, "-");
+}
+
+function LeadPriorityBadge({ lead }) {
+  const inactive = isInactiveStage(lead?.status);
+  return <Badge tone={inactive ? "gray" : lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{leadPriorityLabel(lead)}</Badge>;
+}
+
 function renderLeadCell(lead, key, sources, statusLabels, forms, assignees) {
   if (key === "name") return <strong>{lead.name}</strong>;
   if (key === "lead_category") return <Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, forms)}</Badge>;
   if (key === "service") return interestName(lead);
   if (key === "source") return sourceLabel(lead.source, lead.source_system, sources, lead.source_channel);
-  if (key === "status") return <Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || sentenceCase(lead.status)}</Badge>;
-  if (key === "tag") return <Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag || "-"}</Badge>;
+  if (key === "status") return <Badge tone={stageTone(lead.status)}>{statusLabels[lead.status] || sentenceCase(lead.status)}</Badge>;
+  if (key === "tag") return <LeadPriorityBadge lead={lead} />;
   if (key === "created_at") return <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time>;
   if (key === "assigned_to") return assignedStaffName(lead, assignees);
   const value = fieldValue(lead, key);
@@ -1535,24 +1589,32 @@ function categoryFromSearch(searchParams) {
   return "all";
 }
 
-function statusFromSearch(searchParams) {
-  if (searchParams.get("tag") === "hot" && searchParams.get("stage") === "open") return "hot";
-  if (searchParams.get("stage") === "open") return "open";
-  const status = searchParams.get("status");
-  return typeof status === "string" && /^[a-z0-9_]{1,30}$/.test(status) ? status : "all";
-}
 
 function advancedFromSearch(searchParams) {
   return Object.fromEntries(advancedFilterKeys.map((key) => [key, searchParams.get(key) || ""]));
 }
 
+function statusesFromSearch(searchParams) {
+  const statuses = splitMultiValue(searchParams.get("status")).filter((status) => /^[a-z0-9_]{1,30}$/.test(status));
+  return searchParams.get("stage") === "open" ? ["open", ...statuses.filter((status) => status !== "open")] : statuses;
+}
+
+function statusSummaryLabel(searchParams, statusLabels) {
+  const labels = statusesFromSearch(searchParams).map((status) => status === "open" ? "Open leads" : (statusLabels[status] || sentenceCase(status)));
+  return labels.length ? labels.join(", ") : "All statuses";
+}
+
 function smartFiltersFromSearch(searchParams) {
-  const status = statusFromSearch(searchParams);
+  const systems = splitMultiValue(searchParams.get("source_system"));
   return {
     search: searchParams.get("search") || "",
-    source: searchParams.get("source_system") === "voice_ai" ? VOICE_AI_SOURCE : searchParams.get("source") || (searchParams.get("source_system") === "chatbot" ? AUTOMATION_SOURCE : ""),
-    status: status === "all" ? "" : status === "hot" ? "open" : status,
-    tag: searchParams.get("tag") || "",
+    source: [
+      ...splitMultiValue(searchParams.get("source")),
+      ...(systems.includes("voice_ai") ? [VOICE_AI_SOURCE] : []),
+      ...(systems.includes("chatbot") ? [AUTOMATION_SOURCE] : []),
+    ],
+    status: statusesFromSearch(searchParams),
+    tag: splitMultiValue(searchParams.get("tag")).filter((value) => leadPriorityOptions.includes(value)),
     created_from: searchParams.get("created_from") || "",
     created_to: searchParams.get("created_to") || "",
   };
@@ -1601,16 +1663,18 @@ function SyncSelectAll({ tiers, setState, available, disabled }) {
   </label>;
 }
 
-function AutomationSyncPanel({ state, setState, onSync, onClose }) {
+function AutomationSyncPanel({ state, setState, onSync, onClose, onView }) {
   if (state.stage === "loading") return <p>Checking {state.label} for waiting leads?</p>;
   if (state.stage === "error") return <div className="form-grid"><p className="wide" role="alert">{state.error}</p>{state.jobId && <><p className="wide">The sync may still be running. Check its progress without starting another sync.</p><Button type="button" onClick={onSync}>Check progress again</Button></>}<Button type="button" variant="secondary" onClick={onClose}>Close</Button></div>;
   if (state.stage === "done") {
     const { delivered = 0, created = 0, updated = 0, accepted = delivered, rejected = 0, failed = 0, gave_up = 0, remaining = 0, remaining_selected = 0, missing_phone = 0 } = state.result;
+    const synchronized = Math.max(delivered, accepted, created + updated);
     return <div className="form-grid">
-      <p className="wide" role="status">Synced <strong>{delivered}</strong> {state.label} lead{delivered === 1 ? "" : "s"}: {created} new, {updated} updated. Accepted: {accepted}; Rejected: {rejected}; Failed: {failed}; Gave up: {gave_up}.</p>
+      <p className="wide" role="status">CRM accepted <strong>{synchronized}</strong> {state.label} lead{synchronized === 1 ? "" : "s"}: {created} new, {updated} updated. Rejected: {rejected}; Failed: {failed}; Gave up: {gave_up}.</p>
       {remaining > 0 && <p className="wide">{remaining} lead{remaining === 1 ? " remains" : "s remain"} waiting in this channel. {remaining_selected > 0 ? `${remaining_selected} are in your selected groups and may need a retry.` : "The groups you left out remain available for a later sync."}</p>}
       {missing_phone > 0 && <p className="wide">{missing_phone} lead{missing_phone === 1 ? " needs" : "s need"} a phone number added in Automation before they can sync.</p>}
-      <Button type="button" onClick={onClose}>Done</Button>
+      <Button type="button" onClick={onView}>View synced {state.label} leads</Button>
+      <Button type="button" variant="secondary" onClick={onClose}>Done</Button>
     </div>;
   }
   const counts = state.counts || {};

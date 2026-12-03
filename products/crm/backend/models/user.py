@@ -34,6 +34,7 @@ class User(db.Model):
     avatar_color = db.Column(db.Text, default="#534AB7")
     avatar_url = db.Column(db.Text().with_variant(MEDIUMTEXT(), "mysql"))
     is_active = db.Column(db.Integer, default=1)
+    is_primary_admin = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     last_login = db.Column(db.DateTime)
     welcome_email_sent_at = db.Column(db.DateTime)
@@ -91,6 +92,7 @@ class User(db.Model):
             "avatar_color": self.avatar_color,
             "avatar_url": self.avatar_url,
             "is_active": bool(self.is_active),
+            "is_primary_admin": bool(self.is_primary_admin),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "last_login": self.last_login.isoformat() if self.last_login else None,
             "signup_method": self.signup_method,

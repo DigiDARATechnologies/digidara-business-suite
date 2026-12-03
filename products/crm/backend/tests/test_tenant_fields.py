@@ -96,13 +96,37 @@ class TenantFieldsTests(unittest.TestCase):
         self.assertEqual(self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config).status_code, 400)
         self.assertEqual(self.create({"cf_service": "invented"}).status_code, 400)
 
-    def test_search_filters_reports_workflows_and_chat_tools(self):
+    def test_phone_search_ignores_country_code_and_leading_zero(self):
+        # 13 Nov 2026: 961 of 1,229 live leads store 10-digit phones, so a
+        # search typed as "+91 98654 79090" or "09865479090" found nothing.
+        for name, phone in (("Ten Digit", "9865479091"), ("Plus Code", "+919865479092"), ("Bare Code", "919865479093")):
+            response = self.client.post("/api/leads", headers=self.headers_a, json={"name": name, "phone": phone, "lead_form_key": "lead"})
+            self.assertEqual(response.status_code, 201, response.get_json())
+        cases = {
+            "9865479091": "Ten Digit", "+91 98654 79091": "Ten Digit", "919865479091": "Ten Digit", "09865479091": "Ten Digit",
+            "9865479092": "Plus Code", "+919865479092": "Plus Code", "0 98654 79092": "Plus Code",
+            "9865479093": "Bare Code", "+91-98654-79093": "Bare Code",
+        }
+        for query, expected in cases.items():
+            items = self.client.get("/api/leads", query_string={"search": query}, headers=self.headers_a).get_json()["items"]
+            self.assertEqual([row["name"] for row in items], [expected], query)
+        items = self.client.get("/api/leads", query_string={"search": "98654790"}, headers=self.headers_a).get_json()["items"]
+        self.assertEqual(len(items), 3)
+
+    def test_custom_filters_reports_workflows_and_chat_tools(self):
         self.publish([field()])
         created = self.create({"cf_service": "opt_web"}).get_json()
-        for query in ("cf_service=opt_web", "search=Website"):
-            response = self.client.get("/api/leads?" + query, headers=self.headers_a)
-            self.assertEqual(response.status_code, 200, response.get_json())
-            self.assertEqual(response.get_json()["total"], 1)
+        response = self.client.get("/api/leads?cf_service=opt_web", headers=self.headers_a)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["total"], 1)
+        # Lead quick search is deliberately limited to the lead's own name or
+        # phone; custom option labels remain available through their explicit
+        # advanced filter instead of producing unrelated search matches.
+        response = self.client.get("/api/leads?search=Website", headers=self.headers_a)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["total"], 0)
+        response = self.client.get("/api/leads?search=Example", headers=self.headers_a)
+        self.assertEqual(response.get_json()["total"], 1)
         report = self.client.get("/api/reports/owner-report?period=all", headers=self.headers_a).get_json()
         self.assertEqual(report["categories"][0]["leads"], 1)
         lead = db.session.get(Lead, created["id"])

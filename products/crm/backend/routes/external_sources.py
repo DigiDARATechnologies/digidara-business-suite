@@ -8,6 +8,8 @@ from extensions import db
 from models import ActivityLog, Lead
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 from services.lead_identity_service import DuplicateLeadError, ensure_unique_lead_identity, find_lead_by_identity
+from services.entitlement_service import EntitlementError
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 from .utils import current_tenant_id, current_user, permission_required
 
 bp = Blueprint("external_sources", __name__, url_prefix="/api/external-sources")
@@ -138,13 +140,21 @@ def upsert_website_lead(table_name, row, actor_id):
     if not lead:
         lead = find_lead_by_identity(current_tenant_id(), fields["phone"], fields.get("email"))
     is_new = lead is None
+    usage_transaction = None
     if is_new:
         lead = Lead(tenant_id=current_tenant_id())
+        usage_transaction = reserve_usage(
+            current_tenant_id(), "records", 1, "website_lead_create",
+            f"website:{fields['external_id']}", created_by=actor_id,
+            metadata={"source_system": fields["source_system"], "external_id": fields["external_id"]},
+        )
         db.session.add(lead)
     previous_scoring_signature = lead_scoring_signature(lead) if not is_new else None
     apply_lead_fields(lead, fields, actor_id)
     ensure_unique_lead_identity(lead)
     db.session.flush()
+    if usage_transaction is not None:
+        commit_usage(usage_transaction, count_usage=False)
     rescore_if_changed(lead, previous_scoring_signature, force=is_new)
     db.session.add(ActivityLog(
         user_id=actor_id,
@@ -161,7 +171,10 @@ def upsert_website_lead(table_name, row, actor_id):
 @bp.post("/sync-website-leads")
 @permission_required("leads", "create")
 def sync_website_leads():
-    configured_tenant_id = int(current_app.config.get("WEBSITE_CRM_TENANT_ID", 1))
+    configured_tenant_id = current_app.config.get("WEBSITE_CRM_TENANT_ID")
+    if not configured_tenant_id:
+        return jsonify({"message": "Website lead sync requires an explicit workspace mapping."}), 503
+    configured_tenant_id = int(configured_tenant_id)
     if current_tenant_id() != configured_tenant_id:
         return jsonify({
             "message": "Website lead sync is not configured for this workspace.",
@@ -196,6 +209,9 @@ def sync_website_leads():
                                 lead, status = upsert_website_lead(table_name, row, actor.id if actor else None)
                         except DuplicateLeadError:
                             lead, status = None, "duplicate"
+                        except EntitlementError as exc:
+                            lead, status = None, exc.code
+                            summary.setdefault("errors", []).append({"table": table_name, "code": exc.code, "message": str(exc)})
                         if status == "created":
                             summary["created"] += 1
                             table_summary["created"] += 1

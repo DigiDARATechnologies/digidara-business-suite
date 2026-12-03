@@ -1377,7 +1377,7 @@ const SECTIONS = [
       {
         title: "Manage Plan, Billing and user seats",
         text: "Plan & Billing shows the trial or current subscription, included features, usage limits and user seats. Only an authorized administrator should change billing.",
-        steps: ["Open Settings > Plan & Billing and confirm the tenant name and current plan.", "During the seven-day trial, review the Premium feature set and prepare the plan decision before expiry.", "Compare Basic at ₹799, Pro at ₹2,499 and Premium at ₹4,999 per license, or contact sales for Enterprise.", "Remember that every active CRM user, including the administrator, requires one license.", "Use only the secure payment action; never send payment-card information to support.", "After payment, refresh and confirm the plan and license allowance updated.", "If the workspace is read-only, complete or correct billing before attempting normal CRM changes."],
+        steps: ["Open Settings > Plan & Billing and confirm the tenant name and current plan.", "During the seven-day trial, review the Growth feature set and prepare the plan decision before expiry.", "Compare Starter, Growth, Pro and Business using the plan comparison shown in the CRM.", "Every plan supports one primary Admin and one active Employee.", "Subscription changes require an authorized administrative assignment; the CRM does not collect plan payments.", "After an authorized assignment, refresh and confirm that the plan, included features and usage limits updated.", "If the workspace is read-only, contact an authorized administrator before attempting normal CRM changes."],
         action: ["Open Plan & Billing", "/settings?tab=billing"],
       },
     ],

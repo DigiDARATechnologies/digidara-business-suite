@@ -4,6 +4,7 @@ import base64
 import binascii
 import csv
 import io
+import uuid
 from extensions import db
 from sqlalchemy import and_, or_
 from models import ActivityLog, CompanySettings, Customer, CustomerDocument, CustomerNote, Lead, MessageLog, Task
@@ -16,6 +17,9 @@ from services.lead_customization_service import apply_custom_values, config_for_
 from services.customer_document_storage import read_document, remove_document, store_document
 from services.document_validation import DocumentRejected, safe_download_mime, validate_document
 from security import attachment_disposition, clean_filename, throttle_export
+from services.entitlement_service import require_feature
+from services.entitlement_service import EntitlementError
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 from .utils import csv_safe, current_tenant_id, current_user, log_activity, permission_required, parse_date, tenant_get_or_404, update_model
 
 bp = Blueprint("customers", __name__, url_prefix="/api/customers")
@@ -150,15 +154,28 @@ def customer_health(customer, lead, tasks, messages):
         task for task in open_tasks
         if task.due_date and task.due_date < date.today()
     ]
-    score = 70
-    if customer.status == "active":
-        score += 10
-    if customer.rating and customer.rating >= 4:
-        score += 10
+    score = 50
+    score += {"active": 10, "followup": -5, "inactive": -20}.get(customer.status, 0)
+    if customer.rating:
+        score += (customer.rating - 3) * 5
+    if customer.last_contact:
+        days_since_contact = max(0, (date.today() - customer.last_contact).days)
+        if days_since_contact <= 7:
+            score += 20
+        elif days_since_contact <= 30:
+            score += 8
+        elif days_since_contact <= 60:
+            score -= 5
+        else:
+            score -= 15
+    else:
+        days_since_contact = None
+        score -= 10
     if overdue_tasks:
         score -= min(25, len(overdue_tasks) * 8)
-    if not messages:
-        score -= 10
+    elif open_tasks:
+        score += min(5, len(open_tasks) * 2)
+    score += min(10, len(messages) * 2) if messages else -5
     if lead and lead.status == "won":
         score += 5
     score = max(0, min(100, score))
@@ -174,6 +191,7 @@ def customer_health(customer, lead, tasks, messages):
         "open_tasks": len(open_tasks),
         "overdue_tasks": len(overdue_tasks),
         "message_count": len(messages),
+        "days_since_contact": days_since_contact,
     }
 
 
@@ -221,6 +239,7 @@ def customer_overview():
         "total": count(base),
         "active": count(base.filter(Customer.status == "active")),
         "followup": count(base.filter(Customer.status == "followup")),
+        "inactive": count(base.filter(Customer.status == "inactive")),
         "contact_overdue": count(base.filter(needs_contact_filter())),
         "segments": {
             "academic": count(apply_segment(base, "academic")),
@@ -241,14 +260,21 @@ def export_customers():
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
     output = io.StringIO()
-    fields = ["id", "name", "phone", "email", "company", "service", "status", "rating", "last_contact", "assigned_to", "created_at"]
+    columns = [
+        ("id", "id"), ("name", "name"), ("phone", "phone"),
+        ("email", "email"), ("company", "company"), ("service", "service"),
+        ("status", "status"), ("rating", "rating"),
+        ("last_contact", "last_contact"), ("assigned_name", "Assigned Staff"),
+        ("created_at", "created_at"),
+    ]
     definitions = [field for field in all_entity_fields(config_for_tenant(current_tenant_id()), "customers") if field.get("show_table") and field.get("active", True)]
-    labels = fields + [field["label"] for field in definitions]
+    labels = [label for _, label in columns] + [field["label"] for field in definitions]
     writer = csv.writer(output)
     writer.writerow(labels)
     for customer in rows:
         data = customer.to_dict()
-        writer.writerow([csv_safe(data.get(field)) for field in fields] + [csv_safe(display_custom_value(field, data.get("custom_fields", {}).get(field["key"]))) for field in definitions])
+        data["assigned_name"] = data.get("assigned_name") or "Unassigned"
+        writer.writerow([csv_safe(data.get(field)) for field, _ in columns] + [csv_safe(display_custom_value(field, data.get("custom_fields", {}).get(field["key"]))) for field in definitions])
     log_activity(current_user().id, "customers_exported", "customer")
     db.session.commit()
     return Response(
@@ -283,10 +309,20 @@ def create_customer():
     normalize_rating(customer)
     if data.get("last_contact"):
         customer.last_contact = parse_date(data["last_contact"])
+    try:
+        usage_transaction = reserve_usage(
+            current_tenant_id(), "records", 1, "customer_create",
+            f"customer_create:{request.headers.get('Idempotency-Key') or uuid.uuid4().hex}",
+            created_by=current_user().id,
+        )
+    except EntitlementError as exc:
+        db.session.rollback()
+        return exc.response()
     db.session.add(customer)
     db.session.flush()
     cancel_followups(lead, "Lead converted to customer", current_user().id)
     log_activity(current_user().id, "customer_created", "customer", customer.id, customer.name)
+    commit_usage(usage_transaction, count_usage=False)
     db.session.commit()
     return jsonify(customer.to_dict()), 201
 
@@ -299,6 +335,7 @@ def detail(id):
 
 @bp.get("/<int:id>/360")
 @permission_required("customers", "view")
+@require_feature("customers.customer_360")
 def customer_360(id):
     customer = scoped().filter_by(id=id).first_or_404()
     lead = Lead.query.filter_by(id=customer.lead_id, tenant_id=customer.tenant_id).first() if customer.lead_id else None
@@ -429,6 +466,15 @@ def add_document(id):
     description = data.get("description")
     if description is not None and not isinstance(description, str):
         return jsonify({"message": "Description must be text"}), 400
+    try:
+        usage_transaction = reserve_usage(
+            current_tenant_id(), "storage_bytes", len(decoded), "customer_document_upload",
+            f"customer_document:{request.headers.get('Idempotency-Key') or uuid.uuid4().hex}",
+            created_by=current_user().id,
+        )
+    except EntitlementError as exc:
+        db.session.rollback()
+        return exc.response()
     storage_key = store_document(decoded)
     document = CustomerDocument(
         customer_id=customer.id,
@@ -443,6 +489,7 @@ def add_document(id):
     try:
         db.session.add(document)
         log_activity(current_user().id, "customer_document_added", "customer", customer.id, customer.name)
+        commit_usage(usage_transaction, count_usage=False)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -541,7 +588,17 @@ def sync_review(id):
 @permission_required("customers", "delete")
 def delete(id):
     customer = scoped().filter_by(id=id).first_or_404()
-    db.session.delete(customer)
-    log_activity(current_user().id, "customer_deleted", "customer", id, customer.name)
+    lead = Lead.query.filter_by(id=customer.lead_id, tenant_id=customer.tenant_id).first()
+    customer_name = customer.name
+    if lead:
+        # Customers are generated from Won leads. Reopen the source lead so a
+        # deleted customer is not silently recreated, and preserve message
+        # history by moving it back to that lead.
+        lead.status = "qualified"
+        from routes.leads import remove_reopened_lead_customer
+        remove_reopened_lead_customer(lead)
+    else:
+        db.session.delete(customer)
+    log_activity(current_user().id, "customer_deleted", "customer", id, customer_name, "Source lead reopened as qualified")
     db.session.commit()
-    return jsonify({"message": "Customer deleted"})
+    return jsonify({"message": "Customer deleted and source lead reopened"})

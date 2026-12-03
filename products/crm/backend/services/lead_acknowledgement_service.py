@@ -83,6 +83,7 @@ def send_lead_acknowledgement(lead, send_email_copy=True):
             message_body=body,
             template_used="Lead acknowledgement",
             status=message_status(email_result),
+            error_message=email_result.get("error"),
             tenant_id=lead.tenant_id,
         ))
     return whatsapp_result
@@ -118,6 +119,7 @@ def send_customer_conversion_welcome(customer, lead, send_email_copy=True):
             message_body=body,
             template_used="Customer conversion welcome",
             status=message_status(email_result),
+            error_message=email_result.get("error"),
             tenant_id=customer.tenant_id,
         ))
     return whatsapp_result

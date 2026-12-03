@@ -1,39 +1,40 @@
-import { useState } from "react";
 import { IconArrowRight, IconCheck, IconChevronLeft } from "@tabler/icons-react";
 import { Link } from "react-router-dom";
-import RazorpaySubscriptionButton from "../components/billing/RazorpaySubscriptionButton.jsx";
 import "../styles/pricing.css";
-
-const SALES_EMAIL = "support@digidaraaiagents.com";
 
 const plans = [
   {
-    key: "basic",
-    name: "Basic",
-    price: "₹799",
+    key: "starter",
+    name: "Starter",
+    price: "₹999",
     description: "Essential CRM organization for individuals and small teams.",
     featureIntro: "Core features",
-    features: ["Lead Management", "Customer Management", "Task Management", "Pipeline View", "Standard Reports", "Global Search", "Data Export", "Email Support"],
-    subscriptionButtonId: "pl_TyRuSiIJrCcSTU",
+    features: ["Lead Management", "Customer Management", "Task Management", "Pipeline View", "Standard Reports", "Global Search", "Data Export", "Contact Support"],
+  },
+  {
+    key: "growth",
+    name: "Growth",
+    price: "₹2,999",
+    description: "AI scoring, follow-ups and workflow automation for growing teams.",
+    featureIntro: "Everything in Starter +",
+    features: ["WhatsApp Inbox", "Bulk WhatsApp", "WhatsApp Campaigns", "AI Scoring", "AI Message Generation", "AI Summaries", "Advanced Workflows", "Advanced Reports"],
+    popular: true,
   },
   {
     key: "pro",
     name: "Pro",
-    price: "₹2,499",
-    description: "AI scoring, follow-ups and workflow automation for growing teams.",
-    featureIntro: "Everything in Basic +",
-    features: ["Lead Assignment", "WhatsApp Messaging", "AI Scoring", "AI Follow-ups", "Workflow Rules", "Source Sync", "Bulk WhatsApp", "Chat Support"],
-    popular: true,
-    subscriptionButtonId: "pl_TyRnteEdr47Mvn",
+    price: "₹6,999",
+    description: "Advanced control, reporting and assistance for larger operations.",
+    featureIntro: "Everything in Growth +",
+    features: ["Customer 360", "AI Rescoring", "AI Assistant", "AI Follow-ups", "Campaign Export", "Custom Roles", "Branch Management", "Connected Product Sync"],
   },
   {
-    key: "premium",
-    name: "Premium",
-    price: "₹4,999",
-    description: "Advanced control, reporting and assistance for larger operations.",
+    key: "business",
+    name: "Business",
+    price: "₹14,999",
+    description: "Confirmed CRM actions and expanded business capacity.",
     featureIntro: "Everything in Pro +",
-    features: ["AI Assistant", "Custom Roles", "Access Control", "Advanced Reports", "Team Analytics", "Activity Logs", "Higher Limits", "Setup Session", "Data Assistance"],
-    subscriptionButtonId: "pl_TyR0AH0RZCx06g",
+    features: ["Confirmed CRM Actions", "10,000 AI Credits", "50,000 Campaign Contacts", "150 GB Storage", "200 Workflows", "Expanded Fair-use Limits"],
   },
 ];
 
@@ -57,12 +58,11 @@ const groups = [
     ["AI Scoring", 1], ["AI Follow-ups", 1], ["AI Summaries", 1], ["AI Assistant", 2],
   ]],
   ["Control", [
-    ["Custom Roles", 2], ["Access Control", 2], ["Advanced Reports", 2],
-    ["Team Analytics", 2], ["Activity Logs", 2],
+    ["Role-Based Access", 0], ["Activity Logs", 0], ["Custom Roles", 2],
+    ["Granular Permissions", 2], ["Advanced Reports", 1], ["Team Analytics", 1],
   ]],
   ["Service", [
-    ["Email Support", 0], ["Chat Support", 1], ["Priority Support", 2],
-    ["Setup Session", 2], ["Data Assistance", 2],
+    ["Contact Support", 0],
   ]],
 ];
 
@@ -76,28 +76,6 @@ function Brand() {
 }
 
 export default function Pricing() {
-  const [enterpriseForm, setEnterpriseForm] = useState({ name: "", company: "", email: "", phone: "", teamSize: "", message: "" });
-
-  const updateEnterpriseForm = (field) => (event) => {
-    setEnterpriseForm((current) => ({ ...current, [field]: event.target.value }));
-  };
-
-  const contactEnterpriseSales = (event) => {
-    event.preventDefault();
-    const subject = `DigiDARA CRM enterprise enquiry — ${enterpriseForm.company}`;
-    const body = [
-      `Name: ${enterpriseForm.name}`,
-      `Company: ${enterpriseForm.company}`,
-      `Work email: ${enterpriseForm.email}`,
-      `Phone: ${enterpriseForm.phone || "Not provided"}`,
-      `Team size: ${enterpriseForm.teamSize}`,
-      "",
-      "Requirements:",
-      enterpriseForm.message || "Please contact me to discuss an Enterprise CRM plan.",
-    ].join("\n");
-    window.location.href = `mailto:${SALES_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  };
-
   return (
     <div className="pricing-page">
       <a className="pricing-skip" href="#pricing-main">Skip to pricing</a>
@@ -118,15 +96,15 @@ export default function Pricing() {
             <span>PLANS &amp; PRICING</span>
             <h1>Choose the CRM plan<br />that fits your workflow.</h1>
             <p>Start with the essentials and add collaboration, automation and advanced control as your team grows.</p>
-            <div className="pricing-billing-note"><IconCheck size={17} /> Prices are per active user license each month and exclude 18% GST.</div>
+            <div className="pricing-billing-note"><IconCheck size={17} /> Every plan includes one Admin and one Employee. Prices exclude GST.</div>
           </div>
         </section>
 
         <section className="pricing-plans" aria-labelledby="plan-visuals-title">
           <div className="pricing-container">
             <div className="pricing-section-heading">
-              <div><span>SEE THE DIFFERENCE</span><h2 id="plan-visuals-title">Three plans. One clear path.</h2></div>
-              <p>Choose Basic, Pro or Premium. Enterprise options are available separately below.</p>
+              <div><span>SEE THE DIFFERENCE</span><h2 id="plan-visuals-title">Four plans. One clear path.</h2></div>
+              <p>Choose Starter, Growth, Pro or Business.</p>
             </div>
             <div className="pricing-card-grid">
               {plans.map((plan) => (
@@ -134,15 +112,15 @@ export default function Pricing() {
                   {plan.popular && <span className="pricing-popular">Most Popular</span>}
                   <div className="pricing-card-head">
                     <h3>{plan.name}</h3>
-                    <div className="pricing-card-price"><strong>{plan.price}</strong><span>/user/month</span></div>
-                    <small>Billed monthly per active user license</small>
+                    <div className="pricing-card-price"><strong>{plan.price}</strong><span>/month</span></div>
+                    <small>Includes one Admin and one Employee</small>
                     <p>{plan.description}</p>
                   </div>
                   <div className="pricing-card-features">
                     <strong>{plan.featureIntro}</strong>
                     <ul>{plan.features.map((feature) => <li key={feature}><IconCheck size={16} /><span>{feature}</span></li>)}</ul>
                   </div>
-                  <RazorpaySubscriptionButton buttonId={plan.subscriptionButtonId} planName={plan.name} />
+                  <Link className="pricing-subscribe-button" to="/signup">Start 7-day Growth trial</Link>
                 </article>
               ))}
             </div>
@@ -174,36 +152,9 @@ export default function Pricing() {
           </div>
         </section>
 
-        <section className="pricing-enterprise" id="enterprise-contact" aria-labelledby="enterprise-contact-title">
-          <div className="pricing-container pricing-enterprise-layout">
-            <div className="pricing-enterprise-copy">
-              <span>ENTERPRISE CRM</span>
-              <h2 id="enterprise-contact-title">Let’s build the right plan for your organization.</h2>
-              <p>Tell us about your team, integrations and rollout needs. Our enterprise team will contact you with a tailored plan and pricing.</p>
-              <ul>
-                <li><IconCheck size={17} /> Custom onboarding and migration</li>
-                <li><IconCheck size={17} /> Integration and security planning</li>
-                <li><IconCheck size={17} /> Enterprise limits and priority support</li>
-              </ul>
-            </div>
-            <form className="pricing-enterprise-form" onSubmit={contactEnterpriseSales}>
-              <div className="pricing-form-grid">
-                <label><span>Your name</span><input value={enterpriseForm.name} onChange={updateEnterpriseForm("name")} autoComplete="name" required /></label>
-                <label><span>Company name</span><input value={enterpriseForm.company} onChange={updateEnterpriseForm("company")} autoComplete="organization" required /></label>
-                <label><span>Work email</span><input type="email" value={enterpriseForm.email} onChange={updateEnterpriseForm("email")} autoComplete="email" required /></label>
-                <label><span>Phone number</span><input type="tel" value={enterpriseForm.phone} onChange={updateEnterpriseForm("phone")} autoComplete="tel" /></label>
-                <label className="pricing-form-wide"><span>Team size</span><select value={enterpriseForm.teamSize} onChange={updateEnterpriseForm("teamSize")} required><option value="">Select team size</option><option>10–25 users</option><option>26–50 users</option><option>51–100 users</option><option>101–250 users</option><option>251+ users</option></select></label>
-                <label className="pricing-form-wide"><span>What does your organization need?</span><textarea rows="5" value={enterpriseForm.message} onChange={updateEnterpriseForm("message")} placeholder="Share your integration, migration, security or rollout requirements." /></label>
-              </div>
-              <button type="submit">Request Enterprise Contact <IconArrowRight size={17} /></button>
-              <small>Submitting opens your email application with the enquiry prepared for {SALES_EMAIL}.</small>
-            </form>
-          </div>
-        </section>
-
         <section className="pricing-final">
           <div className="pricing-container">
-            <div><span>7-DAY PREMIUM TRIAL</span><h2>Experience the complete CRM.</h2><p>Try the full workspace before choosing the plan that fits your team.</p></div>
+            <div><span>7-DAY GROWTH TRIAL</span><h2>Experience the growing CRM workspace.</h2><p>Try Growth before an authorized plan assignment.</p></div>
             <Link to="/signup">Start free <IconArrowRight size={18} /></Link>
           </div>
         </section>

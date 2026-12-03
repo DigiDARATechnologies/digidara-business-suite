@@ -1,8 +1,23 @@
+from .lead_call import LeadCall
 from .integration_receipt import IntegrationReceipt
 from .tenant import Tenant
 from .tenant_sync_source import IntegrationConnectCode, TenantSyncSource
 from .inbound_webhook import InboundWebhook
-from .billing import CrmPaymentEvent, CrmPaymentPageIntent, CrmPlan, CrmPlanVariant, CrmSubscription, CrmUsageEvent
+from .billing import (
+    CrmBillingPayment,
+    CrmFeature,
+    CrmPaymentEvent,
+    CrmPaymentPageIntent,
+    CrmPlan,
+    CrmPlanFeature,
+    CrmPlanLimit,
+    CrmPlanVariant,
+    CrmSubscription,
+    CrmSubscriptionHistory,
+    CrmTenantUsage,
+    CrmUsageEvent,
+    CrmUsageTransaction,
+)
 from .user import User
 from .lead import Lead
 from .customer import Customer
@@ -42,7 +57,14 @@ __all__ = [
     "InboundWebhook",
     "CrmPlan",
     "CrmSubscription",
+    "CrmFeature",
+    "CrmPlanFeature",
+    "CrmPlanLimit",
+    "CrmTenantUsage",
+    "CrmUsageTransaction",
+    "CrmSubscriptionHistory",
     "CrmPaymentEvent",
+    "CrmBillingPayment",
     "CrmPaymentPageIntent",
     "CrmPlanVariant",
     "CrmUsageEvent",

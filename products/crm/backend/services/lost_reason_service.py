@@ -31,16 +31,26 @@ def canonical_lost_reason(value):
     return next((label for label, keywords in keyword_groups if any(keyword in text for keyword in keywords)), "Other")
 
 
-def validate_lost_reason(status, reason, detail=None):
-    if status != "lost":
+def validate_lost_reason(status, reason, detail=None, tenant_id=None):
+    """Require a Why Lost category only for stages typed "lost".
+
+    With a tenant, the tenant's stage types decide (a renamed or repurposed
+    stage follows its type); without one, the built-in "lost" key does.
+    """
+    if tenant_id is not None:
+        from services.lead_customization_service import is_lost_status
+        lost = is_lost_status(tenant_id, status)
+    else:
+        lost = status == "lost"
+    if not lost:
         return None, None
+    # Why Lost is optional: a lead can be marked lost without a category,
+    # and "Other" may be saved without extra details.
     raw_reason = str(reason or "").strip()
     if not raw_reason:
-        raise ValueError("Choose a Why Lost category before marking this lead as lost.")
+        return None, str(detail or "").strip() or None
     category = canonical_lost_reason(raw_reason)
     clean_detail = str(detail or "").strip() or None
     if category == "Other" and raw_reason.lower() != "other":
         clean_detail = clean_detail or raw_reason
-    if category == "Other" and not clean_detail:
-        raise ValueError("Add a short explanation when the Why Lost category is Other.")
     return category, clean_detail

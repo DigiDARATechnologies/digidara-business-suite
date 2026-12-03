@@ -1,4 +1,4 @@
-﻿# Set default behavior, normalize all text files to LF
+# Set default behavior, normalize all text files to LF
 * text=auto eol=lf
 
 # Python

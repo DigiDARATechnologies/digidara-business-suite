@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 
 from flask import Blueprint, jsonify, request
 from sqlalchemy.exc import IntegrityError
@@ -14,6 +15,8 @@ from models import (
 from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
 from services.notification_service import notify_user_and_admins
 from services import plan_service
+from services.account_capacity_service import capacity_snapshot, require_employee_slot, require_role_assignment
+from services.entitlement_service import EntitlementError
 from services.password_policy import password_policy_error
 from schemas import EmployeeCreateRequest
 from security import validate_json
@@ -164,6 +167,12 @@ def list_employees():
     return jsonify([employee_dict(user) for user in rows])
 
 
+@bp.get("/capacity")
+@permission_required("employees", "view")
+def employee_capacity():
+    return jsonify(capacity_snapshot(current_tenant_id()))
+
+
 @bp.get("/roles")
 @permission_required("employees", "view")
 def list_roles():
@@ -268,6 +277,12 @@ def create_employee():
         return plan_error
     if current_user().role != "admin" and role.key != "staff":
         return jsonify({"message": "Only an administrator can assign elevated or custom roles."}), 403
+    try:
+        require_role_assignment(current_tenant_id(), role.key)
+        require_employee_slot(current_tenant_id())
+    except EntitlementError as exc:
+        db.session.rollback()
+        return exc.response()
     email = data.get("email", "").strip().lower()
     if User.query.filter_by(email=email).first():
         return jsonify({"message": "This email already has a CRM account. Change the existing user's role instead."}), 409
@@ -333,11 +348,11 @@ def update(id):
     if active_flag_error:
         return active_flag_error
     if not user.is_active and data.get("is_active") == 1:
-        tenant = db.session.get(Tenant, user.tenant_id)
         try:
-            plan_service.check(tenant, "limit", "users")
-        except plan_service.PlanLimitError as exc:
-            return jsonify({"message": str(exc), "code": exc.code}), 402
+            require_employee_slot(user.tenant_id, exclude_user_id=user.id)
+        except EntitlementError as exc:
+            db.session.rollback()
+            return exc.response()
     deactivates_user = data.get("is_active") == 0
     if user.id == actor.id and (deactivates_user or ("role" in data and permission_role(data["role"]) != permission_role(user.role))):
         return jsonify({"message": "You cannot deactivate or change your own role."}), 400
@@ -350,7 +365,14 @@ def update(id):
             return plan_error
         if actor.role != "admin" and permission_role(role.key) != permission_role(user.role):
             return jsonify({"message": "Only an administrator can change CRM roles."}), 403
+        try:
+            require_role_assignment(user.tenant_id, role.key, user=user)
+        except EntitlementError as exc:
+            db.session.rollback()
+            return exc.response()
         data["role"] = role.key
+    if user.is_primary_admin and (deactivates_user or data.get("role", "admin") != "admin"):
+        return jsonify({"message": "The primary Admin cannot be deactivated or assigned another role.", "code": "PRIMARY_ADMIN_PROTECTED"}), 400
     if user.role == "admin" and (deactivates_user or data.get("role", "admin") != "admin"):
         if User.query.filter_by(tenant_id=current_tenant_id(), role="admin", is_active=1).count() <= 1:
             return jsonify({"message": "At least one active administrator is required."}), 400
@@ -379,12 +401,20 @@ def update(id):
 @permission_required("employees", "delete")
 def delete_employee(id):
     user = tenant_get_or_404(User, id)
+    if user.is_primary_admin:
+        return jsonify({"message": "The primary Admin cannot be deleted or deactivated.", "code": "PRIMARY_ADMIN_PROTECTED"}), 400
     if user.id == current_user().id:
         return jsonify({"message": "You cannot delete your own account."}), 400
     if user.role == "admin" and user.is_active and User.query.filter_by(tenant_id=current_tenant_id(), role="admin", is_active=1).count() <= 1:
         return jsonify({"message": "At least one active administrator is required."}), 400
     employee_name = user.name
-    delete_employee_records(user.id, user.tenant_id)
-    db.session.delete(user)
+    user.is_active = 0
+    AuthSession.query.filter_by(user_id=user.id, revoked_at=None).update(
+        {"revoked_at": datetime.utcnow(), "revoke_reason": "employee_deactivated"}, synchronize_session=False,
+    )
+    from models import AccountToken
+    AccountToken.query.filter_by(tenant_id=user.tenant_id, user_id=user.id, purpose="invite", consumed_at=None).update(
+        {"consumed_at": datetime.utcnow()}, synchronize_session=False,
+    )
     db.session.commit()
-    return jsonify({"message": f"{employee_name} was permanently deleted from the database."})
+    return jsonify({"message": f"{employee_name} was deactivated. Historical CRM activity was preserved."})

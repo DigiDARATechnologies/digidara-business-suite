@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  IconAlertTriangle, IconArrowUp, IconCheck, IconDatabase, IconDots, IconEdit, IconHistory,
+  IconAlertTriangle, IconArrowUp, IconCheck, IconDatabase, IconDots, IconEdit, IconGripVertical, IconHistory,
   IconMenu2, IconMessage, IconPinned, IconPinnedOff, IconPlus, IconRobot, IconShieldCheck,
   IconSparkles, IconTable, IconTrash, IconX,
 } from "@tabler/icons-react";
@@ -101,12 +101,18 @@ export default function AIChat() {
   const [renaming, setRenaming] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [conversationBusy, setConversationBusy] = useState(false);
+  const [historyWidth, setHistoryWidth] = useState(readHistoryWidth);
+  const [resizingHistory, setResizingHistory] = useState(false);
+  const shellRef = useRef(null);
+  const historyWidthRef = useRef(historyWidth);
+  const scrollRef = useRef(null);
   const endRef = useRef(null);
   const composerRef = useRef(null);
   const navigationVersionRef = useRef(0);
   const askControllerRef = useRef(null);
   const visibleSources = useMemo(() => capabilities.sources.map((source) => sourceNames[source] || source), [capabilities.sources]);
   const activeConversation = conversations.find((item) => item.id === activeId);
+  const greeting = welcome?.greeting || `${timeGreeting()}, ${user?.name?.trim()?.split(/\s+/)[0] || "there"}`;
 
   const loadConversations = (selectFirst = false, navigationVersion = navigationVersionRef.current) => api.get("/ai-chat/conversations").then(({ data }) => {
     setConversations(data);
@@ -144,7 +150,12 @@ export default function AIChat() {
   }, [activeId]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const scrollArea = scrollRef.current;
+    if (!scrollArea) return;
+    const frame = window.requestAnimationFrame(() => {
+      scrollArea.scrollTo({ top: scrollArea.scrollHeight, behavior: asking ? "smooth" : "auto" });
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [messages, asking]);
 
   useEffect(() => {
@@ -166,6 +177,48 @@ export default function AIChat() {
       document.removeEventListener("keydown", closeMenu);
     };
   }, [conversationMenu]);
+
+  useEffect(() => {
+    if (!resizingHistory) return undefined;
+    const previousCursor = document.body.style.cursor;
+    const previousSelection = document.body.style.userSelect;
+    const resize = (event) => {
+      const shell = shellRef.current;
+      if (!shell) return;
+      const bounds = shell.getBoundingClientRect();
+      const maximum = Math.max(220, Math.min(420, bounds.width - 480));
+      const nextWidth = Math.min(maximum, Math.max(220, event.clientX - bounds.left));
+      historyWidthRef.current = nextWidth;
+      setHistoryWidth(nextWidth);
+    };
+    const stop = () => {
+      saveHistoryWidth(historyWidthRef.current);
+      setResizingHistory(false);
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", resize);
+    window.addEventListener("pointerup", stop, { once: true });
+    window.addEventListener("pointercancel", stop, { once: true });
+    return () => {
+      window.removeEventListener("pointermove", resize);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousSelection;
+    };
+  }, [resizingHistory]);
+
+  const resizeHistoryWithKeyboard = (event) => {
+    const widths = { Home: 220, End: 420 };
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const nextWidth = widths[event.key] ?? historyWidth + (event.key === "ArrowLeft" ? -16 : 16);
+    const constrainedWidth = Math.min(420, Math.max(220, nextWidth));
+    historyWidthRef.current = constrainedWidth;
+    setHistoryWidth(constrainedWidth);
+    saveHistoryWidth(constrainedWidth);
+  };
 
   const newChat = () => {
     navigationVersionRef.current += 1;
@@ -301,7 +354,7 @@ export default function AIChat() {
       .finally(() => setActionBusy(null));
   };
 
-  return <div className={`page ai-page ai-chat-shell ${historyOpen ? "history-open" : ""}`}>
+  return <div ref={shellRef} className={`page ai-page ai-chat-shell ${historyOpen ? "history-open" : ""} ${resizingHistory ? "is-resizing" : ""}`} style={{ "--ai-history-width": `${historyWidth}px` }}>
     <button className="ai-history-backdrop" type="button" aria-label="Close chat history" onClick={() => setHistoryOpen(false)} />
     <aside className="ai-conversation-sidebar">
       <div className="ai-sidebar-head">
@@ -326,14 +379,18 @@ export default function AIChat() {
       <div className="ai-sidebar-scope"><IconDatabase size={16} /><span>{visibleSources.length} connected CRM areas</span></div>
     </aside>
 
+    <div className="ai-history-resizer" role="separator" aria-label="Resize chat history" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="420" aria-valuenow={Math.round(historyWidth)} tabIndex="0" onPointerDown={(event) => { if (event.button === 0) setResizingHistory(true); }} onKeyDown={resizeHistoryWithKeyboard}>
+      <IconGripVertical size={15} />
+    </div>
+
     <main className="ai-chat-main">
       <header className="ai-chat-header">
         <button className="ai-history-toggle" type="button" onClick={() => setHistoryOpen(true)} aria-label="Open chat history"><IconMenu2 size={20} /></button>
-        <div><strong>{activeConversation?.title || "New CRM chat"}</strong><span><i />Live company data</span></div>
+        <div><strong>{activeConversation?.title || "New CRM chat"}</strong><span><i />{greeting} · Live company data</span></div>
         <button className="ai-header-new" type="button" onClick={newChat}><IconPlus size={17} /><span>New chat</span></button>
       </header>
 
-      <section className="ai-chat-scroll">
+      <section className="ai-chat-scroll" ref={scrollRef}>
         {!activeId && !messages.length && !pendingPrompt && <div className="ai-chat-welcome">
           <div className="ai-welcome-orb"><IconSparkles size={28} /></div>
           <span>Secure CRM business assistant</span>
@@ -381,4 +438,29 @@ function formatConversationDate(value) {
 
 function formatMessageTime(value) {
   return value ? new Date(value).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+}
+
+function timeGreeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function readHistoryWidth() {
+  if (typeof window === "undefined") return 270;
+  try {
+    const savedWidth = Number(window.localStorage.getItem("crm-ai-chat-history-width"));
+    return Number.isFinite(savedWidth) && savedWidth >= 220 && savedWidth <= 420 ? savedWidth : 270;
+  } catch {
+    return 270;
+  }
+}
+
+function saveHistoryWidth(value) {
+  try {
+    window.localStorage.setItem("crm-ai-chat-history-width", String(Math.round(value)));
+  } catch {
+    // Resizing still works for this session when browser storage is unavailable.
+  }
 }

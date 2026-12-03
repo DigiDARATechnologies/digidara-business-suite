@@ -43,6 +43,7 @@ SOURCE_SYSTEM = "chatbot"
 # Already in CRM's default INTEGRATION_ALLOWED_SOURCES -- no receiver-side
 # change needed for this source, unlike voice_ai.
 CRM_SOURCE = "chatbot"
+DEFAULT_CRM_SERVICE = "Website Chat"
 
 
 def _iso_utc(value: datetime | None) -> str | None:
@@ -66,6 +67,17 @@ def _build_notes(lead: Lead) -> str | None:
     return "\n".join(parts) or None
 
 
+def _lead_service(lead: Lead) -> str:
+    """Use the visitor's stated interest, never the tenant/company name."""
+    for key, value in (lead.custom_fields or {}).items():
+        normalized = "".join(character for character in str(key).lower() if character.isalnum())
+        if any(token in normalized for token in ("service", "product", "course", "program", "interest")):
+            cleaned = str(value or "").strip()
+            if cleaned:
+                return cleaned
+    return DEFAULT_CRM_SERVICE
+
+
 def _build_payload(tenant: Tenant, lead: Lead) -> dict:
     external_id = f"chatbot:lead:{lead.id}"
     return {
@@ -79,7 +91,7 @@ def _build_payload(tenant: Tenant, lead: Lead) -> dict:
         "name": lead.name,
         "phone": lead.phone,
         "email": lead.email,
-        "service": tenant.name or "Website Chat",
+        "service": _lead_service(lead),
         "notes": _build_notes(lead),
     }
 

@@ -9,13 +9,6 @@ import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 
-const templates = {
-  "Customer update": "Hi {name}, here is an update from Digidara Technologies regarding {service}.",
-  "Follow-up": "Hi {name}, we are following up regarding {service}. Please let us know if you need any assistance.",
-  "Feedback": "Hi {name}, thank you for choosing Digidara Technologies for {service}. We would appreciate your feedback.",
-  "Important notice": "Hi {name}, we have an important update regarding {service}. Please reply to this message when convenient.",
-};
-
 const utilityUpdates = {
   "Customer update": "Your service request is currently being reviewed by our team.",
   "Follow-up": "We are waiting for your response before we can continue processing this service request.",
@@ -37,7 +30,7 @@ export default function Communication() {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
   const [form, setForm] = useState({ recipient_id: "", template_used: "Customer update", message_body: utilityUpdates["Customer update"] });
-  const [bulkForm, setBulkForm] = useState({ template_used: "Customer update", message_body: templates["Customer update"] });
+  const [bulkForm, setBulkForm] = useState({ template_used: "Customer update", message_body: utilityUpdates["Customer update"] });
 
   const load = () => Promise.all([
     api.get("/communication/customer-recipients"),
@@ -53,6 +46,8 @@ export default function Communication() {
     load()
       .catch(() => setToast({ type: "error", message: "Could not load customer communication data" }))
       .finally(() => setLoading(false));
+    const refresh = window.setInterval(() => load().catch(() => {}), 15000);
+    return () => window.clearInterval(refresh);
   }, []);
 
   const visibleCustomers = useMemo(() => {
@@ -69,13 +64,15 @@ export default function Communication() {
   const visibleIds = visibleCustomers.map((customer) => customer.id);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedCustomerIds.includes(id));
   const delivery = {
+    accepted: logs.filter((log) => log.status === "accepted").length,
     sent: logs.filter((log) => log.status === "sent").length,
+    delivered: logs.filter((log) => ["delivered", "read"].includes(log.status)).length,
     skipped: logs.filter((log) => log.status === "skipped").length,
     failed: logs.filter((log) => log.status === "failed").length,
   };
 
   const chooseTemplate = (template, bulk = false) => {
-    if (bulk) setBulkForm({ template_used: template, message_body: templates[template] });
+    if (bulk) setBulkForm({ template_used: template, message_body: utilityUpdates[template] });
     else setForm((old) => ({ ...old, template_used: template, message_body: utilityUpdates[template] }));
   };
 
@@ -89,7 +86,7 @@ export default function Communication() {
       template_used: form.template_used,
       message_body: form.message_body,
     }).then(({ data }) => {
-      setToast({ type: data.status === "failed" ? "error" : "success", message: data.status === "sent" ? `WhatsApp sent to ${selectedCustomer?.name}` : `WhatsApp ${data.status}` });
+      setToast({ type: data.status === "failed" ? "error" : "success", message: data.status === "accepted" ? `WhatsApp accepted by Meta for ${selectedCustomer?.name}; delivery confirmation is pending` : `WhatsApp ${data.status}` });
       load();
     }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "WhatsApp message failed" }))
       .finally(() => setSending(false));
@@ -105,7 +102,7 @@ export default function Communication() {
       message_body: bulkForm.message_body,
     }).then(({ data }) => {
       const result = data.summary || {};
-      setToast({ type: result.failed ? "error" : "success", message: `Bulk complete: ${result.sent || 0} sent, ${result.skipped || 0} skipped, ${result.failed || 0} failed` });
+      setToast({ type: result.failed ? "error" : "success", message: `Bulk submitted: ${result.accepted || 0} accepted, ${result.skipped || 0} skipped, ${result.failed || 0} failed` });
       setSelectedCustomerIds([]);
       load();
     }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Bulk WhatsApp failed" }))
@@ -121,7 +118,7 @@ export default function Communication() {
     <div className="communication-summary">
       <Card><span>Available customers</span><strong>{recipientTotal}</strong><small>{limited ? "Showing first 200" : "Within your access"}</small></Card>
       <Card><span>Selected for bulk</span><strong>{selectedCount}</strong><small>Current audience</small></Card>
-      <Card><span>Recently sent</span><strong>{delivery.sent}</strong><small>Latest delivery log</small></Card>
+      <Card><span>Delivered / read</span><strong>{delivery.delivered}</strong><small>{delivery.accepted + delivery.sent} awaiting final delivery</small></Card>
       <Card className={delivery.failed ? "attention" : ""}><span>Needs attention</span><strong>{delivery.failed + delivery.skipped}</strong><small>Failed or skipped</small></Card>
     </div>
 
@@ -142,14 +139,14 @@ export default function Communication() {
           <div className="communication-recipient-list check-list">{loading && <CommunicationListSkeleton />}{!loading && visibleCustomers.map((customer) => <label className={selectedCustomerIds.includes(customer.id) ? "active" : ""} key={customer.id}><input type="checkbox" checked={selectedCustomerIds.includes(customer.id)} onChange={() => toggleCustomer(customer.id)} /><div><strong>{customer.name}</strong><span>{customer.phone}</span><small>{customer.service}</small></div><Badge tone={customer.status === "active" ? "teal" : "amber"}>{customer.status === "followup" ? "Follow-up" : customer.status}</Badge></label>)}{!loading && !visibleCustomers.length && <div className="empty compact-empty">No customers match this view.</div>}</div>
         </Card>
         <Card className="message-composer"><div className="communication-card-head"><div><span>STEP 2</span><h2>Personalize bulk message</h2></div><Badge tone="teal">{selectedCount} selected</Badge></div>
-          <form onSubmit={sendBulk} className="communication-form"><label className="field"><span>Template</span><select value={bulkForm.template_used} onChange={(event) => chooseTemplate(event.target.value, true)}>{Object.keys(templates).map((name) => <option key={name}>{name}</option>)}</select></label><label className="field"><span>Message sent separately to each customer</span><textarea rows="7" value={bulkForm.message_body} onChange={(event) => setBulkForm({ ...bulkForm, message_body: event.target.value })} required /></label><TokenHelp /><MessagePreview message={bulkForm.message_body} customer={customers.find((customer) => selectedCustomerIds.includes(customer.id))} /><Button disabled={!selectedCount || sending}><IconSend size={17} />{sending ? "Sending..." : `Send to ${selectedCount} customer${selectedCount === 1 ? "" : "s"}`}</Button></form>
+          <form onSubmit={sendBulk} className="communication-form"><label className="field"><span>Template</span><select value={bulkForm.template_used} onChange={(event) => chooseTemplate(event.target.value, true)}>{Object.keys(utilityUpdates).map((name) => <option key={name}>{name}</option>)}</select></label><label className="field"><span>Status update sent separately to each customer</span><textarea rows="7" value={bulkForm.message_body} onChange={(event) => setBulkForm({ ...bulkForm, message_body: event.target.value })} required /></label><TokenHelp /><MessagePreview message={bulkForm.message_body} customer={customers.find((customer) => selectedCustomerIds.includes(customer.id))} /><Button disabled={!selectedCount || sending}><IconSend size={17} />{sending ? "Sending..." : `Send to ${selectedCount} customer${selectedCount === 1 ? "" : "s"}`}</Button></form>
         </Card>
       </div>}
     </>}
 
-    <Card className="communication-history"><div className="communication-card-head"><div><span>DELIVERY HISTORY</span><h2>Recent customer WhatsApp messages</h2></div><div className="delivery-legend"><Badge tone="teal">{delivery.sent} sent</Badge>{delivery.skipped > 0 && <Badge tone="amber">{delivery.skipped} skipped</Badge>}{delivery.failed > 0 && <Badge tone="red">{delivery.failed} failed</Badge>}</div></div>
-      <div className="communication-log-head"><span>Customer</span><span>Message</span><span>Sent</span><span>Status</span></div>
-      <div className="communication-log-list">{loading && <div className="skeleton table-skeleton" />}{!loading && logs.map((log) => <article key={log.id}><div><strong>{log.recipient_name || "Customer"}</strong><small>{log.template_used || "WhatsApp"}</small></div><p>{log.message_body}</p><time>{formatDateTime(log.sent_at)}</time><Badge tone={statusTone(log.status)}>{log.status}</Badge></article>)}{!loading && !logs.length && <div className="empty">No customer WhatsApp messages have been sent yet.</div>}</div>
+    <Card className="communication-history"><div className="communication-card-head"><div><span>DELIVERY HISTORY</span><h2>Recent customer WhatsApp messages</h2></div><div className="delivery-legend">{delivery.accepted > 0 && <Badge tone="amber">{delivery.accepted} accepted</Badge>}{delivery.sent > 0 && <Badge>{delivery.sent} sent</Badge>}<Badge tone="teal">{delivery.delivered} delivered / read</Badge>{delivery.skipped > 0 && <Badge tone="amber">{delivery.skipped} skipped</Badge>}{delivery.failed > 0 && <Badge tone="red">{delivery.failed} failed</Badge>}</div></div>
+      <div className="communication-log-head"><span>Customer</span><span>Message</span><span>Requested</span><span>Status</span></div>
+      <div className="communication-log-list">{loading && <div className="skeleton table-skeleton" />}{!loading && logs.map((log) => <article key={log.id}><div><strong>{log.recipient_name || "Customer"}</strong><small>{log.template_used || "WhatsApp"}</small></div><p>{log.message_body}{log.error_message && <small className="error-text">Delivery problem: {log.error_message}</small>}</p><time>{formatDateTime(log.sent_at)}</time><Badge tone={statusTone(log.status)}>{log.status}</Badge></article>)}{!loading && !logs.length && <div className="empty">No customer WhatsApp messages have been sent yet.</div>}</div>
     </Card>
     <Toast toast={toast} />
   </div>;
@@ -163,7 +160,20 @@ function CustomerFilters({ search, setSearch, status, setStatus, customers }) {
 function SelectedRecipient({ customer }) { return <div className="selected-recipient"><span className="selected-recipient-icon"><IconCheck size={15} /></span><div><small>Sending to</small><strong>{customer.name}</strong><span>{customer.phone} · {customer.service}</span></div><Badge tone="teal">Selected</Badge></div>; }
 function CommunicationListSkeleton() { return <div className="communication-list-skeleton"><span /><span /><span /><span /></div>; }
 function TokenHelp() { return <div className="token-help"><strong>Personalization:</strong><span>{"{name}"}</span><span>{"{phone}"}</span><span>{"{email}"}</span><span>{"{service}"}</span></div>; }
-function MessagePreview({ message, customer }) { return <div className="whatsapp-preview"><div><IconBrandWhatsapp size={16} /><strong>Preview</strong><span>{customer?.name || "Select a customer"}</span></div><p>{customer ? personalize(message, customer) : "Choose a customer to preview the personalized message."}</p></div>; }
+function MessagePreview({ message, customer }) {
+  const update = customer ? personalize(message, customer) : "";
+  const preview = customer ? `Hi ${customer.name || "Customer"},\n\nThis is an update regarding your existing service request for ${customer.service || "your service"}.\n\nStatus update: ${update}\n\nReply if you need clarification about this request.` : "Choose a customer to preview the personalized message.";
+  return <div className="whatsapp-preview"><div><IconBrandWhatsapp size={16} /><strong>Final approved-template preview</strong><span>{customer?.name || "Select a customer"}</span></div><p>{preview}</p></div>;
+}
 function personalize(message, customer) { return message.replaceAll("{name}", customer.name || "").replaceAll("{phone}", customer.phone || "").replaceAll("{email}", customer.email || "").replaceAll("{service}", customer.service || ""); }
-function statusTone(status) { return status === "sent" ? "teal" : status === "failed" ? "red" : "amber"; }
-function formatDateTime(value) { return value ? new Date(value).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "-"; }
+function statusTone(status) { return ["delivered", "read"].includes(status) ? "teal" : status === "failed" ? "red" : "amber"; }
+function formatDateTime(value) {
+  if (!value) return "-";
+  // CRM timestamps are stored as UTC but the API serializes them without a
+  // timezone suffix. Tell the browser they are UTC before displaying IST.
+  const timestamp = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`;
+  const parsed = new Date(timestamp);
+  return Number.isNaN(parsed.getTime()) ? "-" : parsed.toLocaleString("en-IN", {
+    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata",
+  });
+}

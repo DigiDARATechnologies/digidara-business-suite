@@ -8,6 +8,7 @@
   --bg: #fcfcfe;
   --bg-deep: #f2f2f7;
   --surface: #ffffff;
+  --panel: var(--surface);
   --surface2: #fdfdff;
   --surface3: #f4f4f8;
   --surface-tint: #f2effa;

@@ -17,7 +17,10 @@ from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 from services.lead_identity_service import DuplicateLeadError, ensure_unique_lead_identity, find_lead_by_identity
 from services import plan_service
+from services import tely_call_service as tely_calls
 from services.billing_usage_service import record_usage
+from services.entitlement_service import EntitlementError
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 
 bp = Blueprint("integrations", __name__, url_prefix="/api/integrations")
 
@@ -544,7 +547,6 @@ def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
             continue
         if is_new:
             lead = Lead(tenant_id=resolved_tenant_id)
-            db.session.add(lead)
         previous_scoring_signature = lead_scoring_signature(lead) if not is_new else None
         if not preserve_existing:
             apply_lead_fields(lead, fields)
@@ -560,12 +562,27 @@ def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
             db.session.expunge(lead) if is_new else db.session.refresh(lead)
             skipped.append({"index": index, "reason": str(exc)})
             continue
+        usage_transaction = None
+        if is_new:
+            usage_key = incoming_external_id or re.sub(r"\D", "", str(fields.get("phone") or "")) or f"row-{index}"
+            try:
+                usage_transaction = reserve_usage(
+                    resolved_tenant_id, "records", 1, "integration_lead_create",
+                    f"integration:{incoming_source}:{usage_key}",
+                    metadata={"source_system": incoming_source, "external_id": incoming_external_id},
+                )
+            except EntitlementError as exc:
+                skipped.append({"index": index, "reason": str(exc), "code": exc.code})
+                continue
+            db.session.add(lead)
         if (lead.marketing_opt_in or lead.whatsapp_opt_in) and not lead.marketing_opt_in_at:
             lead.marketing_opt_in_at = fields.get("external_created_at") or datetime.utcnow()
             lead.marketing_opt_in_source = incoming_source
         if is_new and fields["source_system"] == "google_form" and fields.get("external_created_at"):
             lead.created_at = fields["external_created_at"]
         db.session.flush()
+        if usage_transaction is not None:
+            commit_usage(usage_transaction, count_usage=False)
         rescore_if_changed(lead, previous_scoring_signature, force=is_new)
         voice_label = clean(row.get("qualification")).lower() if isinstance(row, dict) else ""
         if incoming_source == "voice_ai" and voice_label in ("hot", "warm", "cold"):
@@ -740,47 +757,7 @@ def voice_ai_sync_summary():
 @bp.post("/leads/<int:lead_id>/call")
 @permission_required("communication", "send")
 def call_lead_via_voice_ai(lead_id):
-    """"Call via Voice AI" button on a lead: places a real outbound call
-    right now, through Voice AI's telephony pipeline (do-not-call
-    suppression, subscription/quota checks, and call-duration limits are all
-    enforced on Voice AI's side, same as any other call there)."""
-    lead = tenant_get_or_404(Lead, lead_id)
-    phone = (lead.phone or "").strip()
-    if not phone:
-        return jsonify({"message": "This lead has no phone number."}), 400
-
-    cfg = current_app.config
-    url, api_key = cfg["VOICE_AI_CALL_URL"], cfg["VOICE_AI_SYNC_API_KEY"]
-    tenant_id, campaign_id = outbound_sync_tenant("voice_ai"), cfg["VOICE_AI_CALL_CAMPAIGN_ID"]
-    if not (url and api_key and tenant_id and campaign_id):
-        return jsonify({"message": "Call via Voice AI is not configured."}), 503
-
-    try:
-        response = requests.post(
-            url,
-            json={
-                "tenant_id": int(tenant_id),
-                "campaign_id": int(campaign_id),
-                "name": lead.name or "Lead",
-                "phone": phone,
-            },
-            headers={"X-Sync-Api-Key": api_key, "Content-Type": "application/json"},
-            timeout=15,
-        )
-        response.raise_for_status()
-    except requests.RequestException as exc:
-        current_app.logger.warning("Voice AI call trigger failed for lead %s: %s", lead_id, exc)
-        return jsonify({"message": "Could not reach Voice AI.", "detail": str(exc)[:300]}), 502
-
-    log_activity(current_user().id, "voice_ai_call_triggered", "lead", lead.id, lead.name)
-    response_data = response.json()
-    external_id = response_data.get("call_id") or response_data.get("id") if isinstance(response_data, dict) else None
-    record_usage(
-        current_tenant_id(), "voice_ai", "call_started", external_id=external_id,
-        metadata={"lead_id": lead.id},
-    )
-    db.session.commit()
-    return jsonify(response_data), 200
+    return jsonify({"message": "Use Call Lead from the lead drawer. The Voice AI call action has been retired."}), 410
 
 
 # --------------------------------------------------------------------------
@@ -843,6 +820,9 @@ def call_lead_via_tely(lead_id):
 
     log_activity(staff.id, "tely_call_started", "lead", lead.id, lead.name)
     external_id = (body.get("call_id") or body.get("id")) if isinstance(body, dict) else None
+    if external_id:
+        # The timeline card exists from the first ring; Tely's webhook fills in the rest.
+        tely_calls.get_or_create(lead, str(external_id), staff=staff)
     record_usage(current_tenant_id(), "tely", "call_started", external_id=external_id, metadata={"lead_id": lead.id})
     db.session.commit()
     return jsonify({
@@ -975,10 +955,11 @@ def receive_tely_webhook(integration_id):
     result = {"status": "recorded" if lead else "unmatched", "lead_id": lead.id if lead else None, "event": event}
     if lead:
         meta = {key: data.get(key) for key in (
-            "call_id", "status", "direction", "duration", "staff_email", "agent_name", "recording_url",
+            "call_id", "status", "direction", "duration", "staff_email", "agent_name",
             "summary", "overall_score", "lead_temperature", "next_action",
         ) if data.get(key) not in (None, "")}
         meta["event"] = event
+        meta["fields"] = sorted(str(key)[:60] for key in data)[:80]  # Field names only, for support.
         db.session.add(ActivityLog(
             tenant_id=tenant.id, user_id=None, action=f"tely_{event.replace('.', '_')}",
             entity_type="lead", entity_id=lead.id, entity_name=_tely_summary_text(event, data),
@@ -986,6 +967,11 @@ def receive_tely_webhook(integration_id):
         ))
         if event in TELY_CONTACT_EVENTS:
             lead.last_contacted = datetime.utcnow()
+        if call_id:
+            call = tely_calls.get_or_create(lead, call_id, data)
+            if call is not None:
+                tely_calls.apply_event(call, event, data)
+                result["call_record_id"] = call.id
     db.session.add(IntegrationReceipt(
         crm_tenant_id=tenant.id, source_system="tely", event_id=event_id, result_json=json.dumps(result),
     ))

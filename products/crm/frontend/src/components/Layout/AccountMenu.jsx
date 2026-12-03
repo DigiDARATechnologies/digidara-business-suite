@@ -84,7 +84,7 @@ export default function AccountMenu() {
         {helpOpen && <div className="account-help-menu" role="menu" aria-label="Help menu">
           <Link to="/help-center" role="menuitem"><IconLifebuoy size={18} /><span>Help Center</span></Link>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); setHelpOpen(false); window.dispatchEvent(new CustomEvent("crm:restart-tour")); }}><IconRefresh size={18} /><span>Restart tour</span></button>
-          <Link to="/support" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
+          <Link to="/release-notes" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
           <div className="account-menu-divider" />
           <Link to="/contact-support" role="menuitem"><IconMail size={18} /><span>Contact Support</span></Link>
           <button type="button" role="menuitem" onClick={() => openLegalPolicy("terms")}><IconFileDescription size={18} /><span>Terms of Service</span></button>

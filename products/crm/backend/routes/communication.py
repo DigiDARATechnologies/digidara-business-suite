@@ -12,6 +12,8 @@ from permissions import has_permission
 from services.ai_service import summarize_communication
 from services.email_service import send_email
 from services.communication_email_service import send_communication_email_copy
+from services.entitlement_service import require_feature
+from services.usage_meter_service import meter_ai
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp, send_whatsapp_template
 from .utils import current_tenant_id, current_user, permission_required
@@ -43,9 +45,11 @@ def scoped_person(recipient_type, recipient_id):
     return None
 
 
-def message_status(result):
+def message_status(result, accepted=False):
     if result.get("ok"):
-        return "sent"
+        # A successful Graph API response only means Meta accepted the
+        # request. Delivery is confirmed asynchronously by webhook events.
+        return "accepted" if accepted else "sent"
     if result.get("skipped"):
         return "skipped"
     return "failed"
@@ -267,7 +271,7 @@ def quick_send():
             recipient_name=person.name,
             template_used=f"{template_used or 'WhatsApp message'} email copy",
         )
-    status = message_status(result)
+    status = message_status(result, accepted=channel == "WhatsApp")
     error_message = str(result.get("error") or "")[:1000] or None
     log = MessageLog(
         recipient_type=rtype,
@@ -293,13 +297,18 @@ def quick_send():
 
 @bp.post("/bulk-whatsapp")
 @permission_required("communication", "send")
+@require_feature("communication.whatsapp_bulk")
 def bulk_whatsapp():
     data = request.get_json() or {}
     customer_mode = "customer_ids" in data
     raw_ids = data.get("customer_ids", []) if customer_mode else data.get("lead_ids", [])
     ids = [int(value) for value in raw_ids if str(value).isdigit()]
     body = (data.get("message_body") or "").strip()
-    template = data.get("template_used") or "Bulk WhatsApp"
+    template = current_app.config.get(
+        "WHATSAPP_COMMUNICATION_TEMPLATE_NAME" if customer_mode
+        else "WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME"
+    )
+    language = current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
     if not ids:
         return jsonify({"message": "Select at least one customer" if customer_mode else "Select at least one lead"}), 400
     if not body:
@@ -310,7 +319,7 @@ def bulk_whatsapp():
               else scoped_leads().filter(Lead.id.in_(unique_ids)).all())
     person_map = {person.id: person for person in people}
     logs = []
-    summary = {"total": len(unique_ids), "sent": 0, "skipped": 0, "failed": 0, "missing": 0}
+    summary = {"total": len(unique_ids), "accepted": 0, "sent": 0, "skipped": 0, "failed": 0, "missing": 0}
 
     for recipient_id in unique_ids:
         person = person_map.get(recipient_id)
@@ -318,7 +327,11 @@ def bulk_whatsapp():
             summary["missing"] += 1
             continue
         message = personalize_message(body, person)
-        result = send_whatsapp(person.phone, message)
+        service = getattr(person, "service", None) or "your existing service request"
+        result = send_whatsapp_template(
+            person.phone, template, language, [person.name, service, message],
+            tenant_id=person.tenant_id,
+        )
         send_communication_email_copy(
             recipient_email=getattr(person, "email", None),
             subject="Message from Digidara Technologies",
@@ -329,16 +342,21 @@ def bulk_whatsapp():
             recipient_name=person.name,
             template_used=f"{template} email copy",
         )
-        status = message_status(result)
+        status = message_status(result, accepted=True)
         summary[status] = summary.get(status, 0) + 1
         log = MessageLog(
             recipient_type="customer" if customer_mode else "lead",
             recipient_id=person.id,
             recipient_name=person.name,
+            recipient_phone=getattr(person, "phone", None),
             channel="WhatsApp",
             message_body=message,
             template_used=template,
             status=status,
+            provider_message_id=provider_message_id(result) or None,
+            provider_status="accepted" if result.get("ok") else status,
+            provider_response=safe_provider_response(result),
+            error_message=str(result.get("error") or "")[:1000] or None,
             tenant_id=person.tenant_id,
         )
         db.session.add(log)
@@ -431,6 +449,7 @@ def logs():
 
 @bp.get("/summaries")
 @permission_required("communication", "view")
+@require_feature("ai.summaries")
 def summaries():
     user = current_user()
     query = CommunicationSummary.query.filter(CommunicationSummary.tenant_id == current_tenant_id())
@@ -448,6 +467,8 @@ def summaries():
 
 @bp.post("/summaries")
 @permission_required("communication", "send")
+@require_feature("ai.summaries")
+@meter_ai("conversation_summary")
 def create_summary():
     data = request.get_json() or {}
     rtype = data.get("recipient_type") or "lead"
@@ -482,6 +503,7 @@ def create_summary():
 
 @bp.get("/whatsapp-sessions")
 @permission_required("communication", "view")
+@require_feature("communication.whatsapp_inbox")
 def whatsapp_sessions():
     from services.shared_whatsapp_service import shared_inbox
     offset = request.args.get("offset", 0, type=int)
@@ -520,6 +542,7 @@ def whatsapp_sessions():
 
 @bp.get("/whatsapp-history/<path:phone>")
 @permission_required("communication", "view")
+@require_feature("communication.whatsapp_inbox")
 def whatsapp_history(phone):
     from services.shared_whatsapp_service import shared_inbox
     offset = request.args.get("offset", 0, type=int)

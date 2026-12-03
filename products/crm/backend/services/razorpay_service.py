@@ -1,18 +1,22 @@
-"""Minimal Razorpay Subscriptions client over its REST API (no SDK dependency).
+"""Minimal Razorpay client over its REST API (no SDK dependency).
 
-Keys come from BILLING_RAZORPAY_KEY_ID / BILLING_RAZORPAY_KEY_SECRET (falling back
-to RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET; test keys = test mode);
-webhooks are verified with RAZORPAY_WEBHOOK_SECRET.
+Credentials come from services.billing_config (RZP_* first, then
+BILLING_RAZORPAY_*, then RAZORPAY_*). This module never creates Razorpay
+plans: subscription plan IDs are server settings (RZP_CRM_PLAN_*).
+Secrets are never logged or returned to callers.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
 import os
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 from typing import Any
 
 import requests
+
+from services import billing_config
 
 API = "https://api.razorpay.com/v1"
 
@@ -30,12 +34,12 @@ class RazorpayError(Exception):
     pass
 
 
-def _env(name: str) -> str:
-    return (os.getenv(f"BILLING_{name}") or os.getenv(name) or "").strip()
-
-
 def key_id() -> str:
-    return _env("RAZORPAY_KEY_ID")
+    return billing_config.key_id()
+
+
+def _key_secret() -> str:
+    return billing_config.key_secret()
 
 
 def test_mode() -> bool:
@@ -64,7 +68,9 @@ def checkout_amount_paise(catalog_amount_paise: int, plan_code: str | None = Non
     elif live_validation_mode():
         raw = os.getenv("BILLING_LIVE_VALIDATION_AMOUNT_PAISE", "").strip()
     if not raw:
-        return catalog_amount_paise
+        return ((int(catalog_amount_paise) * 118 + 50) // 100
+                if os.getenv("BILLING_GST_INCLUSIVE", "").strip().lower() in {"1", "true", "yes", "on"}
+                else catalog_amount_paise)
     try:
         return max(100, int(raw))
     except ValueError:
@@ -84,7 +90,7 @@ CHECKOUT_CLOSED_MESSAGE = "Online payment is opening soon. Please contact DigiDA
 
 
 def configured() -> bool:
-    return bool(key_id() and _env("RAZORPAY_KEY_SECRET"))
+    return bool(key_id() and _key_secret())
 
 
 def checkout_ready() -> bool:
@@ -110,23 +116,18 @@ def _call(method: str, path: str, payload: dict | None = None) -> dict[str, Any]
     try:
         response = requests.request(
             method, f"{API}{path}", json=payload, timeout=20,
-            auth=(key_id(), _env("RAZORPAY_KEY_SECRET")),
+            auth=(key_id(), _key_secret()),
         )
     except requests.RequestException as exc:
         raise RazorpayError("Could not reach Razorpay. Try again in a moment.") from exc
-    data = response.json() if response.content else {}
+    try:
+        data = response.json() if response.content else {}
+    except ValueError:
+        data = {}
     if response.status_code >= 400:
         detail = (data.get("error") or {}).get("description") if isinstance(data, dict) else None
         raise RazorpayError(detail or f"Razorpay error {response.status_code}")
     return data
-
-
-def create_plan(code: str, name: str, amount_paise: int) -> dict[str, Any]:
-    return _call("POST", "/plans", {
-        "period": "monthly", "interval": 1,
-        "item": {"name": f"DigiDARA AI Powered CRM {name}", "amount": checkout_amount_paise(amount_paise, code.split("-plus-", 1)[0]), "currency": "INR"},
-        "notes": {"product": "crm", "plan_code": code},
-    })
 
 
 def create_payment_link(*, amount_paise: int, reference_id: str, description: str,
@@ -154,28 +155,44 @@ def create_payment_link(*, amount_paise: int, reference_id: str, description: st
     })
 
 
-def create_customer(name: str, email: str) -> dict[str, Any]:
-    return _call("POST", "/customers", {"name": name, "email": email, "fail_existing": "0"})
+def _timestamp(value: datetime) -> int:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return int(value.timestamp())
 
 
-def create_subscription(plan_id: str, customer_id: str, notes: dict[str, str]) -> dict[str, Any]:
-    return _call("POST", "/subscriptions", {
-        "plan_id": plan_id, "customer_notify": 1, "total_count": 120,
-        "notes": {**notes, "razorpay_customer_id": customer_id},
-    })
+def create_subscription(plan_id: str, *, notes: dict[str, str], total_count: int,
+                        start_at: datetime | None = None) -> dict[str, Any]:
+    """Create an autopay subscription. Quantity is always 1 (flat workspace price)."""
+    payload: dict[str, Any] = {
+        "plan_id": plan_id,
+        "quantity": 1,
+        "total_count": int(total_count),
+        "customer_notify": 1,
+        "notes": {key: str(value)[:250] for key, value in notes.items()},
+    }
+    if start_at is not None:
+        payload["start_at"] = _timestamp(start_at)
+    return _call("POST", "/subscriptions", payload)
 
 
-def update_subscription(subscription_id: str, plan_id: str) -> dict[str, Any]:
-    """Move an active subscription to another plan immediately.
+def fetch_subscription(subscription_id: str) -> dict[str, Any]:
+    return _call("GET", f"/subscriptions/{subscription_id}")
 
-    Razorpay applies its own proration and returns an error for payment methods
-    that do not support subscription updates; callers surface that error rather
-    than granting CRM access locally.
+
+def update_subscription(subscription_id: str, plan_id: str, schedule_change_at: str) -> dict[str, Any]:
+    """Change the plan of a card subscription ("now" or "cycle_end").
+
+    Razorpay rejects updates for UPI and e-mandate subscriptions; callers use
+    the new-subscription change flow for those instead.
     """
+    if schedule_change_at not in {"now", "cycle_end"}:
+        raise ValueError("schedule_change_at must be 'now' or 'cycle_end'")
     return _call("PATCH", f"/subscriptions/{subscription_id}", {
         "plan_id": plan_id,
-        "schedule_change_at": "now",
-        "customer_notify": True,
+        "quantity": 1,
+        "schedule_change_at": schedule_change_at,
+        "customer_notify": 1,
     })
 
 
@@ -183,6 +200,15 @@ def cancel_subscription(subscription_id: str, cancel_at_cycle_end: bool = True) 
     return _call("POST", f"/subscriptions/{subscription_id}/cancel", {
         "cancel_at_cycle_end": 1 if cancel_at_cycle_end else 0,
     })
+
+
+def fetch_invoice(invoice_id: str) -> dict[str, Any]:
+    return _call("GET", f"/invoices/{invoice_id}")
+
+
+def fetch_plan(plan_id: str) -> dict[str, Any]:
+    """Read-only lookup, used to record a legacy subscription's own price."""
+    return _call("GET", f"/plans/{plan_id}")
 
 
 def list_payments(created_from: int, created_to: int, count: int = 100) -> list[dict[str, Any]]:
@@ -194,9 +220,22 @@ def fetch_payment(payment_id: str) -> dict[str, Any]:
     return _call("GET", f"/payments/{payment_id}")
 
 
+def _hmac_hex(secret: str, message: bytes) -> str:
+    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
 def verify_webhook(payload: bytes, signature: str) -> bool:
-    secret = (os.getenv("RAZORPAY_WEBHOOK_SECRET") or "").strip()
-    if not secret or not signature:
+    """X-Razorpay-Signature = HMAC-SHA256(raw body, webhook secret)."""
+    secret = billing_config.webhook_secret()
+    if not secret or not signature or not isinstance(payload, (bytes, bytearray)):
         return False
-    expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature)
+    return hmac.compare_digest(_hmac_hex(secret, bytes(payload)), str(signature))
+
+
+def verify_subscription_payment(payment_id: str, subscription_id: str, signature: str) -> bool:
+    """Checkout handler signature = HMAC-SHA256(payment_id|subscription_id, key secret)."""
+    secret = _key_secret()
+    if not (secret and payment_id and subscription_id and signature):
+        return False
+    message = f"{payment_id}|{subscription_id}".encode("utf-8")
+    return hmac.compare_digest(_hmac_hex(secret, message), str(signature))

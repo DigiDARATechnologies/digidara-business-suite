@@ -18,6 +18,7 @@ from routes.customers import bp as customers_bp
 from routes.employees import bp as employees_bp
 from routes.external_sources import bp as external_sources_bp
 from routes.integrations import bp as integrations_bp
+from routes.lead_calls import bp as lead_calls_bp
 from routes.leads import bp as leads_bp
 from routes.notifications import bp as notifications_bp
 from routes.reports import bp as reports_bp
@@ -26,7 +27,7 @@ from routes.settings import bp as settings_bp
 from routes.search import bp as search_bp
 from routes.tasks import bp as tasks_bp
 from routes.workflows import bp as workflows_bp
-from routes.billing import bp as billing_bp
+from routes.billing import bp as billing_bp, razorpay_bp
 from routes.whatsapp_templates import bp as whatsapp_templates_bp
 from routes.super_admin import bp as super_admin_bp
 from routes.onboarding import bp as onboarding_bp
@@ -44,6 +45,7 @@ MYSQL_REQUIRED_TABLES = {
     "role_permissions",
     "roles",
     "leads",
+    "lead_calls",
     "ai_followup_history",
     "ai_followup_prompt_logs",
     "ai_followup_templates",
@@ -75,6 +77,12 @@ MYSQL_REQUIRED_TABLES = {
     "oauth_login_transactions",
     "oauth_signup_transactions",
     "integrations",
+    "crm_features",
+    "crm_plan_features",
+    "crm_plan_limits",
+    "crm_tenant_usage",
+    "crm_usage_transactions",
+    "crm_subscription_history",
 }
 
 
@@ -153,6 +161,96 @@ def validate_mysql_schema(app):
         )).scalars().all())
         if scoped != {"roles", "role_permissions"}:
             raise RuntimeError("Tenant role migration is required before starting the CRM: run migrations/20260925_tenant_roles_permissions.sql")
+
+
+AUTOPAY_BILLING_COLUMNS = (
+    ("tenants", "trial_ends_at", "DATETIME NULL"),
+    ("tenants", "billing_issue_since", "DATETIME NULL"),
+    ("tenants", "billing_gstin", "VARCHAR(15) NULL"),
+    ("tenants", "billing_legal_name", "VARCHAR(190) NULL"),
+    ("tenants", "billing_state", "VARCHAR(60) NULL"),
+    ("crm_subscriptions", "razorpay_plan_id", "VARCHAR(64) NULL"),
+    ("crm_subscriptions", "cycle", "VARCHAR(20) NOT NULL DEFAULT 'monthly'"),
+    ("crm_subscriptions", "payment_method", "VARCHAR(20) NULL"),
+    ("crm_subscriptions", "amount_paise", "INT NULL"),
+    ("crm_subscriptions", "current_start", "DATETIME NULL"),
+    ("crm_subscriptions", "start_at", "DATETIME NULL"),
+    ("crm_subscriptions", "cancel_at_cycle_end", "TINYINT(1) NOT NULL DEFAULT 0"),
+    ("crm_subscriptions", "replaces_subscription_id", "VARCHAR(64) NULL"),
+    ("crm_subscriptions", "pending_since", "DATETIME NULL"),
+    ("crm_subscriptions", "is_legacy", "TINYINT(1) NOT NULL DEFAULT 0"),
+    ("crm_subscriptions", "scheduled_plan_code", "VARCHAR(40) NULL"),
+    ("crm_subscriptions", "scheduled_change_at", "DATETIME NULL"),
+    ("crm_subscriptions", "last_payment_error", "VARCHAR(255) NULL"),
+    ("crm_subscriptions", "last_payment_failed_at", "DATETIME NULL"),
+    ("crm_payment_events", "payload", "LONGTEXT NULL"),
+    ("crm_payment_events", "processed_at", "DATETIME NULL"),
+    ("crm_payment_events", "error", "VARCHAR(255) NULL"),
+)
+
+
+def ensure_autopay_billing_schema(app):
+    """Runtime parity for migrations/20261125_razorpay_autopay.sql.
+
+    Every request loads the Tenant model, so a deploy that ships before the
+    migration would otherwise fail on unknown columns. This adds only the
+    missing columns/table (never drops) and repeats the idempotent legacy
+    backfill so pre-autopay subscriptions are always marked is_legacy.
+    Concurrent containers may race on ALTER TABLE; a duplicate-column error is
+    harmless and ignored.
+    """
+    with app.app_context():
+        sqlite = is_sqlite(app)
+        for table, column, definition in AUTOPAY_BILLING_COLUMNS:
+            if sqlite:
+                existing = {row[1] for row in db.session.execute(text(f"PRAGMA table_info({table})")).all()}
+                sqlite_definition = (definition.replace("TINYINT(1)", "BOOLEAN")
+                                     .replace("LONGTEXT", "TEXT"))
+                statement = f"ALTER TABLE {table} ADD COLUMN {column} {sqlite_definition}"
+            else:
+                existing = set(db.session.execute(text(
+                    "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table"
+                ), {"table": table}).scalars().all())
+                statement = f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
+            if existing and column not in existing:
+                try:
+                    db.session.execute(text(statement))
+                    db.session.commit()
+                except Exception:  # another container added it first
+                    db.session.rollback()
+        if not sqlite:
+            db.session.execute(text("""
+                CREATE TABLE IF NOT EXISTS crm_billing_payments (
+                  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                  tenant_id INT UNSIGNED NOT NULL,
+                  razorpay_subscription_id VARCHAR(64) NULL,
+                  razorpay_payment_id VARCHAR(80) NOT NULL,
+                  razorpay_invoice_id VARCHAR(80) NULL,
+                  amount_paise INT NOT NULL,
+                  plan_code VARCHAR(40) NULL,
+                  period_start DATETIME NULL,
+                  period_end DATETIME NULL,
+                  invoice_url VARCHAR(500) NULL,
+                  paid_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (id),
+                  UNIQUE KEY uq_crm_billing_payments_payment (razorpay_payment_id),
+                  KEY idx_crm_billing_payments_tenant (tenant_id, paid_at),
+                  KEY idx_crm_billing_payments_invoice (razorpay_invoice_id),
+                  CONSTRAINT fk_crm_billing_payments_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """))
+        db.session.execute(text(
+            "UPDATE crm_subscriptions SET is_legacy = 1 WHERE razorpay_plan_id IS NULL AND is_legacy = 0"
+        ))
+        db.session.execute(text(
+            "UPDATE tenants SET trial_ends_at = current_period_end WHERE subscription_status = 'trialing' "
+            "AND trial_ends_at IS NULL AND current_period_end IS NOT NULL"
+        ))
+        db.session.commit()
+    from services import billing_config
+    billing_config.log_configuration_problems(app.logger)
 
 
 def ensure_payment_page_intent_table(app):
@@ -909,11 +1007,11 @@ def create_app():
     )
 
     for bp in [
-        auth_bp, account_bp, leads_bp, customers_bp, tasks_bp, campaigns_bp, communication_bp,
+        auth_bp, account_bp, leads_bp, lead_calls_bp, customers_bp, tasks_bp, campaigns_bp, communication_bp,
         notifications_bp, reports_bp, employees_bp, settings_bp, search_bp,
         saved_views_bp, ai_copilot_bp, ai_followups_bp,
         workflows_bp, integrations_bp, external_sources_bp,
-        whatsapp_templates_bp, billing_bp, super_admin_bp, onboarding_bp,
+        whatsapp_templates_bp, billing_bp, razorpay_bp, super_admin_bp, onboarding_bp,
     ]:
         app.register_blueprint(bp)
 
@@ -946,11 +1044,14 @@ def create_app():
     ensure_login_otp_delivery_columns(app)
     ensure_tenant_recycle_bin_columns(app)
     ensure_payment_page_intent_table(app)
+    ensure_autopay_billing_schema(app)
     ensure_ai_chat_columns(app)
     ensure_ai_followup_columns(app)
     ensure_role_permissions(app)
     with app.app_context():
+        from services.subscription_seed import seed_subscription_catalog
         from services.ai_followup_service import seed_sequence_templates
+        seed_subscription_catalog()
         seed_sequence_templates()
         db.session.commit()
 

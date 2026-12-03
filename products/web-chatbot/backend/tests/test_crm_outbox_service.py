@@ -97,9 +97,19 @@ class CrmOutboxServiceTests(unittest.TestCase):
         self.assertEqual("Priya", payload["name"])
         self.assertEqual("919876543210", payload["phone"])
         self.assertEqual("priya@example.com", payload["email"])
+        self.assertEqual("Website Chat", payload["service"])
+        self.assertNotEqual(self.tenant.name, payload["service"])
         self.assertIn("budget: $500/mo", payload["notes"])
         # Deliberately never sends lead_category -- see module docstring.
         self.assertNotIn("lead_category", payload)
+
+    def test_payload_uses_captured_product_interest_as_service(self):
+        lead = self._lead(custom_fields={"Product / Service Interested": "AI CRM"})
+
+        crm_outbox_service.enqueue_lead(self.db, self.tenant, lead)
+
+        event = self.db.scalar(select(CrmOutboxEvent))
+        self.assertEqual("AI CRM", json.loads(event.payload_json)["service"])
 
     def test_notes_omit_fields_that_duplicate_name_email_phone(self):
         lead = self._lead(custom_fields={"name": "Priya", "email": "priya@example.com", "phone": "919876543210", "budget": "$500/mo"})

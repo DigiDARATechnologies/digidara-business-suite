@@ -1,5 +1,6 @@
 from datetime import datetime, time, timedelta
-from flask import Blueprint, jsonify, request
+import uuid
+from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, and_
 from extensions import db
 from models import (
@@ -8,13 +9,14 @@ from models import (
     MessageLog, Student, Task, User,
 )
 from permissions import has_permission
-from services.ai_followup_service import STOP_STATUSES, cancel_followups
+from services.ai_followup_service import cancel_followups, is_stop_status
 from services.email_service import send_email
 from services.lead_acknowledgement_service import send_customer_conversion_welcome, send_lead_acknowledgement
 from services.lead_assignment_service import send_lead_assignment_notification
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed, score_and_apply_lead
 from services.lead_scoring_service import classify_and_apply_lead_type
 from services.lead_customization_service import (
+    is_lost_status, status_keys_by_type,
     apply_custom_values, config_for_tenant, customization_enabled, form_for_key, validate_manual_lead,
     apply_custom_filters,
 )
@@ -24,6 +26,8 @@ from services.lead_identity_service import (
 from services.lost_reason_service import canonical_lost_reason, validate_lost_reason
 from services.whatsapp_service import send_whatsapp
 from services.workflow_service import run_lead_workflows
+from services.usage_meter_service import commit as commit_usage, meter_ai, reserve as reserve_usage
+from services.entitlement_service import EntitlementError
 from security import attachment_disposition, throttle_export
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
 
@@ -39,6 +43,18 @@ ALLOWED = [
 ]
 IST_OFFSET = timedelta(hours=5, minutes=30)
 CSV_REQUIRED_KEYS = {"name", "phone"}
+
+
+def reserve_record_capacity(quantity, operation):
+    key = request.headers.get("Idempotency-Key") or uuid.uuid4().hex
+    try:
+        return reserve_usage(
+            current_tenant_id(), "records", quantity, operation, f"{operation}:{key}",
+            created_by=current_user().id,
+        ), None
+    except EntitlementError as exc:
+        db.session.rollback()
+        return None, exc.response()
 
 
 def csv_active_option_key(value, options, row_number, field_label):
@@ -305,8 +321,12 @@ def import_leads():
             raise ValueError("The CSV file contains no records")
     except (ValueError, TypeError, UnicodeDecodeError, csv.Error) as exc:
         return jsonify({"message": str(exc)}), 400
+    usage_transaction, usage_error = reserve_record_capacity(len(records), "lead_csv_import")
+    if usage_error:
+        return usage_error
     db.session.add_all(records)
     log_activity(current_user().id, "leads_imported", "lead", meta=f"{len(records)} records; form {form['key']}")
+    commit_usage(usage_transaction, count_usage=False)
     db.session.commit()
     return jsonify({"created": len(records), "message": f"Imported {len(records)} leads in New stage. No external messages were sent."}), 201
 
@@ -353,6 +373,17 @@ def active_leads():
     return scoped().filter(Lead.status != "won")
 
 
+def multi_value_arg(args, key):
+    """Return the distinct non-blank values of a comma-separated filter."""
+    values = []
+    for raw in args.getlist(key) if hasattr(args, "getlist") else [args.get(key)]:
+        for part in str(raw or "").split(","):
+            value = part.strip()
+            if value and value not in values:
+                values.append(value)
+    return values
+
+
 def filtered_leads(args):
     """Apply the same filters to the Leads table and its CSV export."""
     q = scoped()
@@ -373,35 +404,54 @@ def filtered_leads(args):
             (Lead.lead_form_key.is_(None) & (Lead.lead_category == form["kind"]))
         )
 
-    if args.get("stage") == "open":
-        q = q.filter(Lead.status.in_(["new", "contacted", "qualified"]))
-    for key in ("status", "assigned_to", "lead_category", "source_system"):
-        if args.get(key):
-            q = q.filter(getattr(Lead, key) == args[key])
+    # Dropdown filters accept several comma-separated values ("won,lost"),
+    # matched with OR. A single value behaves exactly as before.
+    statuses = multi_value_arg(args, "status")
+    open_stage = args.get("stage") == "open"
+    if open_stage and statuses:
+        q = q.filter(Lead.status.in_(list(dict.fromkeys([*status_keys_by_type(current_tenant_id(), "open"), *statuses]))))
+    elif open_stage:
+        q = q.filter(Lead.status.in_(status_keys_by_type(current_tenant_id(), "open")))
+    elif statuses:
+        q = q.filter(Lead.status.in_(statuses))
+    for key in ("assigned_to", "lead_category"):
+        values = multi_value_arg(args, key)
+        if values:
+            q = q.filter(getattr(Lead, key).in_(values))
 
-    tag = args.get("tag") or args.get("classification")
-    if tag and tag != "all":
-        q = q.filter(Lead.tag == tag)
+    tags = [value for value in multi_value_arg(args, "tag") or multi_value_arg(args, "classification") if value != "all"]
+    if tags:
+        q = q.filter(Lead.tag.in_(tags))
 
-    source = args.get("source")
-    if source in {"chatbot", "whatsapp", "instagram", "messenger"}:
-        q = q.filter(or_(
-            and_(Lead.source_system == "chatbot", Lead.source_channel == source),
-            and_(or_(Lead.source_system.is_(None), Lead.source_system != "chatbot"), Lead.source == source),
-        ))
-    elif source:
-        q = q.filter(Lead.source == source)
+    # Source options and the Voice AI / Automation system options are one
+    # dropdown, so picking from both means "either", not "both".
+    source_matches = []
+    for source in multi_value_arg(args, "source"):
+        if source in {"chatbot", "whatsapp", "instagram", "messenger"}:
+            source_matches.append(or_(
+                and_(Lead.source_system == "chatbot", Lead.source_channel == source),
+                and_(or_(Lead.source_system.is_(None), Lead.source_system != "chatbot"), Lead.source == source),
+            ))
+        else:
+            source_matches.append(Lead.source == source)
+    source_systems = multi_value_arg(args, "source_system")
+    if source_systems:
+        source_matches.append(Lead.source_system.in_(source_systems))
+    if source_matches:
+        q = q.filter(or_(*source_matches))
 
     if args.get("city"):
         q = q.filter(Lead.city.ilike(f"%{args['city']}%"))
     if args.get("service"):
         q = q.filter(Lead.service.ilike(f"%{args['service']}%"))
-    if args.get("lost_reason"):
-        raw_reason = args["lost_reason"].strip()
+    reason_matches = []
+    for raw_reason in multi_value_arg(args, "lost_reason"):
         if raw_reason.lower() == "not specified":
-            q = q.filter((Lead.lost_reason.is_(None)) | (func.trim(Lead.lost_reason) == ""))
+            reason_matches.append((Lead.lost_reason.is_(None)) | (func.trim(Lead.lost_reason) == ""))
         else:
-            q = q.filter(Lead.lost_reason == canonical_lost_reason(raw_reason))
+            reason_matches.append(Lead.lost_reason == canonical_lost_reason(raw_reason))
+    if reason_matches:
+        q = q.filter(or_(*reason_matches))
     if args.get("min_value"):
         q = q.filter(Lead.deal_value >= int(args["min_value"]))
     if args.get("max_value"):
@@ -416,7 +466,28 @@ def filtered_leads(args):
     if args.get("created_to"):
         end_date = parse_date(args["created_to"]) + timedelta(days=1)
         q = q.filter(Lead.created_at < datetime.combine(end_date, time.min) - IST_OFFSET)
-    q = apply_custom_filters(q, Lead, config_for_tenant(current_tenant_id()), "leads", args)
+    # The quick search is intentionally narrower than the advanced/custom
+    # filters. A user's name or phone query must not match email, notes,
+    # service, custom fields, or legacy assignment data.
+    custom_filter_args = {key: value for key, value in args.items() if key != "search"}
+    q = apply_custom_filters(
+        q, Lead, config_for_tenant(current_tenant_id()), "leads", custom_filter_args,
+    )
+    search = str(args.get("search") or "").strip()
+    if search:
+        matches = [Lead.name.icontains(search, autoescape=True)]
+        phone_digits = "".join(character for character in search if character.isdigit())
+        # Phones are stored as 9865479090, +919865479090 or 919865479090.
+        # "+91 98654 79090" or "09865479090" must still find all of them, so
+        # a full number is matched on its last 10 digits (13 Nov 2026).
+        if len(phone_digits) > 10:
+            phone_digits = phone_digits[-10:]
+        if phone_digits:
+            phone_value = func.coalesce(Lead.phone, "")
+            for character in (" ", "+", "-", "(", ")", ".", "/", "\\"):
+                phone_value = func.replace(phone_value, character, "")
+            matches.append(phone_value.contains(phone_digits, autoescape=True))
+        q = q.filter(or_(*matches))
     return newest_first(q)
 
 
@@ -437,11 +508,11 @@ def normalize_lead(lead):
         lead.probability = 100
         lead.lost_reason = None
         lead.lost_reason_detail = None
-    elif lead.status == "lost":
+    elif is_lost_status(lead.tenant_id, lead.status):
         lead.lost_reason, lead.lost_reason_detail = validate_lost_reason(
-            lead.status, lead.lost_reason, lead.lost_reason_detail,
+            lead.status, lead.lost_reason, lead.lost_reason_detail, tenant_id=lead.tenant_id,
         )
-    elif lead.status != "lost":
+    else:
         lead.lost_reason = None
         lead.lost_reason_detail = None
     if category == "course":
@@ -605,8 +676,8 @@ def remove_reopened_lead_customer(lead):
     return True
 
 
-def score_lead(lead):
-    return score_and_apply_lead(lead)
+def score_lead(lead, meter_usage=True):
+    return score_and_apply_lead(lead, meter_usage=meter_usage)
 
 
 def delete_lead_records(rows):
@@ -615,6 +686,12 @@ def delete_lead_records(rows):
     if not lead_ids:
         return 0
     tenant_id = current_tenant_id()
+    from models.lead_call import LeadCall
+    human_calls = LeadCall.query.filter(LeadCall.tenant_id == tenant_id, LeadCall.lead_id.in_(lead_ids))
+    if human_calls.filter(LeadCall.ended_at.is_(None), LeadCall.caller_id != "tely").first():
+        abort(409, description="End the active call before deleting this lead.")
+    # Retain the call's snapshots; deleting a lead must never delete private recordings silently.
+    human_calls.update({LeadCall.lead_id: None}, synchronize_session=False)
     customer_ids = [row.id for row in Customer.query.filter(
         Customer.tenant_id == tenant_id, Customer.lead_id.in_(lead_ids),
     ).all()]
@@ -719,7 +796,7 @@ def leads_overview():
         "project": project,
         "forms": form_counts,
         "statuses": {key: int(value or 0) for key, value in status_counts.items()},
-        "hot_open": q.filter(Lead.tag == "hot", Lead.status.in_(["new", "contacted", "qualified"])).count(),
+        "hot_open": q.filter(Lead.tag == "hot", Lead.status.in_(status_keys_by_type(current_tenant_id(), "open"))).count(),
     })
 
 
@@ -792,10 +869,10 @@ def bulk_update():
         assignee = assignable_staff(data.get("value"))
         if not assignee:
             return jsonify({"message": "Select an active staff member"}), 400
-    if action == "status" and data.get("value") == "lost":
+    if action == "status" and is_lost_status(current_tenant_id(), data.get("value")):
         try:
             lost_reason, lost_reason_detail = validate_lost_reason(
-                "lost", data.get("lost_reason"), data.get("lost_reason_detail"),
+                data.get("value"), data.get("lost_reason"), data.get("lost_reason_detail"), tenant_id=current_tenant_id(),
             )
         except ValueError as exc:
             return jsonify({"message": str(exc)}), 400
@@ -820,11 +897,11 @@ def bulk_update():
         if action == "status":
             old_status = lead.status
             lead.status = data.get("value") or lead.status
-            if lead.status == "lost":
+            if is_lost_status(lead.tenant_id, lead.status):
                 lead.lost_reason = lost_reason
                 lead.lost_reason_detail = lost_reason_detail
             normalize_lead(lead)
-            if lead.status in STOP_STATUSES and lead.status != "won":
+            if is_stop_status(lead.tenant_id, lead.status) and lead.status != "won":
                 cancel_followups(lead, f"Lead status stops automation: {lead.status}", current_user().id)
             if old_status == "won" and lead.status != "won":
                 remove_reopened_lead_customer(lead)
@@ -856,7 +933,7 @@ def create_lead():
         return jsonify({"message": "Lead conversion permission required"}), 403
     try:
         data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
-            data.get("status") or "new", data.get("lost_reason"), data.get("lost_reason_detail"),
+            data.get("status") or "new", data.get("lost_reason"), data.get("lost_reason_detail"), tenant_id=current_tenant_id(),
         )
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
@@ -902,6 +979,10 @@ def create_lead():
         except DuplicateLeadError as exc:
             db.session.rollback()
             return jsonify({"message": str(exc)}), 409
+    record_quantity = 2 if data["status"] == "won" else 1
+    usage_transaction, usage_error = reserve_record_capacity(record_quantity, "lead_create")
+    if usage_error:
+        return usage_error
     db.session.add(lead)
     db.session.flush()
     classify_and_apply_lead_type(lead)
@@ -916,6 +997,7 @@ def create_lead():
     if assigned_staff:
         send_lead_assignment_notification(lead, assigned_staff)
     log_activity(current_user().id, "lead_created", "lead", lead.id, lead.name)
+    commit_usage(usage_transaction, count_usage=False)
     db.session.commit()
     return jsonify(lead.to_dict()), 201
 
@@ -938,8 +1020,17 @@ def timeline(id):
         "body": lead.service,
         "timestamp": lead.created_at.isoformat() if lead.created_at else None,
     }]
-    items += [{"kind": "message", "title": f"{m.channel} {m.status}", "body": m.message_body, "timestamp": m.sent_at.isoformat() if m.sent_at else None} for m in messages]
+    items += [{
+        "kind": "message",
+        "title": f"{m.channel} {m.status}",
+        "body": m.message_body,
+        "error": m.error_message,
+        "timestamp": m.sent_at.isoformat() if m.sent_at else None,
+    } for m in messages]
     items += [{"kind": "activity", "title": a.action.replace("_", " ").title(), "body": a.entity_name, "timestamp": a.created_at.isoformat() if a.created_at else None} for a in activity]
+    from models.lead_call import LeadCall
+    calls = LeadCall.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).order_by(LeadCall.created_at.desc()).limit(50).all()
+    items += [{"kind": "call", "title": "Tely call" if c.caller_id == "tely" else "Human call", "timestamp": c.created_at.isoformat(), "call": c.public()} for c in calls]
     return jsonify(sorted(items, key=lambda item: item["timestamp"] or "", reverse=True))
 
 
@@ -953,7 +1044,7 @@ def update(id):
         data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
             data.get("status", lead.status),
             data.get("lost_reason", lead.lost_reason),
-            data.get("lost_reason_detail", lead.lost_reason_detail),
+            data.get("lost_reason_detail", lead.lost_reason_detail), tenant_id=lead.tenant_id,
         )
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
@@ -1004,7 +1095,7 @@ def update(id):
     if notes_changed:
         classify_and_apply_lead_type(lead)
     normalize_consent(lead, data, actor.id)
-    if lead.status in STOP_STATUSES and lead.status != "won":
+    if is_stop_status(lead.tenant_id, lead.status) and lead.status != "won":
         cancel_followups(lead, f"Lead status stops automation: {lead.status}", current_user().id)
     if new_assignee and previous_assignee_id != lead.assigned_to:
         send_lead_assignment_notification(lead, new_assignee)
@@ -1013,7 +1104,12 @@ def update(id):
     if "travel_date" in data:
         lead.travel_date = parse_date(data["travel_date"]) if data.get("travel_date") else None
     rescore_if_changed(lead, previous_scoring_signature)
+    conversion_usage = None
     if old_status != "won" and lead.status == "won":
+        if not Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first():
+            conversion_usage, usage_error = reserve_record_capacity(1, f"lead_conversion:{lead.id}")
+            if usage_error:
+                return usage_error
         convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
     elif lead.status == "won":
         convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
@@ -1031,6 +1127,8 @@ def update(id):
         )
     else:
         log_activity(current_user().id, "lead_updated", "lead", lead.id, lead.name)
+    if conversion_usage is not None:
+        commit_usage(conversion_usage, count_usage=False)
     db.session.commit()
     return jsonify(lead.to_dict())
 
@@ -1048,9 +1146,10 @@ def delete(id):
 
 @bp.post("/<int:id>/classify")
 @permission_required("leads", "classify")
+@meter_ai("lead_scoring")
 def classify(id):
     lead = scoped().filter_by(id=id).first_or_404()
-    score_lead(lead)
+    score_lead(lead, meter_usage=False)
     log_activity(current_user().id, "lead_classified", "lead", lead.id, lead.name)
     db.session.commit()
     return jsonify(lead.to_dict())
@@ -1058,9 +1157,10 @@ def classify(id):
 
 @bp.post("/<int:id>/classify-type")
 @permission_required("leads", "classify")
+@meter_ai("lead_classification")
 def classify_type(id):
     lead = scoped().filter_by(id=id).first_or_404()
-    classify_and_apply_lead_type(lead)
+    classify_and_apply_lead_type(lead, meter_usage=False)
     log_activity(current_user().id, "lead_type_classified", "lead", lead.id, lead.name)
     db.session.commit()
     return jsonify(lead.to_dict())
@@ -1069,10 +1169,23 @@ def classify_type(id):
 @bp.post("/score-all")
 @permission_required("leads", "classify")
 def score_all():
-    rows = scoped().filter(Lead.status.in_(["new", "contacted", "qualified"])).all()
+    rows = scoped().filter(Lead.status.in_(status_keys_by_type(current_tenant_id(), "open"))).all()
+    usage_transaction = None
+    if rows:
+        try:
+            usage_transaction = reserve_usage(
+                current_tenant_id(), "ai_credits", len(rows), "lead_scoring",
+                f"lead_score_all:{request.headers.get('Idempotency-Key') or uuid.uuid4().hex}",
+                created_by=current_user().id,
+            )
+        except EntitlementError as exc:
+            db.session.rollback()
+            return exc.response()
     for lead in rows:
-        score_lead(lead)
+        score_lead(lead, meter_usage=False)
     log_activity(current_user().id, "leads_ai_scored", "lead", None, f"{len(rows)} leads scored")
+    if usage_transaction is not None:
+        commit_usage(usage_transaction)
     db.session.commit()
     return jsonify({"updated": len(rows)})
 

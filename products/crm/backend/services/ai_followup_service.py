@@ -9,6 +9,12 @@ from services.whatsapp_service import whatsapp_recipient
 
 
 STOP_STATUSES = {"won", "lost", "converted", "closed", "not_interested"}
+
+
+def is_stop_status(tenant_id, status):
+    """Won, lost and closed stage types end automation; open stages keep it."""
+    from services.lead_customization_service import status_keys_by_type
+    return bool(status) and status in status_keys_by_type(tenant_id, "won", "lost", "closed")
 SUCCESS_STATUSES = {"sent", "accepted", "delivered", "read"}
 SEQUENCE_TEMPERATURES = {"hot", "warm"}
 SEQUENCE_LENGTH = 10
@@ -105,7 +111,7 @@ def automation_stop_reason(lead, settings):
         return "AI follow-ups disabled in settings"
     if not lead.ai_followup_enabled:
         return lead.ai_followup_stop_reason or lead.ai_followup_paused_reason or "Automation paused for this lead"
-    if (lead.status or "").lower() in STOP_STATUSES:
+    if is_stop_status(lead.tenant_id, (lead.status or "").lower()):
         return f"Lead status stops automation: {lead.status}"
     if Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first():
         return "Lead already converted to customer"

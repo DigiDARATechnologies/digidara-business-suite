@@ -11,7 +11,8 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import Lead, MessageLog, Tenant, User
+from models import Customer, Lead, MessageLog, Tenant, User
+from services.campaign_service import process_webhook_payload
 
 
 class CommunicationQuickSendTestCase(unittest.TestCase):
@@ -19,6 +20,7 @@ class CommunicationQuickSendTestCase(unittest.TestCase):
         self.app = create_app()
         self.app.config.update(
             TESTING=True,
+            WHATSAPP_COMMUNICATION_TEMPLATE_NAME="approved_customer_message",
             WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME="approved_lead_message",
             WHATSAPP_TEMPLATE_LANGUAGE="en",
         )
@@ -45,6 +47,13 @@ class CommunicationQuickSendTestCase(unittest.TestCase):
             tenant_id=1,
         )
         db.session.add(self.lead)
+        db.session.flush()
+        self.customer = Customer(
+            lead_id=self.lead.id, name="Test Customer", phone="9000000000",
+            email="customer@example.com", service="AI Training", status="active",
+            assigned_to=admin.id, tenant_id=1,
+        )
+        db.session.add(self.customer)
         db.session.commit()
 
         self.headers = {"Authorization": f"Bearer {create_access_token(identity=str(admin.id))}"}
@@ -83,13 +92,79 @@ class CommunicationQuickSendTestCase(unittest.TestCase):
             [self.lead.name, self.lead.service, "We can arrange a call tomorrow."],
         )
         log = MessageLog.query.filter_by(channel="WhatsApp").one()
-        self.assertEqual(log.status, "sent")
+        self.assertEqual(log.status, "accepted")
+        self.assertEqual(log.provider_status, "accepted")
         self.assertEqual(log.template_used, "approved_lead_message")
         self.assertEqual(log.provider_message_id, "wamid.quick-send")
         email_log = MessageLog.query.filter_by(channel="Email").one()
         self.assertEqual(email_log.status, "sent")
         send_email_copy.assert_called_once()
         self.assertEqual(send_email_copy.call_args.kwargs["tenant_id"], self.lead.tenant_id)
+
+    @patch("services.communication_email_service.send_email", return_value={"ok": True})
+    @patch("routes.communication.send_whatsapp_template")
+    def test_bulk_customer_uses_approved_template_and_records_provider_metadata(self, send_template, _send_email_copy):
+        send_template.return_value = {
+            "ok": True,
+            "data": {"messages": [{"id": "wamid.bulk-customer"}]},
+            "transport": "template",
+        }
+
+        response = self.client.post(
+            "/api/communication/bulk-whatsapp",
+            json={
+                "customer_ids": [self.customer.id],
+                "template_used": "Feedback",
+                "message_body": "Your service is complete. Please share feedback.",
+            },
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()["summary"]["accepted"], 1)
+        send_template.assert_called_once_with(
+            self.customer.phone,
+            "approved_customer_message",
+            "en",
+            [self.customer.name, self.customer.service, "Your service is complete. Please share feedback."],
+            tenant_id=self.customer.tenant_id,
+        )
+        log = MessageLog.query.filter_by(channel="WhatsApp").one()
+        self.assertEqual(log.status, "accepted")
+        self.assertEqual(log.provider_status, "accepted")
+        self.assertEqual(log.provider_message_id, "wamid.bulk-customer")
+        self.assertEqual(log.template_used, "approved_customer_message")
+        self.assertIn("wamid.bulk-customer", log.provider_response)
+
+    def test_delivery_webhook_updates_communication_log_and_failure_reason(self):
+        log = MessageLog(
+            recipient_type="customer", recipient_id=self.customer.id,
+            recipient_name=self.customer.name, recipient_phone=self.customer.phone,
+            channel="WhatsApp", message_body="Status update",
+            template_used="approved_customer_message", status="accepted",
+            provider_status="accepted", provider_message_id="wamid.communication",
+            tenant_id=1,
+        )
+        db.session.add(log)
+        db.session.commit()
+
+        delivered = process_webhook_payload({"entry": [{"changes": [{"value": {
+            "statuses": [{"id": "wamid.communication", "status": "delivered", "timestamp": "1789027200"}],
+        }}]}]}, tenant_id=1)
+        self.assertEqual(delivered["processed"], 1)
+        self.assertEqual(log.status, "delivered")
+        self.assertEqual(log.provider_status, "delivered")
+
+        failed = process_webhook_payload({"entry": [{"changes": [{"value": {
+            "statuses": [{
+                "id": "wamid.communication", "status": "failed", "timestamp": "1789027300",
+                "errors": [{"code": 131047, "title": "Re-engagement message required"}],
+            }],
+        }}]}]}, tenant_id=1)
+        self.assertEqual(failed["processed"], 1)
+        self.assertEqual(log.status, "failed")
+        self.assertEqual(log.provider_status, "failed")
+        self.assertEqual(log.error_message, "Meta error 131047: Re-engagement message required")
 
     @patch("routes.communication.send_email")
     def test_lead_email_uses_entered_subject(self, send_email):

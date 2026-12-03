@@ -29,11 +29,17 @@ class LeadDuplicateTestCase(unittest.TestCase):
         db.session.flush()
         self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
         self.admin.set_password("Admin@1234")
-        db.session.add(self.admin)
+        self.staff = User(
+            name="Harini", email="harini.staff@example.com", role="staff",
+            is_active=1, tenant_id=1,
+        )
+        self.staff.set_password("Staff@1234")
+        db.session.add_all([self.admin, self.staff])
         db.session.flush()
         self.first = Lead(
             tenant_id=1, name="Existing Lead", phone="90000 00001",
             email="Person@Example.com", service="Course", status="new",
+            assigned_to=self.staff.id,
         )
         self.second = Lead(
             tenant_id=1, name="Second Lead", phone="9000000002",
@@ -88,6 +94,42 @@ class LeadDuplicateTestCase(unittest.TestCase):
         with self.assertRaises(DuplicateLeadError) as raised:
             ensure_unique_lead_identity(second_row, [first_row])
         self.assertIn("another row in this import", str(raised.exception))
+
+    def test_lead_search_matches_only_name_or_phone(self):
+        self.first.email = "harini@example.com"
+        self.first.notes = "Harini owns this lead"
+        named_match = Lead(
+            tenant_id=1, name="Harini Customer", phone="81234 56789",
+            email="customer@example.com", service="Course", status="new",
+        )
+        db.session.add(named_match)
+        db.session.commit()
+
+        response = self.client.get("/api/leads/?search=harini", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["total"], 1)
+        self.assertEqual([row["id"] for row in payload["items"]], [named_match.id])
+
+        response = self.client.get("/api/leads/?search=8123456789", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["id"] for row in response.get_json()["items"]], [named_match.id])
+
+    def test_create_endpoint_rejects_duplicate_phone(self):
+        response = self.client.post(
+            "/api/leads/", headers=self.headers,
+            json={
+                "name": "Duplicate Lead",
+                "phone": "+91-90000-00001",
+                "email": "unique@example.com",
+                "service": "Course",
+                "source": "website",
+                "assigned_to": self.staff.id,
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Phone number is already used by Existing Lead", response.get_json()["message"])
+        self.assertEqual(Lead.query.filter_by(tenant_id=1).count(), 2)
 
 
 if __name__ == "__main__":

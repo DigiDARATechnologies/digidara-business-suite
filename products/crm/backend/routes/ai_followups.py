@@ -18,11 +18,20 @@ from services.lead_acknowledgement_service import lead_interest
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
 from services.operational_template_service import rendered_body, template_for_trigger
 from services import plan_service
+from services.usage_meter_service import meter_ai
+from services.entitlement_service import EntitlementError
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 from security import throttle_ai_chat
 from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required, tenant_get_or_404
 
 bp = Blueprint("ai_followups", __name__, url_prefix="/api/ai-followups")
-ACTIVE_STATUSES = ["new", "contacted", "qualified"]
+ACTIVE_STATUSES = ["new", "contacted", "qualified"]  # built-in open stages; tenants may type others open
+
+
+def active_statuses(tenant_id):
+    """Stage keys typed "open" for a tenant: only these receive AI follow-ups."""
+    from services.lead_customization_service import status_keys_by_type
+    return status_keys_by_type(tenant_id, "open")
 
 
 def visible_lead(lead_id):
@@ -126,7 +135,7 @@ def create_history(lead, settings, status, delivery_status="pending", message=No
     return row
 
 
-def generate_for_lead(lead, settings, automation_mode="manual", history=None):
+def generate_for_lead(lead, settings, automation_mode="manual", history=None, meter_usage=True):
     reason = stop_reason(lead, settings)
     if reason:
         raise ValueError(reason)
@@ -139,6 +148,13 @@ def generate_for_lead(lead, settings, automation_mode="manual", history=None):
     generate_kwargs = {"variation_index": variation_index}
     if source_text:
         generate_kwargs["template_body"] = source_text
+    usage_transaction = None
+    if meter_usage:
+        key = history.idempotency_key if history and history.idempotency_key else f"lead:{lead.id}:step:{step}:followup"
+        usage_transaction = reserve_usage(
+            lead.tenant_id, "ai_credits", 2, "followup_draft", f"ai-followup:{key}",
+            created_by=lead.assigned_to, metadata={"lead_id": lead.id, "history_id": history.id if history else None},
+        )
     result = generate_followup_message(lead, build_context(lead), settings, **generate_kwargs)
     history = history or create_history(lead, settings, "generated", message=result["message"], sequence_step=step, template=template, automation_mode=automation_mode)
     history.generated_message = result["message"]
@@ -148,6 +164,8 @@ def generate_for_lead(lead, settings, automation_mode="manual", history=None):
     history.template_id = template.id if template else None
     history.template_text = template.template_body if template else None
     db.session.add(AIFollowUpPromptLog(followup_id=history.id, lead_id=lead.id, model=result["model"], prompt=result["prompt"], response=result["message"], status=result["status"], error=result["error"], tenant_id=lead.tenant_id))
+    if usage_transaction is not None:
+        commit_usage(usage_transaction)
     return history
 
 
@@ -336,7 +354,7 @@ def pause(lead_id):
 @permission_required("ai_followups", "generate")
 def resume(lead_id):
     lead = visible_lead(lead_id)
-    if (lead.status or "").lower() not in ACTIVE_STATUSES or Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first():
+    if (lead.status or "").lower() not in active_statuses(lead.tenant_id) or Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first():
         return jsonify({"message": "Converted or closed leads must be reopened before automation can resume."}), 409
     lead.ai_followup_enabled = True
     lead.ai_followup_paused_reason = None
@@ -351,11 +369,12 @@ def resume(lead_id):
 @bp.post("/lead/<int:lead_id>/generate")
 @permission_required("ai_followups", "generate")
 @throttle_ai_chat
+@meter_ai("followup_draft")
 def generate(lead_id):
     lead = visible_lead(lead_id)
     db.session.refresh(lead)
     try:
-        history = generate_for_lead(lead, settings_row())
+        history = generate_for_lead(lead, settings_row(), meter_usage=False)
         db.session.commit()
         return jsonify(history.to_dict()), 201
     except ValueError as exc:
@@ -366,6 +385,7 @@ def generate(lead_id):
 @bp.post("/lead/<int:lead_id>/preview")
 @permission_required("ai_followups", "generate")
 @throttle_ai_chat
+@meter_ai("followup_draft")
 def preview(lead_id):
     lead = visible_lead(lead_id)
     settings = settings_row()
@@ -509,8 +529,13 @@ def _process_due_followups_unlocked(limit, actor_id):
     eligible_tenant_ids = [tenant.id for tenant in Tenant.query.all() if plan_service.available(tenant, "ai_followups", now=now)]
     if not eligible_tenant_ids:
         return {"sent": 0, "skipped": 0, "failed": 0, "generated": 0, "claimed": 0}
+    # Each tenant decides which of its stages are open, so match per tenant.
+    open_by_tenant = db.or_(*[
+        db.and_(Lead.tenant_id == tenant_id, Lead.status.in_(active_statuses(tenant_id)))
+        for tenant_id in eligible_tenant_ids
+    ])
     query = Lead.query.filter(Lead.tenant_id.in_(eligible_tenant_ids), Lead.ai_followup_enabled == 1,
-                              Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now)
+                              open_by_tenant, Lead.ai_next_followup_at <= now)
     actor = db.session.get(User, actor_id) if actor_id else None
     if actor_id is not None and (actor is None or not actor.is_active):
         raise ValueError("An active workspace user is required")
@@ -570,7 +595,18 @@ def _process_due_followups_unlocked(limit, actor_id):
             result["skipped"] += 1
             db.session.commit()
             continue
-        generate_for_lead(lead, settings, "automatic", history)
+        try:
+            generate_for_lead(lead, settings, "automatic", history)
+        except EntitlementError as exc:
+            db.session.rollback()
+            history = AIFollowUpHistory.query.filter_by(id=history.id, tenant_id=lead.tenant_id).first()
+            if history:
+                history.status = "failed"
+                history.delivery_status = "failed"
+                history.provider_error = f"{exc.code}: {exc}"
+            result["failed"] += 1
+            db.session.commit()
+            continue
         db.session.commit()
         result["generated"] += 1
         lead = Lead.query.filter_by(id=lead.id, tenant_id=lead.tenant_id).first()
@@ -589,11 +625,12 @@ def apply_workbench_filters(lead_query, history_query):
     status = request.args.get("status")
     if status:
         if status == "converted":
-            lead_query = lead_query.filter(Lead.status.in_(["won", "converted"]), Lead.ai_followup_count > 0)
             history_query = history_query.filter(Lead.status.in_(["won", "converted"]), Lead.ai_followup_count > 0)
-        elif status in {"stopped", "paused"}:
-            lead_query = lead_query.filter(Lead.ai_followup_enabled == 0)
-            history_query = history_query.filter(or_(AIFollowUpHistory.status == status, AIFollowUpHistory.delivery_status == status))
+        elif status == "successful":
+            history_query = history_query.filter(or_(
+                AIFollowUpHistory.status.in_(SUCCESS_STATUSES),
+                AIFollowUpHistory.delivery_status.in_(SUCCESS_STATUSES),
+            ))
         else:
             history_query = history_query.filter(or_(AIFollowUpHistory.status == status, AIFollowUpHistory.delivery_status == status))
     owner = request.args.get("owner")
@@ -630,7 +667,7 @@ def scoped_metrics(user):
     today_end = datetime.combine(now.date(), datetime.max.time())
     leads = scoped_leads(user)
     history = scoped_history(user)
-    active = leads.filter(Lead.ai_followup_enabled == 1, Lead.status.in_(ACTIVE_STATUSES))
+    active = leads.filter(Lead.ai_followup_enabled == 1, Lead.status.in_(active_statuses(user.tenant_id)))
     sent = history.filter(AIFollowUpHistory.status.in_(SUCCESS_STATUSES))
     converted = leads.filter(Lead.status.in_(["won", "converted"]), Lead.ai_followup_count > 0)
     total_sent = sent.count()
@@ -681,17 +718,21 @@ def scoped_performance(user):
 def workbench():
     settings = settings_row()
     user = current_user()
-    lead_query = scoped_leads(user).filter(Lead.status.in_(ACTIVE_STATUSES + ["won", "lost", "converted", "closed", "not_interested"]))
+    from services.lead_customization_service import status_keys_by_type
+    lead_query = scoped_leads(user).filter(Lead.status.in_(status_keys_by_type(user.tenant_id, "open", "won", "lost", "closed")))
     history_query = scoped_history(user)
     lead_query, history_query = apply_workbench_filters(lead_query, history_query)
     page = max(int(request.args.get("page", 1)), 1)
     per_page = min(max(int(request.args.get("per_page", 25)), 1), 100)
     history_page = history_query.order_by(AIFollowUpHistory.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
-    leads = lead_query.order_by(Lead.ai_next_followup_at.is_(None), Lead.ai_next_followup_at.asc(), Lead.created_at.desc()).limit(200).all()
+    leads = [lead_queue_row(lead, settings) for lead in lead_query.order_by(Lead.ai_next_followup_at.is_(None), Lead.ai_next_followup_at.asc(), Lead.created_at.desc()).limit(200).all()]
+    queue_status = str(request.args.get("queue_status") or "").strip().lower()
+    if queue_status:
+        leads = [lead for lead in leads if lead["automation_status"] == queue_status]
     owners = User.query.filter(User.id.in_(scoped_leads(user).with_entities(Lead.assigned_to))).order_by(User.name).all()
     return jsonify({
         "settings": {**settings.to_dict(), "enabled": bool(settings.ai_followups_enabled or test_mode_enabled()), "test_mode": test_mode_enabled(), "sequence_length": SEQUENCE_LENGTH},
-        "metrics": scoped_metrics(user), "leads": [lead_queue_row(lead, settings) for lead in leads], "history": [history_row(row) for row in history_page.items],
+        "metrics": scoped_metrics(user), "leads": leads, "history": [history_row(row) for row in history_page.items],
         "pagination": {"page": page, "per_page": per_page, "total": history_page.total, "pages": history_page.pages},
         "owners": [{"id": row.id, "name": row.name} for row in owners],
     })

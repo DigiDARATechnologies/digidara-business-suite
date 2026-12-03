@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IconCalendar, IconCheck, IconEdit, IconList, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useSearchParams } from "react-router-dom";
 import api from "../api/client";
@@ -35,6 +35,8 @@ export default function Tasks() {
   const [form, setForm] = useState(emptyTask);
   const [customFields, setCustomFields] = useState([]);
   const [customFilters, setCustomFilters] = useState({});
+  const [savingTask, setSavingTask] = useState(false);
+  const savingTaskRef = useRef(false);
 
   const load = () => api.get("/tasks", { params: customFilters }).then(({ data }) => setItems(data)).catch(() => setToast({ type: "error", message: "Could not load tasks" }));
   useEffect(() => { load(); }, [JSON.stringify(customFilters)]);
@@ -77,13 +79,25 @@ export default function Tasks() {
   const startNew = () => { setWorkspaceView("list"); setEditing(null); setForm({ ...emptyTask, custom_fields: defaultValues(customFields), assigned_to: String(user?.id || "") }); setShowForm(true); };
   const edit = (task) => { setEditing(task); setForm({ ...emptyTask, ...task, assigned_to: String(task.assigned_to || user?.id || ""), due_date: task.due_date || "", reminder_at: task.reminder_at?.slice(0, 16) || "" }); setShowForm(true); };
 
-  const save = (event) => {
+  const save = async (event) => {
     event.preventDefault();
+    if (savingTaskRef.current) return;
     if (editing ? !mayUpdate : !mayCreate) return resetForm();
+    savingTaskRef.current = true;
+    setSavingTask(true);
     const payload = { ...form, custom_fields: applicableValues(customFields, form.custom_fields), assigned_to: Number(form.assigned_to || user.id), reminder_at: form.reminder_at || null };
-    const request = editing ? api.put(`/tasks/${editing.id}`, payload) : api.post("/tasks", payload);
-    request.then(() => { setToast({ type: "success", message: editing ? "Task updated" : isManager ? "Task assigned" : "Task added to your work" }); resetForm(); load(); })
-      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Task save failed" }));
+    try {
+      if (editing) await api.put(`/tasks/${editing.id}`, payload);
+      else await api.post("/tasks", payload);
+      setToast({ type: "success", message: editing ? "Task updated" : isManager ? "Task assigned" : "Task added to your work" });
+      resetForm();
+      load();
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Task save failed" });
+    } finally {
+      savingTaskRef.current = false;
+      setSavingTask(false);
+    }
   };
 
   const complete = (task) => api.post(`/tasks/${task.id}/complete`).then(() => { setToast({ type: "success", message: "Task completed" }); load(); }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Could not complete task" }));
@@ -121,7 +135,7 @@ export default function Tasks() {
       <button className={filter === "done" ? "active" : ""} onClick={() => setFilter("done")}><span>Completed</span><strong>{metrics.completed}</strong></button>
     </div>
 
-    {showForm && (editing ? mayUpdate : mayCreate) && <Card className="focused-task-form"><div className="task-form-head"><div><h2>{editing ? "Edit task" : isManager ? "Assign a task" : "Add my task"}</h2><span>Only the information needed to execute the work is required.</span></div><button className="ghost-action compact" type="button" onClick={resetForm}>Close</button></div>
+    {showForm && (editing ? mayUpdate : mayCreate) && <Card className="focused-task-form"><div className="task-form-head"><div><h2>{editing ? "Edit task" : isManager ? "Assign a task" : "Add my task"}</h2><span>Only the information needed to execute the work is required.</span></div><button className="ghost-action compact" type="button" onClick={resetForm} disabled={savingTask}>Close</button></div>
       <form className="task-form essential" onSubmit={save}>
         <label className="field wide"><span>Task title</span><input value={form.title} onChange={(event) => set("title", event.target.value)} placeholder="State the expected action" required /></label>
         {isManager && <label className="field"><span>Assign to</span><select value={form.assigned_to} onChange={(event) => set("assigned_to", event.target.value)} required><option value="">Select employee</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.id === user?.id ? " (Me)" : ""}</option>)}</select></label>}
@@ -133,7 +147,7 @@ export default function Tasks() {
         <label className="field wide"><span>Instructions and expected result</span><textarea value={form.notes} onChange={(event) => set("notes", event.target.value)} placeholder="Add the context the employee needs to complete this task correctly." /></label>
         <CustomFields fields={customFields} values={form.custom_fields || {}} onChange={(key, value) => set("custom_fields", { ...form.custom_fields, [key]: value })} />
         {editing && <div className="wide"><CustomFields fields={customFields.filter((field) => field.active === false)} values={form.custom_fields || {}} details /></div>}
-        <div className="composer-actions wide"><button type="button" className="ghost-action" onClick={resetForm}>Cancel</button><Button>{editing ? "Save changes" : isManager ? "Assign task" : "Add task"}</Button></div>
+        <div className="composer-actions wide"><button type="button" className="ghost-action" onClick={resetForm} disabled={savingTask}>Cancel</button><Button disabled={savingTask}>{savingTask ? "Saving..." : editing ? "Save changes" : isManager ? "Assign task" : "Add task"}</Button></div>
       </form>
     </Card>}
 

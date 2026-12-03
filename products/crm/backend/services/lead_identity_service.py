@@ -7,7 +7,7 @@ can remain human friendly while duplicate detection stays consistent.
 import re
 
 from extensions import db
-from models import Lead
+from models import Lead, Tenant
 
 
 class DuplicateLeadError(ValueError):
@@ -31,12 +31,25 @@ def _identity(lead):
     return normalize_phone(lead.phone), normalize_email(lead.email)
 
 
+def _lock_tenant_identity_writes(tenant_id):
+    """Serialize identity checks for one tenant until the transaction ends.
+
+    Application-level duplicate checks alone can race when two imports or API
+    requests arrive together. Locking the tenant row makes the later request
+    wait for the earlier commit before it checks the phone again. SQLite
+    safely treats ``FOR UPDATE`` as a no-op in tests; MySQL enforces the lock.
+    """
+    with db.session.no_autoflush:
+        db.session.query(Tenant.id).filter(Tenant.id == tenant_id).with_for_update().one()
+
+
 def find_lead_by_identity(tenant_id, phone=None, email=None, exclude_id=None):
     """Return the tenant lead already owning either supplied identity."""
     wanted_phone = normalize_phone(phone)
     wanted_email = normalize_email(email)
     if not wanted_phone and not wanted_email:
         return None
+    _lock_tenant_identity_writes(tenant_id)
     query = Lead.query.filter(Lead.tenant_id == tenant_id)
     if exclude_id is not None:
         query = query.filter(Lead.id != exclude_id)
@@ -67,6 +80,8 @@ def ensure_unique_lead_identity(lead, candidates=None):
     phone, email = _identity(lead)
     if not phone and not email:
         return lead
+
+    _lock_tenant_identity_writes(lead.tenant_id)
 
     if candidates is None:
         candidates = Lead.query.filter(Lead.tenant_id == lead.tenant_id)

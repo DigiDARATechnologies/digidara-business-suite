@@ -1,7 +1,10 @@
 import json
+import uuid
 from flask import Blueprint, jsonify, request
 from extensions import db
 from models import User, WorkflowRule, WorkflowRuleRun
+from services.entitlement_service import EntitlementError
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 from .utils import current_tenant_id, current_user, log_activity, permission_required, tenant_get_or_404, update_model
 
 bp = Blueprint("workflows", __name__, url_prefix="/api/workflows")
@@ -64,9 +67,19 @@ def create_rule():
         rule = normalize(WorkflowRule(created_by=current_user().id, tenant_id=current_tenant_id()), data)
     except (ValueError, TypeError, AttributeError) as exc:
         return jsonify({"message": str(exc)}), 400
+    try:
+        usage_transaction = reserve_usage(
+            current_tenant_id(), "workflows", 1, "workflow_create",
+            f"workflow_create:{request.headers.get('Idempotency-Key') or uuid.uuid4().hex}",
+            created_by=current_user().id,
+        )
+    except EntitlementError as exc:
+        db.session.rollback()
+        return exc.response()
     db.session.add(rule)
     db.session.flush()
     log_activity(current_user().id, "workflow_rule_created", "workflow_rule", rule.id, rule.name)
+    commit_usage(usage_transaction, count_usage=False)
     db.session.commit()
     return jsonify(rule.to_dict()), 201
 

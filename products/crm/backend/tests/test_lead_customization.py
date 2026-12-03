@@ -431,6 +431,57 @@ class LeadCustomizationTestCase(unittest.TestCase):
         pipeline = self.client.get("/api/leads/pipeline", headers=self.headers_a).get_json()
         self.assertEqual([item["id"] for item in pipeline["won"]], [lead.id])
 
+    def test_stage_type_decides_why_lost_and_open_counts(self):
+        config = self.config(self.headers_a)
+        statuses = config["statuses"]
+        self.assertEqual(next(row for row in statuses if row["key"] == "lost")["type"], "lost")
+        # A tenant repurposed the old Lost stage as "Interested" and made it Open,
+        # and added its own "Dropped" stage typed Lost.
+        next(row for row in statuses if row["key"] == "lost").update(label="Interested", type="open")
+        statuses.append({"key": "dropped", "label": "Dropped", "type": "lost"})
+        saved = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config)
+        self.assertEqual(saved.status_code, 200, saved.get_data(as_text=True))
+        types = {row["key"]: row["type"] for row in self.config(self.headers_a)["statuses"]}
+        self.assertEqual((types["lost"], types["dropped"], types["won"], types["new"]), ("open", "lost", "won", "open"))
+
+        lead = Lead(tenant_id=1, name="Typed", phone="9000000301", email="typed@example.com", city="CBE", notes="n", service="Consulting", source="website", status="new")
+        db.session.add(lead)
+        db.session.commit()
+        moved = self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "lost"})
+        self.assertEqual(moved.status_code, 200, moved.get_data(as_text=True))
+        self.assertIsNone(moved.get_json()["lost_reason"])
+        open_ids = [row["id"] for row in self.client.get("/api/leads/?stage=open", headers=self.headers_a).get_json()["items"]]
+        self.assertIn(lead.id, open_ids)
+
+        no_reason = self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "dropped"})
+        self.assertEqual(no_reason.status_code, 200)  # Why Lost is optional
+        dropped = self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "dropped", "lost_reason": "Timing issue"})
+        self.assertEqual(dropped.status_code, 200, dropped.get_data(as_text=True))
+        self.assertEqual(dropped.get_json()["lost_reason"], "Timing issue")
+        open_ids = [row["id"] for row in self.client.get("/api/leads/?stage=open", headers=self.headers_a).get_json()["items"]]
+        self.assertNotIn(lead.id, open_ids)
+
+    def test_renamed_or_removed_lost_stage_does_not_require_why_lost(self):
+        config = self.config(self.headers_a)
+        for row in config["statuses"]:
+            if row["key"] == "lost":
+                row["label"] = "Interested"
+                row.pop("type", None)  # saved before stage types existed
+        self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config)
+        types = {row["key"]: row["type"] for row in self.config(self.headers_a)["statuses"]}
+        self.assertEqual(types["lost"], "open")
+        lead = Lead(tenant_id=1, name="Old", phone="9000000302", email="old@example.com", city="CBE", notes="n", service="Consulting", source="website", status="new")
+        db.session.add(lead)
+        db.session.commit()
+        self.assertEqual(self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "lost"}).status_code, 200)
+
+        # Stage removed entirely: a lead still on it is not asked Why Lost.
+        config = self.config(self.headers_a)
+        config["statuses"] = [row for row in config["statuses"] if row["key"] != "lost"]
+        self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config)
+        response = self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"notes": "edited"})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+
     def product_form(self):
         config = self.config(self.headers_a)
         mandatory = [dict(field) for field in config["forms"][0]["fields"] if field["key"] in {

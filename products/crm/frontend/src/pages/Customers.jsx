@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { IconChevronLeft, IconChevronRight, IconDownload, IconEdit, IconSearch } from "@tabler/icons-react";
+import { IconChevronLeft, IconChevronRight, IconDownload, IconEdit, IconSearch, IconTrash } from "@tabler/icons-react";
 import { useSearchParams } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
@@ -16,10 +16,10 @@ import CustomFields from "../components/shared/CustomFields.jsx";
 import { fieldDisplay, applicableValues } from "../utils/customFields.js";
 import CustomFilters from "../components/shared/CustomFilters.jsx";
 
-const emptyOverview = { total: 0, active: 0, followup: 0, contact_overdue: 0, segments: {} };
+const emptyOverview = { total: 0, active: 0, followup: 0, inactive: 0, contact_overdue: 0, segments: {} };
 const segments = [
   ["all", "All customers"],
-  ["academic", "Academic"],
+  ["academic", "Academic total"],
   ["course", "Courses"],
   ["internship", "Internships"],
   ["project", "Projects"],
@@ -46,6 +46,7 @@ export default function Customers() {
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [editForm, setEditForm] = useState({});
   const [savingCustomer, setSavingCustomer] = useState(false);
+  const [deletingCustomerId, setDeletingCustomerId] = useState(null);
   const [assignees, setAssignees] = useState([]);
   const customerFields = configuration?.entities?.customers?.fields || [];
   const canAssignCustomer = can(user, "leads", "assign");
@@ -103,22 +104,30 @@ export default function Customers() {
       .finally(() => setExporting(false));
   };
 
-  const startCustomerEdit = () => {
+  const startCustomerEdit = (customer = current) => {
     setEditForm({
-      name: current.name || "",
-      phone: current.phone || "",
-      email: current.email || "",
-      company: current.company || "",
-      service: current.service || "",
-      value: current.value ?? 0,
-      status: current.status || "active",
-      assigned_to: current.assigned_to ? String(current.assigned_to) : "",
-      last_contact: current.last_contact || "",
-      rating: current.rating ? String(current.rating) : "",
-      notes: current.notes || "",
-      custom_fields: { ...(current.custom_fields || {}) },
+      name: customer.name || "",
+      phone: customer.phone || "",
+      email: customer.email || "",
+      company: customer.company || "",
+      service: customer.service || "",
+      value: customer.value ?? 0,
+      status: customer.status || "active",
+      assigned_to: customer.assigned_to ? String(customer.assigned_to) : "",
+      last_contact: customer.last_contact || "",
+      rating: customer.rating ? String(customer.rating) : "",
+      notes: customer.notes || "",
+      custom_fields: { ...(customer.custom_fields || {}) },
     });
     setEditingCustomer(true);
+  };
+
+  const editCustomerFromList = (event, customer) => {
+    event.stopPropagation();
+    setCustomer360(null);
+    setSelected(customer);
+    setTab360("overview");
+    startCustomerEdit(customer);
   };
 
   const saveCustomer = (event) => {
@@ -139,7 +148,7 @@ export default function Customers() {
       custom_fields: applicableValues(customerFields, editForm.custom_fields || {}),
     };
     if (canAssignCustomer) payload.assigned_to = editForm.assigned_to ? Number(editForm.assigned_to) : null;
-    api.put(`/customers/${current.id}`, payload)
+    api.put(`/customers/${selected.id}`, payload)
       .then(({ data }) => {
         setCustomer360((old) => old ? { ...old, customer: data } : old);
         setSelected(data);
@@ -157,6 +166,22 @@ export default function Customers() {
     api.post(`/customers/${current.id}/notes`, noteForm)
       .then(() => { setNoteForm({ note: "", note_type: "general" }); setToast({ type: "success", message: "Note added" }); reload360(); })
       .catch(() => setToast({ type: "error", message: "Note save failed" }));
+  };
+
+  const deleteCustomer = (event, customer = current) => {
+    event?.stopPropagation();
+    if (!customer || deletingCustomerId || !window.confirm(`Delete customer “${customer.name}”? Their source lead will be reopened so the relationship history is preserved.`)) return;
+    setDeletingCustomerId(customer.id);
+    api.delete(`/customers/${customer.id}`)
+      .then(() => {
+        setEditingCustomer(false);
+        setCustomer360(null);
+        setSelected(null);
+        setToast({ type: "success", message: "Customer deleted; source lead reopened" });
+        load();
+      })
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Customer delete failed" }))
+      .finally(() => setDeletingCustomerId(null));
   };
 
   const addDocument = async (event) => {
@@ -193,6 +218,7 @@ export default function Customers() {
     { label: "Last contact", key: "last_contact", render: (row) => row.last_contact ? formatDate(row.last_contact) : "Never" },
     { label: "Status", key: "status", render: (row) => <Badge tone={row.status === "active" ? "teal" : "amber"}>{row.status === "followup" ? "Follow-up" : row.status}</Badge> },
     ...customerFields.filter((field) => field.active !== false && field.show_table).map((field) => ({ key: field.key, label: field.label, render: (row) => fieldDisplay(field, row.custom_fields?.[field.key]) })),
+    ...(can(user, "customers", "update") || can(user, "customers", "delete") ? [{ label: "Actions", key: "actions", render: (row) => <div className="row-actions">{can(user, "customers", "update") && <Button variant="secondary" type="button" onClick={(event) => editCustomerFromList(event, row)}><IconEdit size={15} />Edit</Button>}{can(user, "customers", "delete") && <Button variant="secondary" type="button" disabled={deletingCustomerId === row.id} onClick={(event) => deleteCustomer(event, row)}><IconTrash size={15} />{deletingCustomerId === row.id ? "Deleting..." : "Delete"}</Button>}</div> }] : []),
   ];
 
   return <div className="page customers-page">
@@ -200,6 +226,7 @@ export default function Customers() {
       <KpiCard label="Total Customers" value={overview.total} sub="All converted relationships" onClick={() => setFilter({ status: "", attention: "", segment: "all" })} />
       <KpiCard label="Active Customers" value={overview.active} sub="Currently being served" color="teal" onClick={() => setFilter({ status: "active", attention: "", segment: "all" })} />
       <KpiCard label="Follow-up Needed" value={overview.followup} sub="Marked for next action" color="amber" onClick={() => setFilter({ status: "followup", attention: "", segment: "all" })} />
+      <KpiCard label="Inactive Customers" value={overview.inactive} sub="Not currently being served" onClick={() => setFilter({ status: "inactive", attention: "", segment: "all" })} />
       <KpiCard label="Contact Overdue" value={overview.contact_overdue} sub="No contact in 7+ days" color="red" onClick={() => setFilter({ status: "", attention: "contact_overdue", segment: "all" })} />
     </div>
 
@@ -207,6 +234,7 @@ export default function Customers() {
       <div className="customer-segments">
         {(configuration?.business_neutral ? segments.slice(0, 1) : segments).map(([key, label]) => <button key={key} className={filters.segment === key ? "active" : ""} onClick={() => setFilter({ segment: key })}>{label}<small>{key === "all" ? overview.total : overview.segments?.[key] || 0}</small></button>)}
       </div>
+      {!configuration?.business_neutral && <p className="customer-count-guide"><strong>How totals relate:</strong> Academic total already includes Courses and Internships, so those three badges should not be added together. Contact overdue is an overlapping attention list, not another customer status.</p>}
       <form className="customer-search" onSubmit={(event) => { event.preventDefault(); setFilter({ page: 1 }); load(); }}>
         <IconSearch size={17} /><input aria-label="Search customers" placeholder="Search name, phone or email" value={filters.search} onChange={(event) => setFilters((old) => ({ ...old, search: event.target.value }))} />
         <Button>Search</Button>
@@ -215,18 +243,18 @@ export default function Customers() {
       <div className="form-grid"><CustomFilters fields={customerFields} values={filters} onChange={(key, value) => setFilter({ [key]: value })} /></div>
     </Card>
 
-    <div className="desktop-customer-table"><DataTable columns={cols} data={items} loading={loading} onRow={setSelected} empty="No customers match this view." /></div>
+    <div className="desktop-customer-table"><DataTable columns={cols} data={items} loading={loading} onRow={(customer) => { setCustomer360(null); setSelected(customer); }} empty="No customers match this view." /></div>
     <div className="mobile-customer-list">
-      {items.map((row) => <button type="button" className="mobile-customer-card" key={row.id} onClick={() => setSelected(row)}>
+      {items.map((row) => <article className="mobile-customer-card" key={row.id} role="button" tabIndex="0" onClick={() => { setCustomer360(null); setSelected(row); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { setCustomer360(null); setSelected(row); } }}>
         <header><div><strong>{row.name}</strong><span>{row.phone}</span></div><Badge tone={row.status === "active" ? "teal" : "amber"}>{row.status === "followup" ? "Follow-up" : row.status}</Badge></header>
         <div><span>Business</span><strong>{row.interest || row.service}</strong></div>
-        <footer><span>{row.assigned_name || "Unassigned"}</span><span>Last contact: {row.last_contact ? formatDate(row.last_contact) : "Never"}</span></footer>
-      </button>)}
+        <footer><span>{row.assigned_name || "Unassigned"}</span><span>Last contact: {row.last_contact ? formatDate(row.last_contact) : "Never"}</span>{can(user, "customers", "update") && <Button variant="secondary" type="button" onClick={(event) => editCustomerFromList(event, row)}><IconEdit size={15} />Edit</Button>}{can(user, "customers", "delete") && <Button variant="secondary" type="button" disabled={deletingCustomerId === row.id} onClick={(event) => deleteCustomer(event, row)}><IconTrash size={15} />Delete</Button>}</footer>
+      </article>)}
       {!loading && !items.length && <div className="empty">No customers match this view.</div>}
     </div>
     {pagination.pages > 1 && <div className="list-pagination"><span>{pagination.total} customers</span><div><button disabled={filters.page <= 1} onClick={() => setFilter({ page: filters.page - 1 })}><IconChevronLeft size={16} />Previous</button><strong>Page {filters.page} of {pagination.pages}</strong><button disabled={filters.page >= pagination.pages} onClick={() => setFilter({ page: filters.page + 1 })}>Next<IconChevronRight size={16} /></button></div></div>}
 
-    <Drawer open={Boolean(selected)} title={current?.name || "Customer"} onClose={() => { setEditingCustomer(false); setSelected(null); }}>
+    <Drawer open={Boolean(selected)} title={current?.name || "Customer"} onClose={() => { setEditingCustomer(false); setCustomer360(null); setSelected(null); }}>
       {selected && <div className="customer-360">
         {loading360 && <div className="skeleton table-skeleton" />}
         {!loading360 && current && <>
@@ -237,7 +265,7 @@ export default function Customers() {
           {tab360 === "overview" && <div className="customer-section">
             <div className="customer-metrics"><div><strong>{customer360?.health?.open_tasks || 0}</strong><span>Open tasks</span></div><div><strong>{customer360?.health?.overdue_tasks || 0}</strong><span>Overdue</span></div><div><strong>{customer360?.health?.message_count || 0}</strong><span>Messages</span></div></div>
             <div className="next-action"><strong>Next action</strong><p>{customer360?.ai_summary?.next_action || "No pending action"}</p></div>
-            <div className="customer-edit-head"><h3>Customer details</h3>{can(user, "customers", "update") && !editingCustomer && <Button variant="secondary" type="button" onClick={startCustomerEdit}><IconEdit size={16} />Edit all fields</Button>}</div>
+            <div className="customer-edit-head"><h3>Customer details</h3><div className="row-actions">{can(user, "customers", "update") && !editingCustomer && <Button variant="secondary" type="button" onClick={() => startCustomerEdit()}><IconEdit size={16} />Edit all fields</Button>}{can(user, "customers", "delete") && !editingCustomer && <Button variant="secondary" type="button" disabled={deletingCustomerId === current.id} onClick={(event) => deleteCustomer(event)}><IconTrash size={16} />{deletingCustomerId === current.id ? "Deleting..." : "Delete customer"}</Button>}</div></div>
             {editingCustomer ? <form className="form-grid customer-edit-form" onSubmit={saveCustomer}>
               <label className="field"><span>Name *</span><input value={editForm.name || ""} onChange={(event) => setEditForm((old) => ({ ...old, name: event.target.value }))} required /></label>
               <label className="field"><span>Phone *</span><input value={editForm.phone || ""} onChange={(event) => setEditForm((old) => ({ ...old, phone: event.target.value }))} required /></label>

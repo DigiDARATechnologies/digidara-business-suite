@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { IconAlertTriangle, IconArrowLeft, IconArrowRight, IconBrandWhatsapp, IconCheck, IconDownload, IconHelpCircle, IconPhotoPlus, IconPlayerPause, IconPlayerPlay, IconRefresh, IconSearch, IconSend, IconTemplate } from "@tabler/icons-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { IconAlertTriangle, IconArrowLeft, IconChartBar, IconChecks, IconClockHour4, IconEye, IconMessageReply, IconUsers, IconX, IconArrowRight, IconBrandWhatsapp, IconCheck, IconDownload, IconHelpCircle, IconPhotoPlus, IconPlayerPause, IconPlayerPlay, IconRefresh, IconSearch, IconSend, IconTemplate } from "@tabler/icons-react";
 import { Link } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
@@ -53,6 +53,32 @@ function deliveryLabel(status) {
   return ({ accepted: "Sent to Meta", opted_out: "Opted out" })[status] || sentenceCase(status || "queued");
 }
 
+// One tile per recipient group; keys match the backend's RECIPIENT_GROUPS.
+const recipientGroups = [
+  { key: "all", label: "Audience", hint: "Everyone in this campaign", tone: "slate", icon: IconUsers, file: "all-recipients" },
+  { key: "sent", label: "Sent", hint: "Accepted by WhatsApp", tone: "blue", icon: IconSend, file: "sent" },
+  { key: "delivered", label: "Delivered", hint: "Reached the phone", tone: "teal", icon: IconChecks, file: "delivered" },
+  { key: "read", label: "Read", hint: "Opened the message", tone: "green", icon: IconEye, file: "read" },
+  { key: "replied", label: "Replied", hint: "Sent a reply", tone: "purple", icon: IconMessageReply, file: "replied" },
+  { key: "not_delivered", label: "Sent, not delivered", hint: "No delivery confirmation yet", tone: "amber", icon: IconClockHour4, file: "sent-not-delivered" },
+  { key: "failed", label: "Failed", hint: "WhatsApp rejected the send", tone: "red", icon: IconAlertTriangle, file: "failed" },
+  { key: "not_sent", label: "Not sent", hint: "Skipped before sending", tone: "gray", icon: IconX, file: "not-sent" },
+  { key: "pending", label: "Pending", hint: "Waiting in the send queue", tone: "slate", icon: IconClockHour4, file: "pending" },
+];
+const emptyAnalytics = { groups: {}, rates: {}, not_sent_reasons: [], failure_reasons: [] };
+
+function percent(value, total) {
+  return total ? Math.round((value / total) * 1000) / 10 : 0;
+}
+
+async function blobErrorMessage(error, fallback) {
+  const data = error.response?.data;
+  if (data instanceof Blob) {
+    try { return JSON.parse(await data.text()).message || fallback; } catch { return fallback; }
+  }
+  return data?.message || fallback;
+}
+
 function deliveryTone(status) {
   if (["delivered", "read", "replied"].includes(status)) return "teal";
   if (status === "failed") return "red";
@@ -86,6 +112,10 @@ export default function Campaigns() {
   const [recipientSearch, setRecipientSearch] = useState("");
   const [recipientStatus, setRecipientStatus] = useState("");
   const [reportLoading, setReportLoading] = useState(false);
+  const [analytics, setAnalytics] = useState(emptyAnalytics);
+  const [recipientGroup, setRecipientGroup] = useState("all");
+  const [downloading, setDownloading] = useState("");
+  const detailRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [configuration, setConfiguration] = useState(null);
@@ -226,23 +256,27 @@ export default function Campaigns() {
     if (!campaign) return;
     try {
       setReportLoading(true);
-      const { data } = await api.get(`/campaigns/${campaign.id}/recipients`, { params: { per_page: 200, search: recipientSearch, status: recipientStatus } });
+      const { data } = await api.get(`/campaigns/${campaign.id}/recipients`, { params: { per_page: 200, search: recipientSearch, status: recipientStatus, group: recipientGroup } });
       setRecipients(data.items || []);
       setRecipientTotal(data.total || 0);
     } catch (error) {
       setToast({ type: "error", message: error.response?.data?.message || "Could not load the recipient delivery report" });
     } finally { setReportLoading(false); }
   };
-  const inspectCampaign = async (campaign, reportFilters = { search: "", status: "" }) => {
+  const inspectCampaign = async (campaign, reportFilters = { search: "", status: "", group: "all" }) => {
+    const opening = selectedCampaign?.id !== campaign.id;
     setSelectedCampaign(campaign);
-    setRecipientSearch(reportFilters.search); setRecipientStatus(reportFilters.status);
+    setRecipientSearch(reportFilters.search); setRecipientStatus(reportFilters.status); setRecipientGroup(reportFilters.group || "all");
+    if (opening) setAnalytics(emptyAnalytics);
     setReportLoading(true);
+    if (opening) setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
     try {
-      const [statsResponse, recipientsResponse] = await Promise.all([
-        api.get(`/campaigns/${campaign.id}/stats`),
+      const [analyticsResponse, recipientsResponse] = await Promise.all([
+        api.get(`/campaigns/${campaign.id}/analytics`),
         api.get(`/campaigns/${campaign.id}/recipients`, { params: { per_page: 200, ...reportFilters } }),
       ]);
-      const current = statsResponse.data;
+      const current = analyticsResponse.data.campaign;
+      setAnalytics(analyticsResponse.data);
       setSelectedCampaign(current);
       setCampaigns((items) => items.map((item) => item.id === current.id ? current : item));
       setRecipients(recipientsResponse.data.items || []);
@@ -251,13 +285,26 @@ export default function Campaigns() {
       setToast({ type: "error", message: error.response?.data?.message || "Could not load the campaign delivery report" });
     } finally { setReportLoading(false); }
   };
+  const showGroup = (group) => inspectCampaign(selectedCampaign, { search: "", status: "", group });
+  const downloadGroup = async (group) => {
+    if (!selectedCampaign) return;
+    const meta = recipientGroups.find((item) => item.key === group) || recipientGroups[0];
+    setDownloading(group);
+    try {
+      const { data } = await api.get(`/campaigns/${selectedCampaign.id}/export`, { params: group === "all" ? {} : { group }, responseType: "blob" });
+      downloadBlob(data, `${selectedCampaign.name}-${meta.file}.csv`);
+    } catch (error) {
+      setToast({ type: "error", message: await blobErrorMessage(error, "Download failed") });
+    } finally { setDownloading(""); }
+  };
 
   const campaignColumns = [
     { label: "Campaign", key: "name", render: (row) => <button className="campaign-link" onClick={() => inspectCampaign(row)}>{row.name}</button> },
     { label: "Template", key: "template_name" }, { label: "Audience", key: "total_count" }, { label: "Sent", key: "sent_count" },
     { label: "Delivered", key: "delivered_count" }, { label: "Read", key: "read_count" }, { label: "Replied", key: "replied_count" },
     { label: "Status", key: "status", render: (row) => <Badge tone={row.status === "completed" ? "teal" : row.status === "failed" ? "red" : "purple"}>{sentenceCase(row.status)}</Badge> },
-    { label: "Controls", key: "controls", render: (row) => <div className="row-actions">{["queued", "sending", "scheduled"].includes(row.status) && can(user, "campaigns", "pause") && <button onClick={() => control(row, "pause")}><IconPlayerPause size={15} />Pause</button>}{row.status === "paused" && can(user, "campaigns", "pause") && <button onClick={() => control(row, "resume")}><IconPlayerPlay size={15} />Resume</button>}{!["completed", "cancelled", "sent"].includes(row.status) && can(user, "campaigns", "cancel") && <button onClick={() => control(row, "cancel")}>Cancel</button>}</div> },
+    { label: "Failed", key: "failed_count" },
+    { label: "Controls", key: "controls", render: (row) => <div className="row-actions"><button onClick={() => inspectCampaign(row)}><IconChartBar size={15} />Analytics</button>{["queued", "sending", "scheduled"].includes(row.status) && can(user, "campaigns", "pause") && <button onClick={() => control(row, "pause")}><IconPlayerPause size={15} />Pause</button>}{row.status === "paused" && can(user, "campaigns", "pause") && <button onClick={() => control(row, "resume")}><IconPlayerPlay size={15} />Resume</button>}{!["completed", "cancelled", "sent"].includes(row.status) && can(user, "campaigns", "cancel") && <button onClick={() => control(row, "cancel")}>Cancel</button>}</div> },
   ];
   const recipientColumns = [
     { label: "Lead", key: "recipient_name", render: (row) => <div><strong>{row.recipient_name}</strong><small>{row.recipient_phone}</small></div> },
@@ -267,10 +314,13 @@ export default function Campaigns() {
     { label: "Reply", key: "last_reply_text", render: (row) => <div><span>{row.last_reply_text || "No reply"}</span><small>{row.last_reply_at ? reportTime(row.last_reply_at) : ""}</small></div> },
   ];
 
-  const totals = campaigns.reduce((sum, campaign) => ({ sent: sum.sent + (campaign.sent_count || 0), delivered: sum.delivered + (campaign.delivered_count || 0), read: sum.read + (campaign.read_count || 0) }), { sent: 0, delivered: 0, read: 0 });
+  const totals = campaigns.reduce((sum, campaign) => ({ sent: sum.sent + (campaign.sent_count || 0), delivered: sum.delivered + (campaign.delivered_count || 0), read: sum.read + (campaign.read_count || 0), failed: sum.failed + (campaign.failed_count || 0) }), { sent: 0, delivered: 0, read: 0, failed: 0 });
+  const groupCounts = analytics.groups || {};
+  const activeGroup = recipientGroups.find((item) => item.key === recipientGroup) || recipientGroups[0];
+  const funnel = [["Audience", groupCounts.all], ["Sent", groupCounts.sent], ["Delivered", groupCounts.delivered], ["Read", groupCounts.read], ["Replied", groupCounts.replied]];
   return <div className="page campaigns-page campaign-workspace">
     <section className="campaign-hero"><div><span>WHATSAPP CAMPAIGN OPERATIONS</span><div className="campaign-hero-title"><h2>Consent-safe outreach with real delivery tracking</h2><HoverExplanation label="About campaign delivery">Choose eligible leads, use an approved Meta template, review every detail, and track sent, delivered and read events.</HoverExplanation><Link className="campaign-help-link" to="/help-center#lead-campaigns" aria-label="Open the Campaign Guide in Help Center" title="Open Campaign Guide"><IconHelpCircle size={20} /></Link></div></div><div className={`campaign-live ${configuration?.configured ? "connected" : "setup-needed"}`}><IconBrandWhatsapp size={25} /><div><strong>{configuration?.configured ? "WhatsApp connected" : "WhatsApp setup required"}</strong><small>{configuration?.configured ? "Your workspace is ready to send approved campaigns." : "Connect Meta credentials before launching a campaign."}</small></div>{can(user, "settings", "view") ? <Link className="btn primary" to="/settings?tab=integrations#whatsapp-integration">{configuration?.configured ? "Manage WhatsApp" : "Configure WhatsApp"}</Link> : !configuration?.configured && <small>Ask your administrator to configure WhatsApp.</small>}</div></section>
-    <div className="campaign-kpis">{[["Sent", totals.sent], ["Delivered", totals.delivered], ["Read", totals.read]].map(([label, value]) => <Card key={label}><span>{label}</span><strong>{value}</strong><small>Actual recipient events</small></Card>)}</div>
+    <div className="campaign-kpis">{[["Campaigns", campaigns.length, "Created in this workspace"], ["Sent", totals.sent, "Accepted by WhatsApp"], ["Delivered", totals.delivered, `${percent(totals.delivered, totals.sent)}% of sent`], ["Read", totals.read, `${percent(totals.read, totals.sent)}% of sent`], ["Failed", totals.failed, "Rejected by WhatsApp"]].map(([label, value, note]) => <Card key={label} className={`kpi-${label.toLowerCase()}`}><span>{label}</span><strong>{value}</strong><small>{note}</small></Card>)}</div>
 
     {can(user, "campaigns", "create") && step === 1 && audienceType === "custom" && tenantFields.some((field) => field.show_filter) && <Card><h3>Tenant-defined audience filters</h3><div className="form-grid"><CustomFilters fields={tenantFields} values={filters} onChange={(key, value) => setFilters((old) => ({ ...old, [key]: value }))} /></div></Card>}
     {can(user, "campaigns", "create") && step === 3 && vars.length > 0 && <Card><h3>Template values</h3><div className="form-grid">{vars.map((number) => <label className="field" key={number}><span>Template value {number}</span><select value={mapping[number]?.field || "name"} onChange={(event) => setMapping((old) => ({ ...old, [number]: { ...old[number], field: event.target.value } }))}>{["name", "phone", "email", "service", "company", "assigned_name"].map((key) => <option key={key} value={key}>{sentenceCase(key)}</option>)}{tenantFields.map((field) => <option value={field.key} key={field.key}>{field.label}</option>)}</select></label>)}</div></Card>}
@@ -302,13 +352,37 @@ export default function Campaigns() {
     </Card>}
 
     <Card className="campaign-history"><header><div><span>CAMPAIGN ANALYTICS</span><h3>Real recipient delivery results</h3></div><Button className="ghost" onClick={loadCampaigns}><IconRefresh size={17} />Refresh</Button></header><DataTable columns={campaignColumns} data={campaigns} empty="No campaigns created yet." /></Card>
-    {selectedCampaign && <Card className="campaign-detail">
-      <header><div><span>RECIPIENT DELIVERY REPORT</span><h3>{selectedCampaign.name}</h3><small>{selectedCampaign.template_name} · personalized message and Meta delivery events</small></div><div><Button className="ghost" onClick={() => inspectCampaign(selectedCampaign, { search: recipientSearch, status: recipientStatus })} disabled={reportLoading}><IconRefresh size={17} />{reportLoading ? "Refreshing…" : "Refresh report"}</Button>{can(user, "campaigns", "export") && <Button className="ghost" onClick={async () => { const { data } = await api.get(`/campaigns/${selectedCampaign.id}/export`, { responseType: "blob" }); downloadBlob(data, `campaign-${selectedCampaign.id}.csv`); }}><IconDownload size={17} />Export detailed CSV</Button>}<button className="campaign-close" onClick={() => setSelectedCampaign(null)}>Close</button></div></header>
-      <div className="delivery-funnel">{[["Queued", selectedCampaign.queued_count], ["Sent", selectedCampaign.sent_count], ["Delivered", selectedCampaign.delivered_count], ["Read", selectedCampaign.read_count], ["Replied", selectedCampaign.replied_count], ["Failed", selectedCampaign.failed_count]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value || 0}</strong></div>)}</div>
-      <div className="recipient-filters"><input value={recipientSearch} onChange={(event) => setRecipientSearch(event.target.value)} placeholder="Search name or phone" /><select value={recipientStatus} onChange={(event) => setRecipientStatus(event.target.value)}><option value="">All delivery states</option>{["queued", "accepted", "sent", "delivered", "read", "replied", "failed", "skipped", "opted_out"].map((value) => <option value={value} key={value}>{deliveryLabel(value)}</option>)}</select><Button className="ghost" onClick={() => loadRecipients()} disabled={reportLoading}><IconSearch size={16} />Apply filter</Button></div>
-      <div className="campaign-report-summary"><span>Showing <b>{recipients.length}</b> of <b>{recipientTotal}</b> matching recipients.</span><small>Delivery and read times appear after Meta sends the corresponding webhook event.</small></div>
-      <DataTable columns={recipientColumns} data={recipients} loading={reportLoading && !recipients.length} empty="No recipients match this report filter." />
-    </Card>}
+    {selectedCampaign && <div ref={detailRef} className="campaign-analytics-anchor"><Card className="campaign-detail campaign-analytics">
+      <header><div><span>CAMPAIGN ANALYTICS</span><h3>{selectedCampaign.name}</h3><small>{selectedCampaign.template_name} · <Badge tone={selectedCampaign.status === "completed" ? "teal" : selectedCampaign.status === "failed" ? "red" : "purple"}>{sentenceCase(selectedCampaign.status)}</Badge>{selectedCampaign.started_at && <> · Launched {reportTime(selectedCampaign.started_at)}</>}</small></div><div><Button className="ghost" onClick={() => inspectCampaign(selectedCampaign, { search: recipientSearch, status: recipientStatus, group: recipientGroup })} disabled={reportLoading}><IconRefresh size={17} />{reportLoading ? "Refreshing…" : "Refresh"}</Button>{can(user, "campaigns", "export") && <Button className="ghost" onClick={() => downloadGroup("all")} disabled={downloading === "all"}><IconDownload size={17} />{downloading === "all" ? "Preparing…" : "Download all (CSV)"}</Button>}<button className="campaign-close" onClick={() => setSelectedCampaign(null)}>Close</button></div></header>
+
+      <div className="analytics-tiles">{recipientGroups.map(({ key, label, hint, tone, icon: Icon }) => {
+        const value = groupCounts[key] || 0;
+        const base = ["delivered", "read", "replied", "not_delivered"].includes(key) ? groupCounts.sent : groupCounts.all;
+        return <div key={key} className={`analytics-tile tone-${tone} ${recipientGroup === key ? "active" : ""}`}>
+          <button type="button" className="analytics-tile-main" onClick={() => showGroup(key)} title={`Show ${label.toLowerCase()} recipients`}>
+            <span className="analytics-tile-head"><Icon size={17} />{label}</span>
+            <strong>{reportLoading && analytics === emptyAnalytics ? "…" : value}</strong>
+            <small>{key === "all" ? hint : `${percent(value, base)}% · ${hint}`}</small>
+          </button>
+          {can(user, "campaigns", "export") && <button type="button" className="analytics-tile-download" onClick={() => downloadGroup(key)} disabled={!value || downloading === key} title={`Download ${label.toLowerCase()} list (CSV)`} aria-label={`Download ${label} CSV`}><IconDownload size={15} />{downloading === key ? "…" : "CSV"}</button>}
+        </div>;
+      })}</div>
+
+      <div className="analytics-insights">
+        <section className="analytics-funnel"><h4>Delivery funnel</h4>{funnel.map(([label, value]) => <div className="funnel-row" key={label}><span>{label}</span><div className="funnel-track"><i style={{ width: `${percent(value || 0, groupCounts.all)}%` }} /></div><b>{value || 0}</b><small>{percent(value || 0, groupCounts.all)}%</small></div>)}
+          <div className="analytics-rates"><div><strong>{analytics.rates?.reach_rate || 0}%</strong><span>Reach (sent ÷ audience)</span></div><div><strong>{analytics.rates?.delivery_rate || 0}%</strong><span>Delivery rate</span></div><div><strong>{analytics.rates?.read_rate || 0}%</strong><span>Read rate</span></div><div><strong>{analytics.rates?.reply_rate || 0}%</strong><span>Reply rate</span></div></div>
+        </section>
+        <section className="analytics-reasons"><h4>Why people did not get it</h4>
+          <div><h5>Not sent</h5>{analytics.not_sent_reasons?.length ? <ul>{analytics.not_sent_reasons.map((item) => <li key={item.reason}><span>{reasonLabel(item.reason)}</span><b>{item.count}</b></li>)}</ul> : <p>Everyone eligible was sent the message.</p>}</div>
+          <div><h5>Failed</h5>{analytics.failure_reasons?.length ? <ul>{analytics.failure_reasons.map((item) => <li key={item.reason}><span>{item.reason}</span><b>{item.count}</b></li>)}</ul> : <p>No failures reported by WhatsApp.</p>}</div>
+          {groupCounts.sent > 0 && !groupCounts.delivered && <div className="campaign-warning"><IconAlertTriangle size={18} />Messages were sent but no delivery confirmations have arrived. Check that the Meta webhook is subscribed to message status updates.</div>}
+        </section>
+      </div>
+
+      <div className="analytics-recipients-head"><div><h4>{activeGroup.key === "all" ? "All recipients" : `${activeGroup.label} recipients`}</h4><small>Showing <b>{recipients.length}</b> of <b>{recipientTotal}</b>{recipientTotal > recipients.length ? " · download the CSV for the full list" : ""}</small></div>
+        <div className="recipient-filters"><input value={recipientSearch} onChange={(event) => setRecipientSearch(event.target.value)} onKeyDown={(event) => event.key === "Enter" && loadRecipients()} placeholder="Search name or phone" /><Button className="ghost" onClick={() => loadRecipients()} disabled={reportLoading}><IconSearch size={16} />Search</Button>{can(user, "campaigns", "export") && <Button className="ghost" onClick={() => downloadGroup(recipientGroup)} disabled={!recipientTotal || downloading === recipientGroup}><IconDownload size={16} />{`Download ${activeGroup.key === "all" ? "all" : activeGroup.label.toLowerCase()} CSV`}</Button>}</div></div>
+      <DataTable columns={recipientColumns} data={recipients} loading={reportLoading && !recipients.length} empty={activeGroup.key === "all" ? "No recipients yet." : `No ${activeGroup.label.toLowerCase()} recipients.`} />
+    </Card></div>}
     <Toast toast={toast} />
   </div>;
 }

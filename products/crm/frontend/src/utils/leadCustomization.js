@@ -51,3 +51,26 @@ export function fieldValue(lead, key) {
   if (key === "assigned_to") return lead.assigned_name || "Unassigned";
   return lead[key];
 }
+
+// Pipeline stage types ("open", "won", "lost", "closed") come from Settings.
+// Mirrors DEFAULT_STAGE_TYPES in the backend so older configs behave as before.
+const DEFAULT_STAGE_TYPES = { new: "open", contacted: "open", qualified: "open", won: "won", lost: "lost", closed: "closed", not_interested: "closed", converted: "closed" };
+let registeredStageTypes = {};
+
+export function defaultStageType(key) {
+  return DEFAULT_STAGE_TYPES[key] || "open";
+}
+
+export function registerStageTypes(statuses = []) {
+  registeredStageTypes = Object.fromEntries(statuses.map((item) => [item.key, item.type || defaultStageType(item.key)]));
+}
+
+export function stageTypeOf(key) {
+  if (key === "won") return "won";
+  return registeredStageTypes[key] || defaultStageType(key);
+}
+
+// "Why Lost" is asked only for a stage the tenant still has and typed Lost.
+export const isLostStage = (key) => Object.keys(registeredStageTypes).length ? registeredStageTypes[key] === "lost" : key === "lost";
+export const isInactiveStage = (key) => ["lost", "closed"].includes(stageTypeOf(key));
+export const stageTone = (key) => ({ won: "teal", lost: "red", closed: "gray" })[stageTypeOf(key)] || "purple";

@@ -1,5 +1,5 @@
 import { IconBell, IconBug, IconCalendarStats, IconCamera, IconCheck, IconChecks, IconChevronRight, IconCreditCard, IconEye, IconEyeOff, IconFileDescription, IconHelpCircle, IconLifebuoy, IconLock, IconLogout, IconMail, IconMenu2, IconMoon, IconNotes, IconRefresh, IconSearch, IconSettings, IconShield, IconSun, IconUserCircle, IconX } from "@tabler/icons-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PASSWORD_MIN_LENGTH, passwordPolicyError } from "../../utils/passwordPolicy.js";
 import { Link, useLocation } from "react-router-dom";
 import api from "../../api/client.js";
@@ -26,6 +26,7 @@ const titles = {
   "connected-products": ["Connected Products", "Connect Voice AI and Automation workspaces to your CRM"],
   "contact-support": ["Contact support", "Get help from the DigiDARA support team"],
   "help-center": ["Help center", "Guides for every CRM page and workflow"],
+  "release-notes": ["Release notes", "The latest CRM improvements and fixes"],
   whatsapp: ["WhatsApp messages", "Read bot conversations and AI summaries by contact"],
   reports: ["Reports", "Conversion, demand, sources and team accountability"],
   employees: ["Employees", "Team access, departments and permissions"],
@@ -77,20 +78,26 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   const today = now.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
   const todayDateTime = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const unread = notifications.filter((item) => !item.is_read);
+  const loadNotifications = useCallback(() => {
+    if (!user || !mayViewNotifications) {
+      setNotifications([]);
+      return Promise.resolve();
+    }
+    return api.get("/notifications", { params: { limit: 30 } })
+      .then(({ data }) => setNotifications(data))
+      .catch(() => undefined);
+  }, [user?.id, mayViewNotifications]);
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("crm_theme", theme); }, [theme]);
 
   useEffect(() => {
-    if (!user || !mayViewNotifications) {
-      setNotifications([]);
-      return undefined;
-    }
-    const loadNotifications = () => api.get("/notifications", { params: { limit: 30 } })
-      .then(({ data }) => setNotifications(data))
-      .catch(() => setNotifications([]));
     loadNotifications();
-    const timer = setInterval(loadNotifications, 60000);
-    return () => clearInterval(timer);
-  }, [user?.id, key, mayViewNotifications]);
+    const timer = setInterval(loadNotifications, 30000);
+    window.addEventListener("crm:notifications-changed", loadNotifications);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("crm:notifications-changed", loadNotifications);
+    };
+  }, [key, loadNotifications]);
 
   useEffect(() => {
     if (!open) return;
@@ -290,7 +297,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
       </div>}
       <button className="icon-btn theme-toggle" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} title={`Use ${theme === "dark" ? "light" : "dark"} theme`} aria-label="Toggle color theme">{theme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}</button>
       {mayViewNotifications && <div className="notify-wrap" ref={notifyRef}>
-        <button className={`icon-btn notify ${unread.length ? "has-unread" : ""}`} onClick={() => setOpen((value) => !value)} aria-label={`${unread.length} unread notifications`} aria-expanded={open} aria-haspopup="dialog">
+        <button className={`icon-btn notify ${unread.length ? "has-unread" : ""}`} onClick={() => { if (!open) loadNotifications(); setOpen((value) => !value); }} aria-label={`${unread.length} unread notifications`} aria-expanded={open} aria-haspopup="dialog">
           <IconBell size={18} />
           {unread.length > 0 && <span>{unread.length > 99 ? "99+" : unread.length}</span>}
         </button>
@@ -326,7 +333,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
             {helpOpen && <div className="account-help-menu" role="menu" aria-label="Help menu">
               <Link to="/help-center" role="menuitem"><IconLifebuoy size={18} /><span>Help Center</span></Link>
               <button type="button" role="menuitem" onClick={() => { setAccountOpen(false); setHelpOpen(false); window.dispatchEvent(new CustomEvent("crm:restart-tour")); }}><IconRefresh size={18} /><span>Restart tour</span></button>
-              <Link to="/support" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
+              <Link to="/release-notes" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
               <div className="account-menu-divider" />
               <Link to="/contact-support" role="menuitem"><IconMail size={18} /><span>Contact Support</span></Link>
               <button type="button" role="menuitem" onClick={() => { setAccountOpen(false); setHelpOpen(false); setLegalPolicy("terms"); }}><IconFileDescription size={18} /><span>Terms of Service</span></button>
