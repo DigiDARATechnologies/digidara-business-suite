@@ -9,8 +9,8 @@ RUN npm run build
 
 FROM nginx:1.29-alpine AS runtime
 
-# Apply security fixes published after the base-image release.
-RUN apk upgrade --no-cache && apk add --no-cache "tiff>=4.7.2-r0"
+# Apply security fixes published after the base-image release (e.g. OpenSSL CVE-2026-107494 / CVE-2026-124709).
+RUN apk upgrade --no-cache --available && apk add --no-cache --upgrade "tiff>=4.7.2-r0" openssl libcrypto3 libssl3
 
 COPY deploy/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

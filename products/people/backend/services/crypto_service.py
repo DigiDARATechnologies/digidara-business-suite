@@ -224,6 +224,28 @@ class CryptoService:
             key_version=target_version
         )
 
+    def blind_index(self, value: Optional[str], purpose: str = "general") -> Optional[str]:
+        """Compute deterministic keyed HMAC-SHA256 blind index for searching encrypted fields."""
+        if not value:
+            return None
+        import hashlib
+        import hmac
+        normalized = str(value).strip().lower()
+        raw_key = os.environ.get("BLIND_INDEX_KEY")
+        key = _decode_key_bytes(raw_key) if raw_key else _derive_or_get_master_key(DEFAULT_KEY_VERSION)
+        return hmac.new(key, f"blind:{purpose}:{normalized}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def generate_tenant_dek(self) -> bytes:
+        return secrets.token_bytes(32)
+
+    def wrap_tenant_dek(self, raw_dek: bytes, tenant_id: int, key_version: str = DEFAULT_KEY_VERSION) -> str:
+        encoded_dek = base64.b64encode(raw_dek).decode("utf-8")
+        return self.encrypt(encoded_dek, tenant_id=tenant_id, record_id=tenant_id, field_name="tenant_dek", key_version=key_version)
+
+    def unwrap_tenant_dek(self, wrapped_dek: str, tenant_id: int) -> Optional[bytes]:
+        decoded = self.decrypt(wrapped_dek, tenant_id=tenant_id, record_id=tenant_id, field_name="tenant_dek")
+        return base64.b64decode(decoded) if decoded else None
+
 
 # Global singleton instance
 crypto_service = CryptoService()

@@ -11,7 +11,7 @@ from functools import wraps
 from config import Config
 from db import get_db_connection
 from authorization import ROLE_PERMISSIONS
-from session_security import session_is_current, family_is_active, security_event
+from session_security import session_is_current, family_is_active, security_event, decode_access_token
 
 
 # ─── Load Secret ─────────────────────────────────────────────────────────────
@@ -110,11 +110,7 @@ def register_auth_middleware(app):
             }), 401
 
         try:
-            payload = jwt.decode(
-                token,
-                get_jwt_secret(),
-                algorithms=["HS256"]
-            )
+            payload = decode_access_token(token)
             g.current_user = payload
             g.user_id   = payload.get("user_id")
             membership_id = payload.get("membership_id")

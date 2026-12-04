@@ -1,6 +1,7 @@
 import datetime
 import json
 import logging
+import os
 import jwt
 from flask import Blueprint, jsonify, request, g
 
@@ -66,14 +67,14 @@ def _record_used_otp(user_id: int, time_step: int):
         _consumed_otps[key] = time.time() + 120
 
 
-def issue_mfa_challenge_token(user_id: int, membership_id: int) -> str:
+def issue_mfa_challenge_token(user_id: int, membership_id: int, purpose: str = "mfa_challenge") -> str:
     now = datetime.datetime.now(datetime.timezone.utc)
     jti = secrets.token_hex(16)
     return jwt.encode(
         {
             "user_id": user_id,
             "membership_id": membership_id,
-            "purpose": "mfa_challenge",
+            "purpose": purpose,
             "jti": jti,
             "iat": now,
             "exp": now + datetime.timedelta(minutes=5)
@@ -81,6 +82,45 @@ def issue_mfa_challenge_token(user_id: int, membership_id: int) -> str:
         Config.JWT_SECRET,
         algorithm="HS256"
     )
+
+
+def issue_step_up_token(user_id: int) -> str:
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ttl_minutes = max(1, int(os.environ.get("STEP_UP_MFA_MINUTES", "10")))
+    return jwt.encode(
+        {
+            "user_id": user_id,
+            "purpose": "step_up_mfa",
+            "jti": secrets.token_hex(16),
+            "iat": now,
+            "exp": now + datetime.timedelta(minutes=ttl_minutes),
+        },
+        Config.JWT_SECRET,
+        algorithm="HS256",
+    )
+
+
+def require_step_up_mfa(func):
+    """Require a fresh X-Step-Up-Token (issued within STEP_UP_MFA_MINUTES) when MFA is enabled or STEP_UP_MFA_REQUIRED=true."""
+    from functools import wraps
+
+    @wraps(func)
+    def wrapped(*args, **kwargs):
+        required = os.environ.get("STEP_UP_MFA_REQUIRED", "false").strip().lower() in ("1", "true", "yes")
+        token = request.headers.get("X-Step-Up-Token", "").strip()
+        if not token:
+            if not required:
+                return func(*args, **kwargs)
+            return jsonify({"success": False, "code": "STEP_UP_MFA_REQUIRED", "message": "Fresh MFA verification required."}), 403
+        try:
+            claims = jwt.decode(token, Config.JWT_SECRET, algorithms=["HS256"])
+            if claims.get("purpose") != "step_up_mfa" or str(claims.get("user_id")) != str(getattr(g, "user_id", "")):
+                return jsonify({"success": False, "code": "STEP_UP_MFA_INVALID", "message": "Invalid step-up MFA token."}), 403
+        except Exception:
+            return jsonify({"success": False, "code": "STEP_UP_MFA_EXPIRED", "message": "Step-up MFA verification expired."}), 403
+        return func(*args, **kwargs)
+
+    return wrapped
 
 
 def decode_mfa_challenge_token(token: str) -> dict:
@@ -116,13 +156,23 @@ def enroll_mfa():
     if not getattr(g, "user_id", None):
         return jsonify({"success": False, "message": "Unauthorized"}), 401
 
+    from services.password_policy import verify_password
+    data = request.get_json(silent=True) or {}
+    reauth_required = os.environ.get("MFA_REAUTH_REQUIRED", "false").strip().lower() in ("1", "true", "yes")
+    password = str(data.get("password", "") or "").strip()
+
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT id, email, username FROM users WHERE id = %s", (g.user_id,))
+        cursor.execute("SELECT id, email, username, password_hash FROM users WHERE id = %s", (g.user_id,))
         user = cursor.fetchone()
         if not user:
             return jsonify({"success": False, "message": "User not found"}), 404
+        if reauth_required or password:
+            ok, _ = verify_password(password, user.get("password_hash") or "")
+            if not ok:
+                write_audit("auth.mfa.enroll_reauth_failed", "user", user["id"], result="FAILURE")
+                return jsonify({"success": False, "message": "Password confirmation required to enroll MFA"}), 401
 
         secret = generate_mfa_secret()
         encrypted_secret = crypto_service.encrypt(secret, tenant_id=0, record_id=user["id"], field_name="mfa_secret")
@@ -317,15 +367,70 @@ def verify_mfa_login():
         close_safely(cursor, conn)
 
 
-@mfa_bp.route('/mfa/disable', methods=['POST'])
-def disable_mfa():
-    """Disables MFA after verifying user's primary password."""
+@mfa_bp.route('/mfa/step-up', methods=['POST'])
+@_limiter.limit("5 per minute")
+def step_up_mfa():
+    """Issues a short-lived step-up MFA token after verifying current TOTP or recovery code."""
     if not getattr(g, "user_id", None):
         return jsonify({"success": False, "message": "Unauthorized"}), 401
 
-    import bcrypt
+    data = request.get_json(silent=True) or {}
+    otp = str(data.get("otp", "")).strip()
+    recovery_code = str(data.get("recovery_code", "")).strip()
+    if not otp and not recovery_code:
+        return jsonify({"success": False, "message": "OTP or recovery code required"}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id, mfa_enabled, mfa_secret_encrypted, mfa_backup_codes_hash FROM users WHERE id = %s FOR UPDATE", (g.user_id,))
+        user = cursor.fetchone()
+        if not user or not user.get("mfa_enabled"):
+            return jsonify({"success": False, "message": "MFA is not enabled"}), 400
+
+        verified = False
+        time_step = int(time.time() // 30)
+        if otp and user.get("mfa_secret_encrypted"):
+            if _is_otp_replayed(g.user_id, time_step):
+                return jsonify({"success": False, "message": "Code already used"}), 400
+            secret = crypto_service.decrypt(user["mfa_secret_encrypted"], tenant_id=0, record_id=user["id"], field_name="mfa_secret")
+            if not secret and getattr(g, "tenant_id", None):
+                secret = crypto_service.decrypt(user["mfa_secret_encrypted"], tenant_id=g.tenant_id, record_id=user["id"], field_name="mfa_secret")
+            if secret and verify_totp(secret, otp):
+                verified = True
+                _record_used_otp(g.user_id, time_step)
+
+        if not verified and recovery_code and user.get("mfa_backup_codes_hash"):
+            consumed, updated_hashes = verify_and_consume_recovery_code(recovery_code, user["mfa_backup_codes_hash"])
+            if consumed:
+                verified = True
+                cursor.execute("UPDATE users SET mfa_backup_codes_hash = %s WHERE id = %s", (json.dumps(updated_hashes), user["id"]))
+                conn.commit()
+                write_audit("auth.mfa.recovery_code_used", "user", user["id"], result="SUCCESS", metadata={"context": "step_up"})
+
+        if not verified:
+            write_audit("auth.mfa.step_up_failed", "user", g.user_id, result="FAILURE")
+            return jsonify({"success": False, "message": "Invalid authentication code"}), 401
+
+        token = issue_step_up_token(g.user_id)
+        write_audit("auth.mfa.step_up_success", "user", g.user_id)
+        return jsonify({"success": True, "step_up_token": token}), 200
+    finally:
+        close_safely(cursor, conn)
+
+
+@mfa_bp.route('/mfa/disable', methods=['POST'])
+@_limiter.limit("5 per minute")
+def disable_mfa():
+    """Disables MFA after verifying user's primary password and active TOTP/recovery code."""
+    if not getattr(g, "user_id", None):
+        return jsonify({"success": False, "message": "Unauthorized"}), 401
+
+    from services.password_policy import verify_password
     data = request.get_json(silent=True) or {}
     password = str(data.get("password", "")).strip()
+    otp = str(data.get("otp", "")).strip()
+    recovery_code = str(data.get("recovery_code", "")).strip()
 
     if not password:
         return jsonify({"success": False, "message": "Password confirmation is required"}), 400
@@ -333,10 +438,25 @@ def disable_mfa():
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT id, password_hash FROM users WHERE id = %s FOR UPDATE", (g.user_id,))
+        cursor.execute("SELECT id, password_hash, mfa_enabled, mfa_secret_encrypted, mfa_backup_codes_hash FROM users WHERE id = %s FOR UPDATE", (g.user_id,))
         user = cursor.fetchone()
-        if not user or not bcrypt.checkpw(password.encode("utf-8"), user["password_hash"].encode("utf-8")):
+        ok, _ = verify_password(password, user.get("password_hash") if user else "")
+        if not user or not ok:
             return jsonify({"success": False, "message": "Invalid password"}), 401
+
+        if user.get("mfa_enabled"):
+            reauth_mfa = os.environ.get("MFA_REAUTH_REQUIRED", "false").strip().lower() in ("1", "true", "yes")
+            if reauth_mfa or otp or recovery_code:
+                mfa_ok = False
+                if otp and user.get("mfa_secret_encrypted"):
+                    secret = crypto_service.decrypt(user["mfa_secret_encrypted"], tenant_id=0, record_id=user["id"], field_name="mfa_secret")
+                    if not secret and getattr(g, "tenant_id", None):
+                        secret = crypto_service.decrypt(user["mfa_secret_encrypted"], tenant_id=g.tenant_id, record_id=user["id"], field_name="mfa_secret")
+                    mfa_ok = bool(secret and verify_totp(secret, otp))
+                if not mfa_ok and recovery_code and user.get("mfa_backup_codes_hash"):
+                    mfa_ok, _ = verify_and_consume_recovery_code(recovery_code, user["mfa_backup_codes_hash"])
+                if not mfa_ok:
+                    return jsonify({"success": False, "message": "Valid TOTP or recovery code required to disable MFA"}), 401
 
         cursor.execute("""
             UPDATE users

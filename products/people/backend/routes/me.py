@@ -9,6 +9,9 @@ def _employee_required():
     return getattr(g, "employee_id", None)
 
 
+from serializers.employee_serializer import serialize_me_profile
+
+
 @me_bp.route("/profile", methods=["GET"])
 def profile():
     if not _employee_required(): return jsonify({"success": False, "message": "Employee profile unavailable"}), 404
@@ -16,7 +19,7 @@ def profile():
     try:
         cursor.execute("SELECT * FROM employees WHERE id=%s AND tenant_id=%s", (g.employee_id, g.tenant_id))
         employee = cursor.fetchone()
-        return (jsonify({"success": True, "data": employee}), 200) if employee else (jsonify({"success": False, "message": "Not found"}), 404)
+        return (jsonify({"success": True, "data": serialize_me_profile(employee)}), 200) if employee else (jsonify({"success": False, "message": "Not found"}), 404)
     finally: cursor.close(); conn.close()
 
 

@@ -51,7 +51,9 @@ def attachment_response(stored, original_name):
     path = os.path.abspath(os.path.join(ATTACHMENT_ROOT, os.path.basename(stored)))
     if os.path.commonpath([ATTACHMENT_ROOT, path]) != ATTACHMENT_ROOT or not os.path.isfile(path):
         return jsonify(success=False, message="Attachment not found."), 404
-    response = send_file(path, as_attachment=False, download_name=secure_filename(original_name), mimetype=mimetypes.guess_type(original_name)[0])
+    ext = os.path.splitext(original_name)[1].lower().lstrip(".")
+    inline_safe = ext in {"pdf", "png", "jpg", "jpeg"}
+    response = send_file(path, as_attachment=not inline_safe, download_name=secure_filename(original_name), mimetype=mimetypes.guess_type(original_name)[0])
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response

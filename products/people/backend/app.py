@@ -40,13 +40,15 @@ from routes.platform import platform_bp
 from flask_mail import Mail, Message
 from middleware.auth import register_auth_middleware
 from config import Config
-from runtime import TrustedProxyMiddleware, register_request_observability
+from runtime import TrustedProxyMiddleware, register_request_observability, register_error_handlers, install_log_redaction
 
 Config.validate()
+install_log_redaction()
 
 app = Flask(__name__)
 app.wsgi_app = TrustedProxyMiddleware(app.wsgi_app, Config.TRUSTED_PROXY_CIDRS, Config.TRUSTED_PROXY_HOPS)
 register_request_observability(app)
+register_error_handlers(app)
 
 # ─── Security: Restrict CORS to known origins ─────────────────────────────────
 _raw_origins = os.environ.get(

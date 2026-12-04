@@ -77,6 +77,13 @@ def validate_outbound_url(url: str, allow_private: bool = False) -> Tuple[bool, 
     if allow_private:
         return True, "Allowed"
 
+    try:
+        ipaddress.ip_address(hostname)
+        if is_ip_blocked(hostname):
+            return False, f"Destination IP '{hostname}' is in a restricted IP space"
+    except ValueError:
+        pass
+
     # Resolve hostname to all associated IPs and verify none are private or metadata
     port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
     try:
@@ -92,3 +99,41 @@ def validate_outbound_url(url: str, allow_private: bool = False) -> Tuple[bool, 
         return False, f"DNS resolution error: {e}"
 
     return True, "Valid"
+
+
+def safe_fetch(url: str, method: str = "GET", timeout: float = 10.0, max_bytes: int = 2_000_000, max_redirects: int = 3, allow_private: bool = False, **kwargs):
+    """Perform an SSRF-hardened HTTP request: validates DNS before connect, blocks redirects to private IPs, and caps response size (F-15)."""
+    import requests
+    from urllib.parse import urljoin
+
+    current_url = url
+    for _ in range(max_redirects + 1):
+        ok, reason = validate_outbound_url(current_url, allow_private=allow_private)
+        if not ok:
+            raise ValueError(f"SSRF blocked: {reason}")
+        parsed = urlparse(current_url)
+        port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+        if not allow_private:
+            addr_info = socket.getaddrinfo(parsed.hostname, port, proto=socket.IPPROTO_TCP)
+            for _, _, _, _, sockaddr in addr_info:
+                if is_ip_blocked(sockaddr[0]):
+                    raise ValueError(f"SSRF blocked on re-check: {sockaddr[0]}")
+        res = requests.request(method, current_url, timeout=timeout, allow_redirects=False, stream=True, **kwargs)
+        if res.is_redirect or res.is_permanent_redirect:
+            location = res.headers.get("Location")
+            res.close()
+            if not location:
+                raise ValueError("Redirect without Location header")
+            current_url = urljoin(current_url, location)
+            continue
+        chunks = []
+        total = 0
+        for chunk in res.iter_content(chunk_size=16384):
+            total += len(chunk)
+            if total > max_bytes:
+                res.close()
+                raise ValueError("Outbound response exceeded maximum allowed size")
+            chunks.append(chunk)
+        res._content = b"".join(chunks)
+        return res
+    raise ValueError("Too many redirects")

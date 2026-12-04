@@ -1,4 +1,5 @@
-from services.password_policy import valid_password, hash_password, PASSWORD_ERROR
+from services.password_policy import valid_password, hash_password, verify_password, PASSWORD_ERROR
+from services.lockout_service import is_locked, record_failure, reset_failures
 from flask import Blueprint, request, jsonify, g
 import bcrypt
 import logging
@@ -9,6 +10,7 @@ from db import get_db_connection
 from rate_limits import limiter as _limiter, account_key, actor_key, activation_recipient_key
 from session_security import (issue_session, exchange_session, revoke_user_sessions, security_event,
                               set_refresh_cookie, clear_refresh_cookie, legacy_refresh_body_allowed,
+                              list_active_sessions, revoke_family, revoke_jti,
                               REFRESH_COOKIE_NAME)
 from authorization import require_permission
 from config import Config
@@ -46,6 +48,17 @@ def login():
 
         if not email or not password:
             return jsonify({"error": "Email and password are required"}), 400
+
+        client_ip = request.remote_addr or "unknown"
+        locked, retry_after = is_locked(email, client_ip)
+        if locked:
+            write_audit(
+                "auth.login.failure",
+                "session",
+                result="FAILURE",
+                metadata={"reason": "account_locked", "retry_after": retry_after},
+            )
+            return jsonify({"error": "Invalid credentials. Please try again."}), 401
 
         conn = get_db_connection()
         if not conn:
@@ -90,14 +103,13 @@ def login():
 
 
             candidate_hash = (user.get('password_hash') if user else None) or _DUMMY_PASSWORD_HASH
-            password_ok = False
-            try:
-                password_ok = bcrypt.checkpw(password.encode('utf-8'), candidate_hash.encode('utf-8'))
-            except ValueError:
-                bcrypt.checkpw(password.encode('utf-8'), _DUMMY_PASSWORD_HASH.encode('utf-8'))
+            password_ok, needs_rehash = verify_password(password, candidate_hash)
+            if not user:
+                # Equalize timing for unknown user when candidate_hash was dummy bcrypt
                 password_ok = False
 
             if not user or not password_ok:
+                record_failure(email, client_ip)
                 write_audit(
                     "auth.login.failure",
                     "session",
@@ -107,6 +119,7 @@ def login():
                 return jsonify({"error": "Invalid credentials. Please try again."}), 401
 
             if user['account_status'] != 'Active':
+                record_failure(email, client_ip)
                 write_audit(
                     "auth.login.failure",
                     "user",
@@ -115,6 +128,15 @@ def login():
                     metadata={"reason": "account_inactive", "account_status": user['account_status']},
                 )
                 return jsonify({"error": "Invalid credentials. Please try again."}), 401
+
+            reset_failures(email, client_ip)
+            if needs_rehash:
+                try:
+                    new_argon2_hash = hash_password(password)
+                    cursor.execute("UPDATE users SET password_hash = %s WHERE id = %s", (new_argon2_hash, user['id']))
+                    user['password_hash'] = new_argon2_hash
+                except Exception:
+                    pass
 
             role          = str(user['role']).strip()
             redirect_path = "/dashboard" if role.lower() == "admin" else "/employee/dashboard"
@@ -132,7 +154,7 @@ def login():
             membership = memberships[0]
             role = membership['role']
 
-            # Enterprise Multi-Factor Authentication: challenge only when enrolled with active secret
+            # Enterprise Multi-Factor Authentication: challenge when enrolled, or enforce for admin roles if enabled
             if user.get('mfa_enabled') and user.get('mfa_secret_encrypted'):
                 from routes.mfa import issue_mfa_challenge_token
                 mfa_token = issue_mfa_challenge_token(user['id'], membership['id'])
@@ -144,9 +166,27 @@ def login():
                     "user_id": user['id']
                 }), 200
 
+            mandatory_admin_mfa = os.environ.get("MANDATORY_ADMIN_MFA", "false").strip().lower() in ("1", "true", "yes")
+            if mandatory_admin_mfa and role in ("PLATFORM_SUPER_ADMIN", "COMPANY_ADMIN", "HR_ADMIN"):
+                from routes.mfa import issue_mfa_challenge_token
+                setup_token = issue_mfa_challenge_token(user['id'], membership['id'], purpose="mfa_enrollment_required")
+                write_audit("auth.login.mfa_enrollment_required", "user", user['id'])
+                return jsonify({
+                    "success": False,
+                    "mfa_enrollment_required": True,
+                    "mfa_setup_token": setup_token,
+                    "message": "Multi-factor authentication enrollment is mandatory for your role."
+                }), 403
+
             redirect_path = "/dashboard" if role in ('COMPANY_ADMIN', 'HR_ADMIN', 'PLATFORM_SUPER_ADMIN') else "/employee/dashboard"
             response_role = "Administrator" if role in ('COMPANY_ADMIN', 'HR_ADMIN', 'PLATFORM_SUPER_ADMIN') else "Employee"
-            tokens = issue_session(cursor, user, membership['id'])
+            tokens = issue_session(
+                cursor,
+                user,
+                membership['id'],
+                user_agent=request.headers.get('User-Agent'),
+                ip_address=request.remote_addr,
+            )
 
             cursor.execute("UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = %s", (user['id'],))
 
@@ -205,15 +245,44 @@ def login():
         return jsonify({"error": "Internal server error"}), 500
 
 
+def _verify_cookie_csrf():
+    """Enforce Origin/Referer allowlist (and optional double-submit CSRF) on cookie-authenticated endpoints."""
+    strict = (
+        Config.ENVIRONMENT in ('production', 'prod')
+        or os.environ.get('CSRF_STRICT_ENABLED', 'false').strip().lower() in ('1', 'true', 'yes')
+    )
+    if not strict:
+        return True
+    raw_origins = os.environ.get("CORS_ORIGINS", Config.CORS_ORIGINS or "")
+    allowed = {o.strip().rstrip('/') for o in raw_origins.split(",") if o.strip()}
+    origin = (request.headers.get("Origin") or "").strip().rstrip('/')
+    referer = (request.headers.get("Referer") or "").strip()
+    if origin:
+        return origin in allowed
+    if referer:
+        from urllib.parse import urlparse
+        parsed = urlparse(referer)
+        ref_origin = f"{parsed.scheme}://{parsed.netloc}".rstrip('/')
+        return ref_origin in allowed
+    return False
+
+
 @auth_bp.route('/refresh-token', methods=['POST'])
 @_limiter.limit("30 per minute")
 def refresh_token():
+    if request.cookies.get(REFRESH_COOKIE_NAME) and not _verify_cookie_csrf():
+        security_event('csrf_rejected')
+        return jsonify(success=False, error="Invalid request origin", code="CSRF_FAILED"), 403
     data = request.get_json(silent=True)
     try:
         raw = request.cookies.get(REFRESH_COOKIE_NAME)
         if raw is None and legacy_refresh_body_allowed() and isinstance(data, dict):
             raw = data.get('refresh_token')
-        result = exchange_session(raw)
+        result = exchange_session(
+            raw,
+            user_agent=request.headers.get('User-Agent'),
+            ip_address=request.remote_addr,
+        )
         if result is not None:
             refresh = result.pop('refresh_token')
             payload = dict(result)
@@ -233,8 +302,14 @@ def refresh_token():
 @auth_bp.route('/logout', methods=['POST'])
 @_limiter.limit("120 per minute")
 def logout():
+    if request.cookies.get(REFRESH_COOKIE_NAME) and not _verify_cookie_csrf():
+        security_event('csrf_rejected')
+        return jsonify(success=False, error="Invalid request origin", code="CSRF_FAILED"), 403
     data = request.get_json(silent=True)
     try:
+        current_payload = getattr(g, 'current_user', None) or {}
+        if current_payload.get('jti'):
+            revoke_jti(current_payload['jti'])
         raw = request.cookies.get(REFRESH_COOKIE_NAME)
         if raw is None and legacy_refresh_body_allowed() and isinstance(data, dict):
             raw = data.get('refresh_token')
@@ -245,6 +320,38 @@ def logout():
     response = jsonify(success=True, message="Logged out successfully")
     clear_refresh_cookie(response)
     return response
+
+
+@auth_bp.route('/sessions', methods=['GET'])
+@_limiter.limit("60 per minute")
+def get_active_sessions():
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        sessions = list_active_sessions(cursor, g.user_id)
+        current_sid = (getattr(g, 'current_user', None) or {}).get('session_id')
+        for item in sessions:
+            item['current'] = (item['session_id'] == current_sid)
+        return jsonify(success=True, data=sessions), 200
+    finally:
+        close_safely(cursor, conn)
+
+
+@auth_bp.route('/sessions/<string:family_id>', methods=['DELETE'])
+@_limiter.limit("30 per minute")
+def revoke_single_session(family_id):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        revoke_family(cursor, family_id, g.user_id)
+        conn.commit()
+        write_audit("auth.session.revoked", "session", family_id)
+        return jsonify(success=True, message="Session revoked"), 200
+    except Exception:
+        conn.rollback()
+        return jsonify(success=False, error="Unable to revoke session."), 503
+    finally:
+        close_safely(cursor, conn)
 
 
 @auth_bp.route('/logout-all', methods=['POST'])

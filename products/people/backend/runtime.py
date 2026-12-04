@@ -1,15 +1,61 @@
-"""Production runtime validation, trusted proxy handling and safe request logs."""
+"""Production runtime validation, trusted proxy handling, log redaction, and safe error responses."""
 import ipaddress
 import logging
 import re
 import time
 import uuid
 
-from flask import g, request
+from flask import g, jsonify, request
 
 
 REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 logger = logging.getLogger("people.http")
+
+_LOG_REDACTION_PATTERNS = (
+    (re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"((?:password|secret|token|otp|pan|bank_account|authorization|cookie)\s*[=:]\s*)([^\s,;\"']+)", re.IGNORECASE), r"\1[REDACTED]"),
+)
+
+
+class RedactingLogFilter(logging.Filter):
+    """Scrub tokens, passwords, OTPs, and PII patterns from log records (F-16)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+            redacted = msg
+            for pattern, repl in _LOG_REDACTION_PATTERNS:
+                redacted = pattern.sub(repl, redacted)
+            if redacted != msg:
+                record.msg = redacted
+                record.args = ()
+        except Exception:
+            pass
+        return True
+
+
+def install_log_redaction() -> None:
+    root_logger = logging.getLogger()
+    if not any(isinstance(f, RedactingLogFilter) for f in root_logger.filters):
+        root_logger.addFilter(RedactingLogFilter())
+
+
+def register_error_handlers(app):
+    """Global exception handler preventing stack-trace / SQL error leakage (F-03)."""
+
+    @app.errorhandler(Exception)
+    def handle_unexpected_error(exc):
+        from werkzeug.exceptions import HTTPException
+        if isinstance(exc, HTTPException):
+            return exc
+        req_id = getattr(g, "request_id", None) or uuid.uuid4().hex
+        logger.exception("unhandled_exception request_id=%s", req_id)
+        return jsonify({
+            "success": False,
+            "error": "An internal error occurred.",
+            "code": "INTERNAL_ERROR",
+            "request_id": req_id,
+        }), 500
 
 
 def trusted_networks(value):
