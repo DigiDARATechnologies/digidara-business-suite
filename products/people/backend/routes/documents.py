@@ -9,6 +9,7 @@ from authorization import can_access_employee, has_permission
 from db import get_db_connection
 from services.audit_service import write_audit, close_safely
 from services.document_cleanup import schedule_cleanup, retry_cleanup
+from services.export_security import scan_bytes_clamav
 from services.storage_service import storage_service, inspect_magic_bytes
 
 documents_bp = Blueprint("documents", __name__)
@@ -110,6 +111,9 @@ def upload_document():
         return jsonify({"success": False, "message": type_error}), 400
     if size <= 0 or size > MAX_BYTES:
         return jsonify({"success": False, "message": "File exceeds the allowed size"}), 413
+    clean, scan_reason = scan_bytes_clamav(header)
+    if not clean:
+        return jsonify({"success": False, "message": scan_reason}), 400
 
     conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
     internal_name = f"{uuid.uuid4().hex}.{extension}"

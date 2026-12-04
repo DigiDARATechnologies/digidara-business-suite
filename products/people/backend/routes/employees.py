@@ -204,27 +204,31 @@ def get_employees():
     emps = cursor.fetchall()
     close_safely(cursor, conn)
     
-    transformed_emps = [{
-        'id': emp['id'],
-        'employeeNumber': emp.get('employee_number') or emp['id'],
-        'name': f"{emp['first_name']} {emp['last_name']}".strip(),
-        'firstName': emp['first_name'],
-        'lastName': emp['last_name'],
-        'employeeId': str(emp['id']),
-        'email': emp['email'],
-        'phone': emp['phone'] or '',
-        'department': emp['department'] or 'General',
-        'role': emp['role'] or emp['designation'] or 'Employee',
-        'designation': emp['designation'],
-        # Payroll Processing consumes this directory endpoint.  Keep its basic
-        # pay in sync with the employee record instead of making the client
-        # invent a default salary.
-        'basic_salary': float(emp['basic_salary'] or 0),
-        'basicSalary': float(emp['basic_salary'] or 0),
-        'joiningDate': emp['joining_date'].isoformat() if isinstance(emp['joining_date'], (datetime.date, datetime.datetime)) else emp['joining_date'],
-        'status': emp.get('effective_status') or emp['status'] or 'Active',
-        'profile_picture': emp['profile_picture']
-    } for emp in emps]
+    from serializers.employee_serializer import can_view_financials
+    transformed_emps = []
+    for emp in emps:
+        show_salary = can_view_financials(emp['id'])
+        salary_val = float(emp['basic_salary'] or 0) if show_salary else 0.0
+        transformed_emps.append({
+            'id': emp['id'],
+            'employeeNumber': emp.get('employee_number') or emp['id'],
+            'name': f"{emp['first_name']} {emp['last_name']}".strip(),
+            'firstName': emp['first_name'],
+            'lastName': emp['last_name'],
+            'employeeId': str(emp['id']),
+            'email': emp['email'],
+            'phone': emp['phone'] or '',
+            'department': emp['department'] or 'General',
+            'role': emp['role'] or emp['designation'] or 'Employee',
+            'designation': emp['designation'],
+            # Payroll Processing consumes this directory endpoint; non-payroll roles
+            # receive masked/zeroed salary values (F-01).
+            'basic_salary': salary_val,
+            'basicSalary': salary_val,
+            'joiningDate': emp['joining_date'].isoformat() if isinstance(emp['joining_date'], (datetime.date, datetime.datetime)) else emp['joining_date'],
+            'status': emp.get('effective_status') or emp['status'] or 'Active',
+            'profile_picture': emp['profile_picture']
+        })
     
     return jsonify({
         'success': True,

@@ -1,4 +1,6 @@
-from services.password_policy import valid_password, hash_password, PASSWORD_ERROR
+from services.password_policy import (
+    valid_password, hash_password, is_password_reused, record_password_history, PASSWORD_ERROR
+)
 """Short-lived, account-bound OTP challenges using the existing reset table."""
 import hashlib
 import hmac
@@ -29,7 +31,7 @@ def _resolve_identity(cursor, email, tenant_slug):
     """
     if tenant_slug:
         cursor.execute(
-            "SELECT id, email, employee_id, account_status FROM users "
+            "SELECT id, email, employee_id, account_status, password_hash FROM users "
             "WHERE LOWER(email)=%s AND tenant_id=(SELECT id FROM tenants WHERE slug=%s) FOR UPDATE",
             (email, tenant_slug))
         return cursor.fetchone(), []
@@ -40,7 +42,7 @@ def _resolve_identity(cursor, email, tenant_slug):
     rows = cursor.fetchall()
     if len(rows) <= 1:
         cursor.execute(
-            "SELECT id, email, employee_id, account_status FROM users WHERE LOWER(email)=%s FOR UPDATE",
+            "SELECT id, email, employee_id, account_status, password_hash FROM users WHERE LOWER(email)=%s FOR UPDATE",
             (email,))
         return cursor.fetchone(), []
     return None, [{'name': r['tenant_name'], 'slug': r['tenant_slug']} for r in rows]
@@ -105,6 +107,7 @@ def check_reset(consume=False):
                             'code': 'TENANT_REQUIRED', 'workspaces': workspaces}), 400
         if not user or user['account_status'] != 'Active':
             return jsonify(invalid[0]), invalid[1]
+        current_pw_hash = user.get('password_hash', '')
         cursor.execute("""SELECT id, token, attempts, used, expires_at > CURRENT_TIMESTAMP AS unexpired
                           FROM password_resets WHERE user_id=%s AND challenge_id=%s FOR UPDATE""", (user['id'], challenge))
         record = cursor.fetchone()
@@ -115,12 +118,15 @@ def check_reset(consume=False):
             conn.commit()
             return jsonify(invalid[0]), invalid[1]
         if consume:
+            if is_password_reused(cursor, user['id'], password, current_hash=current_pw_hash, limit=5):
+                return jsonify({'success': False, 'message': 'Cannot reuse any of your last 5 passwords.'}), 400
             cursor.execute("UPDATE password_resets SET used=TRUE WHERE id=%s AND used=FALSE AND attempts<%s AND expires_at>CURRENT_TIMESTAMP", (record['id'], MAX_ATTEMPTS))
             if cursor.rowcount != 1:
                 conn.rollback()
                 return jsonify(invalid[0]), invalid[1]
             hashed = hash_password(password)
             cursor.execute("UPDATE users SET password_hash=%s, password_set_at=CURRENT_TIMESTAMP WHERE id=%s", (hashed, user['id']))
+            record_password_history(cursor, user['id'], hashed, limit=5)
             if user['employee_id']:
                 cursor.execute("UPDATE employee_credentials SET password=%s WHERE employee_id=%s", (hashed, user['employee_id']))
             cursor.execute("UPDATE password_resets SET used=TRUE WHERE user_id=%s AND used=FALSE", (user['id'],))

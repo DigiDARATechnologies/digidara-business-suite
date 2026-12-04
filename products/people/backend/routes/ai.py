@@ -11,7 +11,7 @@ from flask import Blueprint, g, jsonify, request
 
 from services.ai.unified_ai_service import UnifiedAIService
 from services.chatbot_live_data import route_live_data, route_workflow_guidance
-from authorization import has_permission
+from authorization import has_permission, require_permission
 from services.ai_gateway_service import AIGatewayService
 
 logger = logging.getLogger(__name__)
@@ -25,6 +25,7 @@ _gateway = AIGatewayService()
 
 
 @ai_bp.route("/chat", methods=["POST"])
+@require_permission("employee.self.read")
 def chat():
     """
     Unified AI Chat endpoint.

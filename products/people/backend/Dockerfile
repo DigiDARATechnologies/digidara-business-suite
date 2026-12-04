@@ -8,6 +8,7 @@ WORKDIR /app/backend
 
 RUN apt-get update \
     && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends --only-upgrade openssl \
     && rm -rf /var/lib/apt/lists/*
 
 RUN addgroup --system app && adduser --system --ingroup app --home /app app

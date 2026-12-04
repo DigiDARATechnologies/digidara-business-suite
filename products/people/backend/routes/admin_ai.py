@@ -9,7 +9,7 @@ so tests patching them keep intercepting.
 import logging
 from flask import Blueprint, g, jsonify, request
 
-from authorization import has_permission
+from authorization import has_permission, require_permission
 from services.ai.unified_ai_service import UnifiedAIService
 from services.admin_ai_chat_service import AdminAIChatService
 from services.chatbot_live_data import route_live_data, route_workflow_guidance
@@ -99,6 +99,8 @@ def chat():
             if mapped is not None:
                 return jsonify(mapped)
 
+        if getattr(g, "permissions", None) is not None and not has_permission("reports.read"):
+            return jsonify({"success": False, "error": "Forbidden", "code": "FORBIDDEN"}), 403
         result = AdminAIChatService.handle_query(message)
         return jsonify(result)
     except Exception:

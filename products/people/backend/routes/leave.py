@@ -183,8 +183,8 @@ def get_leave_history(employee_id):
         cursor.execute(query, (employee_id, g.tenant_id))
         history = cursor.fetchall()
         return jsonify({'success': True, 'data': history})
-    except Exception as e:
-        return jsonify({'success': False, 'message': str(e)}), 500
+    except Exception:
+        return jsonify({'success': False, 'message': 'Leave service unavailable'}), 500
     finally:
         cursor.close()
         conn.close()
@@ -203,8 +203,8 @@ def get_leave_stats(employee_id):
         pending = cursor.fetchone()['count']
         
         return jsonify({'success': True, 'data': {'pending': pending}})
-    except Exception as e:
-        return jsonify({'success': False, 'message': str(e)}), 500
+    except Exception:
+        return jsonify({'success': False, 'message': 'Leave service unavailable'}), 500
     finally:
         cursor.close()
         conn.close()
