@@ -50,7 +50,7 @@ def test_denied_hr_takeover_keeps_original_recovery_destination(phase_c):
     assert s['sent']['email'] == 'user3@example.invalid'
     assert s['call']('POST','/api/reset-password-now',None,json={'email':'controlled@example.invalid','challenge_id':fake.json['challenge_id'],'token':'000000','password':PASSWORD}).status_code == 400
     # The true account owner can still consume the actual delivered challenge.
-    assert s['call']('POST','/api/reset-password-now',None,json={'email':'user3@example.invalid','challenge_id':real.json['challenge_id'],'token':s['sent']['code'],'password':PASSWORD}).status_code == 200
+    assert s['call']('POST','/api/reset-password-now',None,json={'email':'user3@example.invalid','challenge_id':real.json['challenge_id'],'token':s['sent']['code'],'password':'PhaseC-NewPassword!'}).status_code == 200
 
 
 @pytest.mark.parametrize('path', ['/api/employees/101', '/api/credentials/1'])
