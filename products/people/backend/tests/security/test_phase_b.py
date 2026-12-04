@@ -32,7 +32,7 @@ def test_login_stores_only_digest(state):
     assert session['refresh_token'] not in str(row)
     assert row['family_id'] and row['membership_id'] == 1
     assert protected(state, session['token']).status_code == 200
-    payload = jwt.decode(session['token'], Config.JWT_SECRET, algorithms=['HS256'])
+    payload = jwt.decode(session['token'], Config.JWT_SECRET, algorithms=['HS256'], options={'verify_aud': False})
     assert payload['exp'] - payload['iat'] == 900
 
 
@@ -210,7 +210,7 @@ def test_migration_scrubs_legacy_and_is_idempotent(state):
 
 def test_legacy_access_token_requires_login(state):
     session = login(state)
-    claims = jwt.decode(session['token'], Config.JWT_SECRET, algorithms=['HS256'])
+    claims = jwt.decode(session['token'], Config.JWT_SECRET, algorithms=['HS256'], options={'verify_aud': False})
     claims.pop('session_id')
     assert protected(state, jwt.encode(claims, Config.JWT_SECRET, algorithm='HS256')).status_code == 401
 

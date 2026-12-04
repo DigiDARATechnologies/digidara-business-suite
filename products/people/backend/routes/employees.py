@@ -1,4 +1,4 @@
-from services.password_policy import valid_password, hash_password, PASSWORD_ERROR
+from services.password_policy import valid_password, hash_password, verify_password, PASSWORD_ERROR
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 import mysql.connector
@@ -880,7 +880,7 @@ def update_password():
             return jsonify({'success': False, 'message': 'User not found'}), 404
             
         # 2. Verify current password
-        if not bcrypt.checkpw(current_password.encode('utf-8'), user_record['password_hash'].encode('utf-8')):
+        if not verify_password(current_password, user_record['password_hash']):
             return jsonify({'success': False, 'message': 'Incorrect current password'}), 401
             
         # 3. Hash new password
@@ -890,6 +890,7 @@ def update_password():
         cursor.execute("UPDATE users SET password_hash = %s, password_set_at=CURRENT_TIMESTAMP WHERE id = %s", (new_password_hash, user_id))
         cursor.execute("UPDATE employee_credentials SET password = %s WHERE employee_id = %s", (new_password_hash, user_record['employee_id']))
         
+        revoke_user_sessions(cursor, user_id, 'password_event_global_revocation')
         conn.commit()
         return jsonify({'success': True, 'message': 'Password updated successfully'})
         

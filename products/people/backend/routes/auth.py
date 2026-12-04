@@ -789,7 +789,7 @@ def change_password():
     try:
         cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))
         user = cursor.fetchone()
-        if not user or not bcrypt.checkpw(current_pw.encode('utf-8'), user['password_hash'].encode('utf-8')):
+        if not user or not verify_password(current_pw, user['password_hash']):
             return jsonify({"success": False, "message": "Incorrect current password"}), 401
             
         hashed = hash_password(new_pw)

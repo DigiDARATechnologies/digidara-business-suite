@@ -29,7 +29,7 @@ def main():
     session = request('POST', '/api/login', 200,
         json={'email': Config.ADMIN_EMAIL, 'password': Config.ADMIN_PASSWORD}).json()
     request('GET', '/api/session', 200, headers={'Authorization': 'Bearer ' + session['token']})
-    claims = jwt.decode(session['token'], Config.JWT_SECRET, algorithms=['HS256'])
+    claims = jwt.decode(session['token'], Config.JWT_SECRET, algorithms=['HS256'], options={'verify_aud': False})
     claims['exp'] = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)
     expired = jwt.encode(claims, Config.JWT_SECRET, algorithm='HS256')
     request('GET', '/api/session', 401, headers={'Authorization': 'Bearer ' + expired})
