@@ -22,6 +22,7 @@ from PIL import Image
 from config import Config
 from session_security import credential_version
 from services.mail_service import MailService
+from services.password_policy import verify_password
 
 _CONNECT = mysql.connector.connect
 _PYCONNECT = pymysql.connect
@@ -238,7 +239,7 @@ def test_reset_valid_consumed_and_revokes_session(state):
     assert state['call']('POST','/api/reset-password-now',None,json=payload).status_code==200
     assert state['call']('POST','/api/reset-password-now',None,json=payload).status_code==400
     assert state['app'].test_client().get('/api/me/profile',headers={'Authorization':'Bearer '+old_token}).status_code==401
-    assert bcrypt.checkpw(payload['password'].encode(),state['sql']('SELECT password_hash FROM users WHERE id=1',rows=True)[0]['password_hash'].encode())
+    assert verify_password(payload['password'], state['sql']('SELECT password_hash FROM users WHERE id=1', rows=True)[0]['password_hash'])[0]
 
 
 def test_reset_attempt_budget_and_expiry(state):
