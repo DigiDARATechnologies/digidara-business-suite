@@ -45,3 +45,7 @@ credentials.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Nested clone
+digidara-business-suite/
+
