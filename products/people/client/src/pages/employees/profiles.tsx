@@ -179,7 +179,9 @@ export default function EmployeeProfiles() {
     const handleSubmit = async (e: any) => {
         e.preventDefault();
         if (!formData.firstName || !formData.lastName || !formData.email || !formData.department || !formData.role) {
-            toast.error("Please fill in all required fields marked with *");
+            toast.error(formData.department
+                ? "Please fill in all required fields marked with *"
+                : "Please select a department");
             return;
         }
         setSubmitting(true);

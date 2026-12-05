@@ -12,7 +12,7 @@ import { Camera, Trash2, CheckCircle2, Shield, AlertTriangle, FileText, Upload, 
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth-hook";
 import { toast } from "sonner";
-import { format } from "date-fns";
+import { format, differenceInMonths } from "date-fns";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -29,6 +29,36 @@ const TABS = [
 ];
 
 const Lock = ({ className }: any) => <Shield className={className} />;
+
+function formatExperience(joiningDate?: string) {
+    if (!joiningDate) return "Not available";
+    const joined = new Date(joiningDate);
+    if (Number.isNaN(joined.getTime())) return "Not available";
+    const months = Math.max(0, differenceInMonths(new Date(), joined));
+    const years = Math.floor(months / 12);
+    const remainingMonths = months % 12;
+    if (years === 0) return `${remainingMonths} ${remainingMonths === 1 ? "month" : "months"}`;
+    if (remainingMonths === 0) return `${years} ${years === 1 ? "year" : "years"}`;
+    return `${years} ${years === 1 ? "year" : "years"}, ${remainingMonths} ${remainingMonths === 1 ? "month" : "months"}`;
+}
+
+// Document slots that only accept one kind of file, mirroring the server-side
+// rule in backend/routes/documents.py. These slots must never be filled with an
+// arbitrary picture, so the format is checked here as well as on the server.
+const DOCUMENT_UPLOAD_RULES: Record<string, { accept: string; formats: string[]; description: string }> = {
+    "Aadhar Card": { accept: ".pdf,application/pdf", formats: ["pdf"], description: "PDF file" },
+    "PAN Card": { accept: ".pdf,application/pdf", formats: ["pdf"], description: "PDF file" },
+    "Passport Photo": { accept: ".png,.jpg,.jpeg,image/png,image/jpeg", formats: ["png", "jpg", "jpeg"], description: "PNG or JPG image" },
+};
+
+const documentUploadRule = (documentName: string) => DOCUMENT_UPLOAD_RULES[documentName];
+
+const documentFormatError = (documentName: string, file: File) => {
+    const rule = documentUploadRule(documentName);
+    if (!rule) return null;
+    const extension = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "";
+    return rule.formats.includes(extension) ? null : `${documentName} must be uploaded as a ${rule.description}.`;
+};
 
 const FieldInfo = ({ label, name, value, required = false, isInput = false, type = "text", placeholder = "", readOnly = false, isEditing = false, formData = {}, handleChange = (n: string, v: any) => { } }: any) => (
     <div className="min-w-0 w-full space-y-1.5">
@@ -216,6 +246,11 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
 
     const handleFileUpload = async (docName: string, file: File) => {
         if (!profileData?.id) return;
+        const formatError = documentFormatError(docName, file);
+        if (formatError) {
+            toast.error(formatError);
+            return;
+        }
         setUploading(true);
         try {
             const formData = new FormData();
@@ -528,7 +563,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                 </div>
                                 <div className="h-full min-h-24 min-w-0 space-y-1 text-center lg:text-left bg-white/40 p-3 rounded-xl border border-[#E5E7EB] flex flex-col justify-center">
                                     <p className="text-[11px] uppercase tracking-wider text-[#6B7280] font-semibold">Experience</p>
-                                    <p className="min-w-0 text-sm text-[#1F2937] font-medium flex items-center justify-center lg:justify-start gap-1.5 [overflow-wrap:anywhere]"><Briefcase className="h-3.5 w-3.5 shrink-0 opacity-70" /> {profileData.department}</p>
+                                    <p className="min-w-0 text-sm text-[#1F2937] font-medium flex items-center justify-center lg:justify-start gap-1.5 [overflow-wrap:anywhere]"><Briefcase className="h-3.5 w-3.5 shrink-0 opacity-70" /> {formatExperience(profileData.joining_date)}</p>
                                 </div>
                             </div>
                         </div>
@@ -895,6 +930,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                                                 <div className="relative inline-block">
                                                                     <input
                                                                         type="file"
+                                                                        accept={documentUploadRule(name)?.accept}
                                                                         className="absolute inset-0 opacity-0 cursor-pointer"
                                                                         onChange={(e) => {
                                                                             const file = e.target.files?.[0];
