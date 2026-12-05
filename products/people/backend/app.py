@@ -37,7 +37,6 @@ from routes.policies import policies_bp
 from routes.admin_ai import admin_ai_bp
 from routes.ai import ai_bp
 from routes.platform import platform_bp
-from routes.razorpay_test import razorpay_test_bp
 from routes.family import family_bp
 from routes.work_requests import work_requests_bp
 from routes.salary_register import salary_register_bp
@@ -193,7 +192,6 @@ app.register_blueprint(billing_bp, url_prefix='/api/billing')
 app.register_blueprint(mfa_bp, url_prefix='/api')
 app.register_blueprint(audit_bp, url_prefix='/api')
 app.register_blueprint(ai_features_bp, url_prefix='/api/ai')
-app.register_blueprint(razorpay_test_bp, url_prefix='/api/razorpay-test')
 app.register_blueprint(family_bp, url_prefix='/api/family')
 app.register_blueprint(work_requests_bp, url_prefix='/api/work-requests')
 app.register_blueprint(salary_register_bp, url_prefix='/api/salary-register')
