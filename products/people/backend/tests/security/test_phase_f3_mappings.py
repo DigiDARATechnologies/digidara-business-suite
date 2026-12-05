@@ -170,7 +170,7 @@ def provider(monkeypatch, rows):
 
 
 def record(external, hour=9, name='PRIVATE_PROVIDER_NAME'):
-    return (external,name,datetime(2026,1,1,hour),'Entry','PRIVATE_DEPARTMENT')
+    return (external,name,None,None,datetime(2026,1,1,hour),'Entry','PRIVATE_DEPARTMENT')
 
 
 def sync(s):

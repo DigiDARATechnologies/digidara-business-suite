@@ -55,7 +55,7 @@ def test_private_answer_then_fallback_excludes_history(state, provider, monkeypa
 
 def test_deterministic_payroll_denial_never_uses_provider(state, provider):
     r = state['call']('POST', '/api/chatbot/ask', 1, json={'message': 'Show pending payroll'})
-    assert r.json['authorized'] is False
+    assert r.status_code == 403 and r.json.get('success') is False
     assert provider == []
 
 
