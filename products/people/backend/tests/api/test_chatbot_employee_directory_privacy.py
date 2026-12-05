@@ -23,13 +23,13 @@ PROFILE_RESULT = {
 }
 
 
-def _client(blueprint, prefix, permissions):
+def _client(blueprint, prefix, permissions, role="Employee"):
     app = Flask(__name__)
 
     @app.before_request
     def set_context():
         g.tenant_id = 41
-        g.user_role = "Employee"
+        g.user_role = role
         g.employee_id = 7
         g.permissions = frozenset(permissions)
 
@@ -54,13 +54,14 @@ def test_employee_cannot_retrieve_colleague_contact_details(
         unified.handle_query.return_value = PROFILE_RESULT
         response = client.post(endpoint, json={"message": message})
 
-    assert response.status_code == 200
-    data = response.get_json()
-    assert data["authorized"] is False
-    assert data["intent"] if answer_key == "response" else data["source_name"]
-    assert "don't have permission" in data[answer_key].lower()
-    assert "qa.alpha@example.com" not in data[answer_key]
-    assert "9999999999" not in data[answer_key]
+    # The assistant is administrator-only: an employee is refused before any lookup runs,
+    # so no colleague contact detail can reach the response.
+    assert response.status_code == 403
+    assert response.get_json()["success"] is False
+    unified.handle_query.assert_not_called()
+    body = response.get_data(as_text=True)
+    assert "qa.alpha@example.com" not in body
+    assert "9999999999" not in body
 
 
 @pytest.mark.parametrize(
@@ -73,7 +74,7 @@ def test_employee_cannot_retrieve_colleague_contact_details(
 def test_authorized_directory_reader_keeps_existing_people_search_flow(
         module_name, blueprint_name, prefix, endpoint, service_name, answer_key):
     module = __import__(module_name, fromlist=[blueprint_name])
-    client = _client(getattr(module, blueprint_name), prefix, {"employee.read"})
+    client = _client(getattr(module, blueprint_name), prefix, {"employee.read"}, role="Administrator")
 
     with patch(f"{module_name}.{service_name}") as unified:
         unified.handle_query.return_value = PROFILE_RESULT
