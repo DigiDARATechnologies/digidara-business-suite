@@ -12,7 +12,7 @@ from services.ai_gateway_service import AIGatewayService
 from services.ai.unified_ai_service import UnifiedAIService
 from services.ai_website_assistant import AIWebsiteAssistant
 from services.chatbot_live_data import route_live_data, route_workflow_guidance
-from authorization import has_permission, require_admin
+from authorization import has_permission
 
 chatbot_bp = Blueprint('chatbot', __name__)
 logger = logging.getLogger(__name__)
@@ -81,7 +81,6 @@ def _map_gateway_result(result):
 
 
 @chatbot_bp.route('/ask', methods=['POST'])
-@require_admin
 def ask():
     message = _message()
     invalid = _invalid_message(message)
