@@ -384,7 +384,7 @@ class TestSecurity:
         client = app.test_client()
 
         resp = client.post('/api/admin-ai/chat', json={"message": "test"})
-        assert resp.status_code == 500
+        assert resp.status_code == 403  # no role context: admin-only guard rejects before tenant lookup
 
 
 # ─── Regression Tests ───────────────────────────────────────────────────────

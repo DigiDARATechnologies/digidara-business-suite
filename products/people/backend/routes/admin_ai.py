@@ -9,7 +9,7 @@ so tests patching them keep intercepting.
 import logging
 from flask import Blueprint, g, jsonify, request
 
-from authorization import has_permission, require_permission
+from authorization import has_permission, require_permission, require_admin
 from services.ai.unified_ai_service import UnifiedAIService
 from services.admin_ai_chat_service import AdminAIChatService
 from services.chatbot_live_data import route_live_data, route_workflow_guidance
@@ -76,6 +76,7 @@ def _map_gateway_result(result: dict):
     return None  # knowledge miss: legacy AdminAIChatService is the contract fallback
 
 @admin_ai_bp.route("/chat", methods=["POST"])
+@require_admin
 def chat():
     try:
         data = request.get_json(silent=True) or {}

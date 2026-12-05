@@ -21,7 +21,7 @@ const pieData = [
     { name: 'Deductions', value: 23100 },
 ];
 
-const PIE_COLORS = ['#2563EB', '#8B5CF6', '#EF4444'];
+const PIE_COLORS = ['#2456E5', '#8B5CF6', '#EF4444'];
 
 const activityList = [
     { emp: "John Doe", action: "Salary Calculated", amount: 6000, date: "Today 10:30 AM", status: "Done" },
@@ -39,7 +39,7 @@ const kpis = [
 
 const statusBadge = (s: string) =>
     s === 'Paid' ? 'bg-[#16A34A]/10 text-[#16A34A] border-[#16A34A]/20' :
-        s === 'Approved' ? 'bg-[#2563EB]/10 text-[#2563EB] border-[#2563EB]/20' :
+        s === 'Approved' ? 'bg-[#2456E5]/10 text-[#2456E5] border-[#2456E5]/20' :
             'bg-[#6B7280]/10 text-[#6B7280] border-[#E5E7EB]';
 
 export default function PayrollDashboard() {
@@ -48,10 +48,10 @@ export default function PayrollDashboard() {
             <div className="space-y-6 pb-10 animate-in fade-in duration-500">
                 {/* Header */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden gap-4">
-                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2563EB]/5 rounded-full blur-[60px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2456E5]/5 rounded-full blur-[60px] pointer-events-none" />
                     <div className="flex items-center gap-3">
-                        <div className="p-2.5 bg-[#2563EB]/10 rounded-xl border border-[#2563EB]/10">
-                            <LayoutDashboard className="h-6 w-6 text-[#2563EB]" />
+                        <div className="p-2.5 bg-[#2456E5]/10 rounded-xl border border-[#2456E5]/10">
+                            <LayoutDashboard className="h-6 w-6 text-[#2456E5]" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-black text-[#1F2937] tracking-tight uppercase">Payroll Overview</h1>
@@ -62,7 +62,7 @@ export default function PayrollDashboard() {
                         <Button variant="outline" className="rounded-xl h-11 border-[#E5E7EB] text-[#1F2937] hover:bg-white font-bold text-xs uppercase tracking-widest transition-all">
                             <FileText className="mr-2 h-4 w-4" /> View Payslips
                         </Button>
-                        <Button className="bg-[#2563EB] hover:bg-[#1D4ED8] text-[#1F2937] rounded-xl h-11 px-5 font-black text-xs uppercase tracking-widest shadow-lg shadow-[#2563EB]/20 transition-all">
+                        <Button className="bg-[#2456E5] hover:bg-[#1C44C2] text-[#1F2937] rounded-xl h-11 px-5 font-black text-xs uppercase tracking-widest shadow-lg shadow-[#2456E5]/20 transition-all">
                             <Play className="mr-2 h-4 w-4" /> Initiate Payroll
                         </Button>
                     </div>
@@ -71,10 +71,10 @@ export default function PayrollDashboard() {
                 {/* KPI Cards */}
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                     {kpis.map((kpi) => (
-                        <Card key={kpi.label} className="bg-white border border-[#E5E7EB] rounded-2xl shadow-sm hover:shadow-md transition-all hover:border-[#2563EB]/20">
+                        <Card key={kpi.label} className="bg-white border border-[#E5E7EB] rounded-2xl shadow-sm hover:shadow-md transition-all hover:border-[#2456E5]/20">
                             <CardContent className="p-5 flex flex-col justify-center items-center text-center">
-                                <div className={`${kpi.icon === Users ? 'bg-[#2563EB]/10' : kpi.icon === CheckCircle ? 'bg-[#16A34A]/10' : kpi.icon === Clock ? 'bg-[#F59E0B]/10' : kpi.icon === DollarSign ? 'bg-[#2563EB]/10' : 'bg-[#DC2626]/10'} p-3 rounded-2xl mb-3 transition-transform`}>
-                                    <kpi.icon className={`${kpi.icon === Users ? 'text-[#2563EB]' : kpi.icon === CheckCircle ? 'text-[#16A34A]' : kpi.icon === Clock ? 'text-[#F59E0B]' : kpi.icon === DollarSign ? 'text-[#2563EB]' : 'text-[#DC2626]'} h-5 w-5`} />
+                                <div className={`${kpi.icon === Users ? 'bg-[#2456E5]/10' : kpi.icon === CheckCircle ? 'bg-[#16A34A]/10' : kpi.icon === Clock ? 'bg-[#F59E0B]/10' : kpi.icon === DollarSign ? 'bg-[#2456E5]/10' : 'bg-[#DC2626]/10'} p-3 rounded-2xl mb-3 transition-transform`}>
+                                    <kpi.icon className={`${kpi.icon === Users ? 'text-[#2456E5]' : kpi.icon === CheckCircle ? 'text-[#16A34A]' : kpi.icon === Clock ? 'text-[#F59E0B]' : kpi.icon === DollarSign ? 'text-[#2456E5]' : 'text-[#DC2626]'} h-5 w-5`} />
                                 </div>
                                 <p className="text-[10px] font-black text-[#6B7280] uppercase tracking-widest mb-1.5">{kpi.label}</p>
                                 <p className={`text-2xl font-black tracking-tight ${kpi.icon === Users ? 'text-[#1F2937]' : kpi.icon === CheckCircle ? 'text-[#16A34A]' : kpi.icon === Clock ? 'text-[#F59E0B]' : kpi.icon === DollarSign ? 'text-[#1F2937]' : 'text-[#DC2626]'}`}>{kpi.value}</p>
@@ -102,7 +102,7 @@ export default function PayrollDashboard() {
                                         labelStyle={{ color: '#6B7280', fontWeight: 'bold', marginBottom: '4px', fontSize: '12px' }}
                                         formatter={(val) => [`₹${(Number(val) / 1000).toFixed(1)}k`, 'Disbursement']}
                                     />
-                                    <Bar dataKey="total" fill="#2563EB" radius={[4, 4, 0, 0]} barSize={40} />
+                                    <Bar dataKey="total" fill="#2456E5" radius={[4, 4, 0, 0]} barSize={40} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </CardContent>
@@ -126,7 +126,7 @@ export default function PayrollDashboard() {
                                 </PieChart>
                             </ResponsiveContainer>
                             <div className="flex flex-wrap justify-center gap-4 text-[10px] font-black text-[#6B7280] uppercase tracking-widest mt-1 pb-5 w-full px-4">
-                                <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full bg-[#2563EB]" /> Basic</div>
+                                <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full bg-[#2456E5]" /> Basic</div>
                                 <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full bg-[#8B5CF6]" /> Allowance</div>
                                 <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full bg-[#EF4444]" /> Deduct</div>
                             </div>
@@ -166,7 +166,7 @@ export default function PayrollDashboard() {
                         </Table>
                     </div>
                     <div className="p-4 border-t border-[#FFFFFF] bg-[#F8F6F1]/50 text-center">
-                        <Button variant="ghost" className="text-[#2563EB] hover:text-[#1D4ED8] hover:bg-[#2563EB]/5 text-xs font-black uppercase tracking-widest transition-all">
+                        <Button variant="ghost" className="text-[#2456E5] hover:text-[#1C44C2] hover:bg-[#2456E5]/5 text-xs font-black uppercase tracking-widest transition-all">
                             Check Full Audit History <ArrowRight className="ml-2 h-4 w-4" />
                         </Button>
                     </div>

@@ -8,24 +8,24 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Users, Plus, Pencil, Trash2, Loader2, X, Search, UserCheck, UserX, UserPlus, AlertTriangle, FileText, Sparkles } from "lucide-react";
-import { getEmployeesPage, getStats, createEmployee, updateEmployee, deleteEmployee, type EmployeeStats } from "@/services/api";
+import { Users, Plus, Pencil, Trash2, Loader2, X, Search, UserCheck, UserX, UserPlus, AlertTriangle, FileText } from "lucide-react";
+import { getEmployeesPage, createEmployee, updateEmployee, deleteEmployee } from "@/services/api";
 import { toast } from "sonner";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
-import { PerformanceAppraisalModal } from "@/components/PerformanceAppraisalModal";
 
 export default function EmployeeProfiles() {
     const [employees, setEmployees] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
-    const [searchQuery, setSearchQuery] = useState("");
-    const [debouncedQuery, setDebouncedQuery] = useState("");
-    const [statusFilter, setStatusFilter] = useState("all");
+    // Deep links from the dashboard / global search: ?q=, ?status=, ?department=
+    const urlParams = new URLSearchParams(window.location.search);
+    const [searchQuery, setSearchQuery] = useState(urlParams.get("q") || "");
+    const [debouncedQuery, setDebouncedQuery] = useState((urlParams.get("q") || "").trim());
+    const [statusFilter, setStatusFilter] = useState(urlParams.get("status") || "all");
     const [departmentFilter, setDepartmentFilter] = useState("all");
     const [sortBy, setSortBy] = useState("");
     const [serverPage, setServerPage] = useState(1);
     const [paginationMeta, setPaginationMeta] = useState({ total: 0, total_pages: 1, page: 1, page_size: 100 });
     const [departments, setDepartments] = useState<any[]>([]);
-    const [employeeStats, setEmployeeStats] = useState<EmployeeStats | null>(null);
 
     const [modalOpen, setModalOpen] = useState(false);
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -33,12 +33,10 @@ export default function EmployeeProfiles() {
     const [editingId, setEditingId] = useState<number | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const [deleting, setDeleting] = useState(false);
-    const [appraisalModalOpen, setAppraisalModalOpen] = useState(false);
-    const [selectedAppraisalEmployee, setSelectedAppraisalEmployee] = useState<any | null>(null);
 
     const emptyForm = {
         firstName: "", lastName: "", employeeId: "", email: "",
-        phone: "", department: "", designation: "",
+        phone: "", department: "", role: "",
         joiningDate: new Date().toISOString().split('T')[0], status: "Active",
         upiId: "",
         bankName: "", bankAccount: "", bankIfsc: "",
@@ -46,7 +44,17 @@ export default function EmployeeProfiles() {
     };
     const [formData, setFormData] = useState(emptyForm);
 
-    useEffect(() => { fetchWithAuth('/api/departments').then(r => r.ok ? r.json() : null).then(v => setDepartments(v?.data || []) ).catch(() => setDepartments([])); }, []);
+    useEffect(() => {
+        fetchWithAuth('/api/departments').then(r => r.ok ? r.json() : null).then(v => {
+            const list = v?.data || [];
+            setDepartments(list);
+            const wanted = new URLSearchParams(window.location.search).get("department");
+            if (wanted) {
+                const match = list.find((d: any) => String(d.id) === wanted || String(d.name).toLowerCase() === wanted.toLowerCase());
+                if (match) setDepartmentFilter(String(match.id));
+            }
+        }).catch(() => setDepartments([]));
+    }, []);
 
     // Server-side search debounce: avoid one request per keystroke
     useEffect(() => {
@@ -61,12 +69,12 @@ export default function EmployeeProfiles() {
         try {
             setLoading(true);
             // Server-side search/filter: name/email/designation/ID via search,
-            // department via department_id, and the effective employment status
-            // (including approved leave today) via status -- all server-side so the
-            // pagination totals match exactly what the directory displays.
-            const serverStatus = statusFilter === "all" ? undefined : statusFilter;
+            // department via department_id, Active/Inactive via status. "On
+            // Leave" is a derived display status without a stored column, so it
+            // stays a client-side complement on the default server result.
+            const serverStatus = statusFilter === "Active" || statusFilter === "Inactive" ? statusFilter : undefined;
             const [sortField, sortDirection] = sortBy ? sortBy.split("-") : [];
-            const [result, stats] = await Promise.all([getEmployeesPage({
+            const result = await getEmployeesPage({
                 search: debouncedQuery || undefined,
                 department_id: departmentFilter !== "all" ? Number(departmentFilter) : undefined,
                 status: serverStatus,
@@ -74,10 +82,9 @@ export default function EmployeeProfiles() {
                 order: sortDirection || undefined,
                 page: serverPage,
                 page_size: 100
-            }), getStats().catch(() => null)]);
+            });
             setEmployees(result.data || []);
             if (result.pagination) setPaginationMeta(result.pagination);
-            if (stats) setEmployeeStats(stats);
         } catch (err: any) {
             toast.error(err.message || "Failed to load employees");
         } finally {
@@ -88,23 +95,22 @@ export default function EmployeeProfiles() {
     // Refetch from the server whenever filters or pagination change
     useEffect(() => { fetchEmployees(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [debouncedQuery, statusFilter, departmentFilter, serverPage, sortBy]);
 
-    // The server already applied search/department/status (including the stored
-    // selected filter, so only the Terminated exclusion stays local.
+    // Server already applied search/department/status; keep the Terminated
+    // exclusion and the derived "On Leave" display filter client-side.
     const filteredEmployees = employees.filter((emp: any) => {
         if (emp.status === "Terminated") return false;
+        if (statusFilter === "On Leave" && emp.status !== "On Leave") return false;
         return true;
     });
 
     const activeEmployees = employees.filter(e => e.status !== "Terminated");
-    const fallbackActiveCount = activeEmployees.filter(e => e.status === "Active").length;
-    const fallbackNewHiresCount = activeEmployees.filter(e => {
+    const activeCount = activeEmployees.filter(e => e.status === "Active").length;
+    const onLeaveCount = activeEmployees.filter(e => e.status === "On Leave").length;
+    const newHiresCount = activeEmployees.filter(e => {
         const d = new Date(e.joiningDate || e.joining_date || "");
         const now = new Date();
         return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
     }).length;
-    const totalCount = employeeStats?.total ?? activeEmployees.length;
-    const activeCount = employeeStats?.active ?? fallbackActiveCount;
-    const newHiresCount = employeeStats?.new_this_month ?? fallbackNewHiresCount;
 
     // ─── Delete handlers ────────────────────────────────────────────────────────
     const openDeleteDialog = (emp: any) => {
@@ -144,7 +150,7 @@ export default function EmployeeProfiles() {
             email: emp.email || "",
             phone: emp.phone || "",
             department: emp.department || "",
-            designation: emp.designation || emp.role || "",
+            role: emp.role || emp.designation || "",
             joiningDate: emp.joiningDate ? new Date(emp.joiningDate).toISOString().split('T')[0] : 
                         (emp.joining_date ? new Date(emp.joining_date).toISOString().split('T')[0] : ""),
             status: emp.status || "Active",
@@ -172,14 +178,8 @@ export default function EmployeeProfiles() {
 
     const handleSubmit = async (e: any) => {
         e.preventDefault();
-        // Department is mandatory for everyone except Administrator/Admin accounts
-        // (new employees are always the Employee role, so the Add form always
-        // requires it).
-        const isAdminRole = ["administrator", "admin"].includes((formData.designation || "").trim().toLowerCase());
-        if (!formData.firstName || !formData.lastName || !formData.email || !formData.designation || (!isAdminRole && !formData.department)) {
-            toast.error(isAdminRole || formData.department
-                ? "Please fill in all required fields marked with *"
-                : "Please select a department");
+        if (!formData.firstName || !formData.lastName || !formData.email || !formData.department || !formData.role) {
+            toast.error("Please fill in all required fields marked with *");
             return;
         }
         setSubmitting(true);
@@ -189,10 +189,8 @@ export default function EmployeeProfiles() {
             email: formData.email.trim().toLowerCase(),
             phone: formData.phone.trim(),
             department: formData.department.trim(),
-            // This dialog edits the employee's job title, not their account
-            // permission role. Sending `role` here makes arbitrary job titles
-            // fail the backend's security-role validation.
-            designation: formData.designation.trim(),
+            designation: formData.role.trim(),
+            role: formData.role.trim(),
             joiningDate: formData.joiningDate,
             status: formData.status,
             upi_id: formData.upiId.trim(),
@@ -237,10 +235,6 @@ export default function EmployeeProfiles() {
         } catch { return "—"; }
     };
 
-    // Department is optional only for Administrator/Admin accounts; employees
-    // must always have one. Drives the required-asterisk in the modal form.
-    const isAdminRoleLabel = ["administrator", "admin"].includes((formData.designation || "").trim().toLowerCase());
-
     if (loading) return (
         <Layout>
             <div className="flex h-[60vh] items-center justify-center">
@@ -257,12 +251,12 @@ export default function EmployeeProfiles() {
                 {/* Page Header */}
                 <div className="employee-management-header flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="min-w-0">
-                        <h1 className="text-2xl font-bold text-slate-900 tracking-tight font-display">Employee Directory</h1>
-                        <p className="text-slate-500 mt-0.5 text-xs">Add, edit, and manage all your team members and records in one place.</p>
+                        <h1 className="text-3xl font-black text-[#1F2937] tracking-tight">Employee Management</h1>
+                        <p className="text-[#6B7280] mt-1 text-sm">Add, edit, and manage all your team members in one place.</p>
                     </div>
                     <Button
                         onClick={openAddModal}
-                        className="employee-management-primary-action flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs px-4 py-2 rounded-lg shadow-xs transition-all"
+                        className="employee-management-primary-action flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl shadow-md transition-all"
                     >
                         <Plus className="w-4 h-4" />
                         Add New Employee
@@ -271,119 +265,104 @@ export default function EmployeeProfiles() {
 
                 {/* KPI Cards */}
                 <div className="employee-management-summary-grid grid grid-cols-1 sm:grid-cols-3 auto-rows-fr gap-4">
-                    <div className="employee-management-summary-card h-full min-w-0 bg-white border border-slate-200/90 rounded-xl p-5 flex items-center gap-4 shadow-xs">
-                        <div className="h-10 w-10 rounded-lg bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+                    <div className="employee-management-summary-card h-full min-w-0 bg-blue-50 border border-blue-200 rounded-2xl p-5 flex items-center gap-4">
+                        <div className="p-3 rounded-xl bg-blue-600 text-white shadow-md">
                             <Users className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-xs font-medium text-slate-500">Total Employees</p>
-                            <p className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{totalCount}</p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">Currently on the team</p>
+                            <p className="text-xs font-semibold text-blue-500 uppercase tracking-wider">Total Employees</p>
+                            <p className="text-3xl font-black text-blue-900">{activeEmployees.length}</p>
+                            <p className="text-xs text-blue-400 mt-0.5">Currently on the team</p>
                         </div>
                     </div>
-                    <div className="employee-management-summary-card h-full min-w-0 bg-white border border-slate-200/90 rounded-xl p-5 flex items-center gap-4 shadow-xs">
-                        <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
+                    <div className="employee-management-summary-card h-full min-w-0 bg-emerald-50 border border-emerald-200 rounded-2xl p-5 flex items-center gap-4">
+                        <div className="p-3 rounded-xl bg-emerald-600 text-white shadow-md">
                             <UserCheck className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-xs font-medium text-slate-500">Currently Active</p>
-                            <p className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{activeCount}</p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">Active, not on approved leave today</p>
+                            <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Currently Active</p>
+                            <p className="text-3xl font-black text-emerald-900">{activeCount}</p>
+                            <p className="text-xs text-emerald-400 mt-0.5">Available & working</p>
                         </div>
                     </div>
-                    <div className="employee-management-summary-card h-full min-w-0 bg-white border border-slate-200/90 rounded-xl p-5 flex items-center gap-4 shadow-xs">
-                        <div className="h-10 w-10 rounded-lg bg-violet-50 text-violet-600 border border-violet-100 flex items-center justify-center shrink-0">
+                    <div className="employee-management-summary-card h-full min-w-0 bg-violet-50 border border-violet-200 rounded-2xl p-5 flex items-center gap-4">
+                        <div className="p-3 rounded-xl bg-violet-600 text-white shadow-md">
                             <UserPlus className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                            <p className="text-xs font-medium text-slate-500">New This Month</p>
-                            <p className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{newHiresCount}</p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">Joined in {new Date().toLocaleString('en', { month: 'long' })}</p>
+                            <p className="text-xs font-semibold text-violet-600 uppercase tracking-wider">New This Month</p>
+                            <p className="text-3xl font-black text-violet-900">{newHiresCount}</p>
+                            <p className="text-xs text-violet-400 mt-0.5">Joined in {new Date().toLocaleString('en', { month: 'long' })}</p>
                         </div>
                     </div>
                 </div>
 
                 {/* Employee Table Card */}
-                <Card className="employee-directory-card bg-white border-slate-200/90 shadow-xs rounded-xl overflow-hidden">
-                    <CardHeader className="p-4 sm:p-5 border-b border-slate-200/80">
+                <Card className="employee-directory-card bg-white border-[#E5E7EB] shadow-sm rounded-2xl overflow-visible">
+                    <CardHeader className="p-6 border-b border-[#E5E7EB]">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                             <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <CardTitle className="text-base font-bold text-slate-900">
+                                    <CardTitle className="text-lg font-bold text-[#1F2937]">
                                         Employee Directory
                                     </CardTitle>
-                                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 border border-slate-200">
+                                    <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
                                         {paginationMeta.total} records
                                     </span>
                                 </div>
-                                <p className="mt-0.5 text-xs text-slate-500">
-                                    Review employee identity, role, payment, status, and management actions.
+                                <p className="mt-1 text-xs font-medium text-[#6B7280]">
+                                    Review employee identity, role, payment, status, and available actions in one place.
                                 </p>
                             </div>
-                            <div className="employee-directory-filters flex w-full flex-wrap flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
+                            <div className="employee-directory-filters flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
                                 {/* Search */}
                                 <div className="employee-directory-search relative flex min-w-0 items-center">
-                                    <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 z-10" />
+                                    <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#9CA3AF] z-10" />
                                     <input
                                         type="text"
-                                        placeholder="Search employees..."
+                                        placeholder="Search employee profiles..."
                                         value={searchQuery}
                                         onChange={e => setSearchQuery(e.target.value)}
-                                        className="h-9 w-full pl-9 pr-3 text-xs border border-slate-200 rounded-lg bg-slate-50/50 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 sm:w-64 transition-all"
+                                        className="h-10 w-full pl-10 pr-4 py-0 text-sm leading-normal border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] placeholder:text-[#9CA3AF] focus:outline-none focus:border-blue-400 sm:w-72 transition-all"
                                     />
                                 </div>
                                 {/* Status Filter */}
                                 <select
                                     value={statusFilter}
                                     onChange={e => setStatusFilter(e.target.value)}
-                                    className="employee-directory-status-filter h-9 text-xs border border-slate-200 rounded-lg bg-white text-slate-700 px-2.5 focus:outline-none focus:border-blue-500 sm:w-32"
+                                    className="employee-directory-status-filter w-full text-sm border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] px-3 py-2 focus:outline-none focus:border-blue-400 sm:w-36"
                                 >
                                     <option value="all">All Status</option>
                                     <option value="Active">Active</option>
                                     <option value="On Leave">On Leave</option>
                                     <option value="Inactive">Inactive</option>
                                 </select>
-                                {/* Department Filter */}
+                                {/* Department Filter (server-side via department_id) */}
                                 <select
                                     value={departmentFilter}
                                     onChange={e => setDepartmentFilter(e.target.value)}
-                                    className="employee-directory-department-filter h-9 text-xs border border-slate-200 rounded-lg bg-white text-slate-700 px-2.5 focus:outline-none focus:border-blue-500 sm:w-36"
+                                    className="employee-directory-department-filter w-full text-sm border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] px-3 py-2 focus:outline-none focus:border-blue-400 sm:w-44"
                                 >
                                     <option value="all">All Departments</option>
                                     {departments.filter((d: any) => d.is_active).map((d: any) => (
                                         <option key={d.id} value={d.id}>{d.name}</option>
                                     ))}
                                 </select>
-                                {/* Sort */}
+                                {/* Sort (server-side; empty value = default ID order) */}
                                 <select
                                     value={sortBy}
                                     onChange={e => setSortBy(e.target.value)}
-                                    className="employee-directory-sort h-9 text-xs border border-slate-200 rounded-lg bg-white text-slate-700 px-2.5 focus:outline-none focus:border-blue-500 sm:w-36"
+                                    className="employee-directory-sort w-full text-sm border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] px-3 py-2 focus:outline-none focus:border-blue-400 sm:w-44"
                                     aria-label="Sort employees"
                                 >
-                                    <option value="">Sort: ID</option>
+                                    <option value="">Sort: Employee ID</option>
                                     <option value="name-asc">Name A → Z</option>
                                     <option value="name-desc">Name Z → A</option>
-                                    <option value="joining_date-desc">Newest</option>
-                                    <option value="joining_date-asc">Longest</option>
+                                    <option value="joining-desc">Newest joiners</option>
+                                    <option value="joining-asc">Longest serving</option>
+                                    <option value="email-asc">Email A → Z</option>
+                                    <option value="department-asc">Department A → Z</option>
                                 </select>
-                                {/* Reset */}
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => {
-                                        setSearchQuery("");
-                                        setStatusFilter("all");
-                                        setDepartmentFilter("all");
-                                        setSortBy("");
-                                        setServerPage(1);
-                                    }}
-                                    className="h-9 shrink-0 border-slate-200 rounded-lg bg-white text-slate-600 hover:bg-slate-50 px-3 text-xs font-medium"
-                                    aria-label="Reset filters"
-                                >
-                                    <X className="w-3.5 h-3.5 mr-1" />
-                                    Reset
-                                </Button>
                             </div>
                         </div>
                     </CardHeader>
@@ -415,7 +394,6 @@ export default function EmployeeProfiles() {
                                                         {(emp.name || "?").charAt(0).toUpperCase()}
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <span className="employee-directory-id">#{emp.employeeNumber ?? emp.id}</span>
                                                         <p className="text-sm font-semibold text-[#1F2937]" title={emp.name || "Unknown Employee"}>{emp.name || "Unknown Employee"}</p>
                                                         <p className="text-xs text-[#6B7280]" title={emp.email || "Email not available"}>{emp.email || "Email not available"}</p>
                                                     </div>
@@ -459,20 +437,6 @@ export default function EmployeeProfiles() {
                                                     >
                                                         <FileText className="h-4 w-4" />
                                                         <span className="sr-only">View latest payslip</span>
-                                                    </Button>
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        onClick={() => {
-                                                            setSelectedAppraisalEmployee(emp);
-                                                            setAppraisalModalOpen(true);
-                                                        }}
-                                                        className="employee-directory-action text-violet-600 hover:text-violet-700 hover:bg-violet-50"
-                                                        aria-label={`AI Performance Appraisal for ${emp.name || "employee"}`}
-                                                        title="AI Performance Appraisal"
-                                                    >
-                                                        <Sparkles className="h-4 w-4 text-violet-600" />
-                                                        <span className="sr-only">AI Performance Appraisal</span>
                                                     </Button>
                                                     <Button
                                                         size="sm"
@@ -560,37 +524,34 @@ export default function EmployeeProfiles() {
                         <form onSubmit={handleSubmit}>
                             <div className="px-8 py-6 grid grid-cols-2 gap-5 max-h-[65vh] overflow-y-auto">
                                 <div className="space-y-1.5">
-                                    <Label htmlFor="firstName" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">First Name <span className="text-red-500">*</span></Label>
-                                    <Input id="firstName" name="firstName" placeholder="e.g. Priya" value={formData.firstName} onChange={handleChange}
+                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">First Name <span className="text-red-500">*</span></Label>
+                                    <Input name="firstName" placeholder="e.g. Priya" value={formData.firstName} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" required />
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label htmlFor="lastName" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Last Name <span className="text-red-500">*</span></Label>
-                                    <Input id="lastName" name="lastName" placeholder="e.g. Sharma" value={formData.lastName} onChange={handleChange}
+                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Last Name <span className="text-red-500">*</span></Label>
+                                    <Input name="lastName" placeholder="e.g. Sharma" value={formData.lastName} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" required />
                                 </div>
                                 <div className="space-y-1.5 col-span-2">
-                                    <Label htmlFor="email" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Work Email <span className="text-red-500">*</span></Label>
-                                    <Input id="email" type="email" name="email" placeholder="e.g. priya@company.com" value={formData.email} onChange={handleChange}
+                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Work Email <span className="text-red-500">*</span></Label>
+                                    <Input type="email" name="email" placeholder="e.g. priya@company.com" value={formData.email} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" required />
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label htmlFor="phone" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Phone Number</Label>
-                                    <Input id="phone" type="tel" name="phone" placeholder="e.g. 9876543210" value={formData.phone} onChange={handleChange}
+                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Phone Number</Label>
+                                    <Input type="tel" name="phone" placeholder="e.g. 9876543210" value={formData.phone} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" />
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label htmlFor="joiningDate" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Joining Date</Label>
-                                    <Input id="joiningDate" type="date" name="joiningDate" value={formData.joiningDate} onChange={handleChange}
+                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Joining Date</Label>
+                                    <Input type="date" name="joiningDate" value={formData.joiningDate} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label htmlFor="department" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">
-                                        Department
-                                        {!isAdminRoleLabel && <span className="text-red-500">*</span>}
-                                    </Label>
+                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Department <span className="text-red-500">*</span></Label>
                                     <Select value={formData.department} onValueChange={v => handleSelectChange('department', v)}>
-                                        <SelectTrigger id="department" className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400">
+                                        <SelectTrigger className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400">
                                             <SelectValue placeholder="Select department" />
                                         </SelectTrigger>
                                         <SelectContent className="bg-white border-[#E5E7EB]">
@@ -599,36 +560,36 @@ export default function EmployeeProfiles() {
                                     </Select>
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label htmlFor="designation" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Job Role / Designation <span className="text-red-500">*</span></Label>
-                                    <Input id="designation" name="designation" placeholder="e.g. Software Engineer" value={formData.designation} onChange={handleChange}
+                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Job Role / Designation <span className="text-red-500">*</span></Label>
+                                    <Input name="role" placeholder="e.g. Software Engineer" value={formData.role} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" required />
                                 </div>
                                 <div className="space-y-1.5 col-span-2 grid grid-cols-2 gap-5 pt-4 border-t border-[#F3F4F6]">
                                     <div className="space-y-1.5">
-                                        <Label htmlFor="upiId" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">UPI Address for Payments</Label>
-                                        <Input id="upiId" name="upiId" placeholder="e.g. name@oksbi" value={formData.upiId} onChange={handleChange}
+                                        <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">UPI Address for Payments</Label>
+                                        <Input name="upiId" placeholder="e.g. name@oksbi" value={formData.upiId} onChange={handleChange}
                                             className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF] font-mono" />
                                     </div>
                                     <div className="space-y-1.5">
-                                        <Label htmlFor="bankName" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Bank Name</Label>
-                                        <Input id="bankName" name="bankName" placeholder="e.g. HDFC Bank" value={(formData as any).bankName} onChange={handleChange}
+                                        <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Bank Name</Label>
+                                        <Input name="bankName" placeholder="e.g. HDFC Bank" value={(formData as any).bankName} onChange={handleChange}
                                             className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                     </div>
                                     <div className="space-y-1.5">
-                                        <Label htmlFor="bankAccount" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Account Number</Label>
-                                        <Input id="bankAccount" name="bankAccount" placeholder="e.g. 501004523..." value={(formData as any).bankAccount} onChange={handleChange}
+                                        <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Account Number</Label>
+                                        <Input name="bankAccount" placeholder="e.g. 501004523..." value={(formData as any).bankAccount} onChange={handleChange}
                                             className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 font-mono" />
                                     </div>
                                     <div className="space-y-1.5">
-                                        <Label htmlFor="bankIfsc" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Bank IFSC Code</Label>
-                                        <Input id="bankIfsc" name="bankIfsc" placeholder="e.g. HDFC0001234" value={(formData as any).bankIfsc} onChange={handleChange}
+                                        <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Bank IFSC Code</Label>
+                                        <Input name="bankIfsc" placeholder="e.g. HDFC0001234" value={(formData as any).bankIfsc} onChange={handleChange}
                                             className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 font-mono" />
                                     </div>
                                 </div>
                                 <div className="space-y-1.5 col-span-2">
-                                     <Label htmlFor="status" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Employment Status</Label>
+                                     <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Employment Status</Label>
                                      <Select value={formData.status} onValueChange={v => handleSelectChange('status', v)}>
-                                         <SelectTrigger id="status" className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400">
+                                         <SelectTrigger className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400">
                                              <SelectValue />
                                          </SelectTrigger>
                                          <SelectContent className="bg-white border-[#E5E7EB]">
@@ -641,36 +602,36 @@ export default function EmployeeProfiles() {
 
                                  {/* Salary Configuration */}
                                  <div className="col-span-2 pt-4 border-t border-[#F3F4F6]">
-                                     <h3 className="text-sm font-bold text-[#2563EB] uppercase tracking-widest mb-4">Salary Configuration</h3>
+                                     <h3 className="text-sm font-bold text-[#2456E5] uppercase tracking-widest mb-4">Salary Configuration</h3>
                                      <div className="grid grid-cols-2 gap-5">
                                          <div className="space-y-1.5">
-                                             <Label htmlFor="basic_salary" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Basic Salary</Label>
-                                             <Input id="basic_salary" type="number" name="basic_salary" placeholder="0.00" value={formData.basic_salary} onChange={handleChange}
+                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Basic Salary</Label>
+                                             <Input type="number" name="basic_salary" placeholder="0.00" value={formData.basic_salary} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label htmlFor="hra" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">HRA</Label>
-                                             <Input id="hra" type="number" name="hra" placeholder="0.00" value={formData.hra} onChange={handleChange}
+                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">HRA</Label>
+                                             <Input type="number" name="hra" placeholder="0.00" value={formData.hra} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label htmlFor="allowances" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Allowances</Label>
-                                             <Input id="allowances" type="number" name="allowances" placeholder="0.00" value={formData.allowances} onChange={handleChange}
+                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Allowances</Label>
+                                             <Input type="number" name="allowances" placeholder="0.00" value={formData.allowances} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label htmlFor="pf_deduction" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">PF Deduction</Label>
-                                             <Input id="pf_deduction" type="number" name="pf_deduction" placeholder="0.00" value={formData.pf_deduction} onChange={handleChange}
+                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">PF Deduction</Label>
+                                             <Input type="number" name="pf_deduction" placeholder="0.00" value={formData.pf_deduction} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-red-600 focus:border-red-400 font-semibold" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label htmlFor="tds" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">TDS</Label>
-                                             <Input id="tds" type="number" name="tds" placeholder="0.00" value={formData.tds} onChange={handleChange}
+                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">TDS</Label>
+                                             <Input type="number" name="tds" placeholder="0.00" value={formData.tds} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-red-600 focus:border-red-400 font-semibold" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label htmlFor="takeHome" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Take Home (Estimate)</Label>
-                                             <div id="takeHome" className="h-11 rounded-xl border-2 border-emerald-100 bg-emerald-50/50 flex items-center px-4 text-emerald-700 font-black text-lg" role="status" aria-live="polite">
+                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Take Home (Estimate)</Label>
+                                             <div className="h-11 rounded-xl border-2 border-emerald-100 bg-emerald-50/50 flex items-center px-4 text-emerald-700 font-black text-lg">
                                                  ₹ {(parseFloat(formData.basic_salary || "0") + parseFloat(formData.hra || "0") + parseFloat(formData.allowances || "0") - parseFloat(formData.pf_deduction || "0") - parseFloat(formData.tds || "0")).toLocaleString()}
                                              </div>
                                          </div>
@@ -721,15 +682,6 @@ export default function EmployeeProfiles() {
                         </div>
                     </DialogContent>
                 </Dialog>
-
-                <PerformanceAppraisalModal
-                    isOpen={appraisalModalOpen}
-                    onClose={() => {
-                        setAppraisalModalOpen(false);
-                        setSelectedAppraisalEmployee(null);
-                    }}
-                    employee={selectedAppraisalEmployee}
-                />
 
             </div>
         </Layout>

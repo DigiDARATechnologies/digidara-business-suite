@@ -24,10 +24,10 @@ export default function BonusAllowance() {
             <div className="space-y-6 pb-10 animate-in fade-in duration-500">
                 {/* Header Section */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden gap-4">
-                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2563EB]/5 rounded-full blur-[60px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2456E5]/5 rounded-full blur-[60px] pointer-events-none" />
                     <div className="flex items-center gap-3">
-                        <div className="p-2.5 bg-[#2563EB]/10 rounded-xl border border-[#2563EB]/10">
-                            <Wallet className="h-6 w-6 text-[#2563EB]" />
+                        <div className="p-2.5 bg-[#2456E5]/10 rounded-xl border border-[#2456E5]/10">
+                            <Wallet className="h-6 w-6 text-[#2456E5]" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-black text-[#1F2937] tracking-tight uppercase">Bonus & Allowances</h1>
@@ -36,7 +36,7 @@ export default function BonusAllowance() {
                     </div>
                     <Dialog>
                         <DialogTrigger asChild>
-                            <Button className="bg-[#2563EB] hover:bg-[#1D4ED8] text-[#1F2937] rounded-xl h-11 px-6 font-black text-xs uppercase tracking-widest shadow-lg shadow-[#2563EB]/20 transition-all">
+                            <Button className="bg-[#2456E5] hover:bg-[#1C44C2] text-[#1F2937] rounded-xl h-11 px-6 font-black text-xs uppercase tracking-widest shadow-lg shadow-[#2456E5]/20 transition-all">
                                 <Plus className="mr-2 h-4 w-4" /> Add New Component
                             </Button>
                         </DialogTrigger>
@@ -86,7 +86,7 @@ export default function BonusAllowance() {
                                 </div>
                             </div>
                             <DialogFooter className="pt-2">
-                                <Button type="submit" className="w-full bg-[#2563EB] text-white hover:bg-[#1D4ED8] font-black text-xs uppercase tracking-widest h-12 rounded-xl shadow-lg transition-all">Submit for Approval</Button>
+                                <Button type="submit" className="w-full bg-[#2456E5] text-white hover:bg-[#1C44C2] font-black text-xs uppercase tracking-widest h-12 rounded-xl shadow-lg transition-all">Submit for Approval</Button>
                             </DialogFooter>
                         </DialogContent>
                     </Dialog>
@@ -96,14 +96,14 @@ export default function BonusAllowance() {
                 <div className="flex flex-col md:flex-row gap-3 items-center justify-between bg-white/50 p-2 rounded-2xl border border-[#E5E7EB] shadow-sm">
                     <div className="flex flex-wrap items-center gap-2 w-full md:w-auto p-1">
                         <div className="relative w-full md:w-72 group">
-                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280] group-focus-within:text-[#2563EB] transition-colors" />
-                            <Input placeholder="Filter personnel..." className="pl-10 rounded-xl h-11 bg-white border-[#E5E7EB] focus:ring-[#2563EB]/20 focus:border-[#2563EB] transition-all font-medium text-sm" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280] group-focus-within:text-[#2456E5] transition-colors" />
+                            <Input placeholder="Filter personnel..." className="pl-10 rounded-xl h-11 bg-white border-[#E5E7EB] focus:ring-[#2456E5]/20 focus:border-[#2456E5] transition-all font-medium text-sm" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
                         </div>
                         <Button variant="outline" className="rounded-xl h-11 border-[#E5E7EB] bg-white text-[#1F2937] font-bold text-xs uppercase tracking-widest px-5 hover:bg-white transition-all">
-                            <Filter className="mr-2 h-4 w-4 text-[#2563EB]" /> Refine View
+                            <Filter className="mr-2 h-4 w-4 text-[#2456E5]" /> Refine View
                         </Button>
                     </div>
-                    <Button variant="outline" className="rounded-xl h-11 text-[#2563EB] border-[#2563EB]/20 bg-[#2563EB]/5 hover:bg-[#2563EB]/10 font-black text-xs uppercase tracking-widest px-6 w-full md:w-auto transition-all">
+                    <Button variant="outline" className="rounded-xl h-11 text-[#2456E5] border-[#2456E5]/20 bg-[#2456E5]/5 hover:bg-[#2456E5]/10 font-black text-xs uppercase tracking-widest px-6 w-full md:w-auto transition-all">
                         Departmental Bulk Process
                     </Button>
                 </div>
@@ -131,7 +131,7 @@ export default function BonusAllowance() {
                                         <TableCell>
                                             <div className="flex items-center gap-3">
                                                 <Avatar className="h-9 w-9 border-2 border-[#E5E7EB] shadow-sm">
-                                                    <AvatarFallback className="bg-[#2563EB]/10 text-[#2563EB] text-[10px] font-black uppercase">{c.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
+                                                    <AvatarFallback className="bg-[#2456E5]/10 text-[#2456E5] text-[10px] font-black uppercase">{c.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
                                                 </Avatar>
                                                 <div className="font-black text-sm text-[#1F2937] tracking-tight uppercase">{c.name}</div>
                                             </div>
@@ -153,7 +153,7 @@ export default function BonusAllowance() {
                                             <div className="flex justify-center gap-1.5">
                                                 <Button variant="ghost" size="icon" className="h-8 w-8 text-[#16A34A] hover:bg-[#16A34A]/10 rounded-lg transition-colors"><Check className="h-4 w-4" /></Button>
                                                 <Button variant="ghost" size="icon" className="h-8 w-8 text-[#DC2626] hover:bg-[#DC2626]/10 rounded-lg transition-colors"><X className="h-4 w-4" /></Button>
-                                                <Button variant="ghost" size="icon" className="h-8 w-8 text-[#6B7280] hover:text-[#2563EB] hover:bg-[#2563EB]/5 rounded-lg transition-colors"><Edit className="h-3.5 w-3.5" /></Button>
+                                                <Button variant="ghost" size="icon" className="h-8 w-8 text-[#6B7280] hover:text-[#2456E5] hover:bg-[#2456E5]/5 rounded-lg transition-colors"><Edit className="h-3.5 w-3.5" /></Button>
                                                 <Button variant="ghost" size="icon" className="h-8 w-8 text-[#6B7280] hover:text-[#DC2626] hover:bg-[#DC2626]/5 rounded-lg transition-colors"><Trash2 className="h-3.5 w-3.5" /></Button>
                                             </div>
                                         </TableCell>

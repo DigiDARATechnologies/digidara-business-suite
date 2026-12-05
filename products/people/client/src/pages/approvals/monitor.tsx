@@ -93,172 +93,173 @@ export default function ApprovalsMonitor() {
 
     return (
         <Layout>
-            <div className="space-y-6 pb-12">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-10">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
                     <div>
-                        <h1 className="text-2xl font-bold font-display text-slate-900 tracking-tight">Leave Approvals Monitor</h1>
-                        <p className="text-slate-500 mt-0.5 text-xs">Review, verify, and action employee leave applications and time-off requests</p>
+                        <h1 className="text-4xl font-black font-display text-[#1F2937] tracking-tight uppercase">Decision Center</h1>
+                        <p className="text-[#6B7280] mt-2 text-sm font-bold tracking-[0.2em] uppercase opacity-95">Review and manage employee leave requests</p>
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <Card className="bg-white border-slate-200/90 shadow-xs rounded-xl">
-                        <CardContent className="p-4 sm:p-5 flex items-center gap-3.5">
-                            <div className="h-10 w-10 rounded-lg bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
-                                <Clock className="w-5 h-5" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+                    <Card className="bg-blue-50 border-blue-200 shadow-sm group hover:shadow-md transition-all duration-500 overflow-hidden relative rounded-[2rem]">
+                        <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/10 rounded-full blur-[40px] -mr-8 -mt-8"></div>
+                        <CardContent className="p-7">
+                            <div className="flex justify-between items-start mb-6">
+                                <div className="p-3 rounded-2xl bg-white text-blue-700 border border-blue-200 group-hover:bg-blue-600 group-hover:text-white transition-all duration-300">
+                                    <Clock className="w-5 h-5" />
+                                </div>
+                                <span className="text-[9px] font-black text-blue-900/60 uppercase tracking-[0.2em]">All History</span>
                             </div>
-                            <div>
-                                <p className="text-xs font-medium text-slate-500">Total Requests</p>
-                                <h3 className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{leaves?.length || 0}</h3>
-                            </div>
+                            <p className="text-[10px] font-black text-blue-900/60 uppercase tracking-[0.2em] mb-1">Total Requests</p>
+                            <h3 className="text-4xl font-black text-blue-950 font-display">{leaves?.length || 0}</h3>
                         </CardContent>
                     </Card>
 
-                    <Card className="bg-white border-slate-200/90 shadow-xs rounded-xl">
-                        <CardContent className="p-4 sm:p-5 flex items-center gap-3.5">
-                            <div className="h-10 w-10 rounded-lg bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center shrink-0">
-                                <Clock className="w-5 h-5" />
+                    <Card className="bg-amber-50 border-amber-200 shadow-sm group hover:shadow-md transition-all duration-500 overflow-hidden relative rounded-[2rem]">
+                        <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/10 rounded-full blur-[40px] -mr-8 -mt-8"></div>
+                        <CardContent className="p-7">
+                            <div className="min-h-[50px] flex items-start justify-between gap-2 mb-6">
+                                <div className="shrink-0 p-3 rounded-2xl bg-white text-amber-700 border border-amber-200 group-hover:bg-amber-600 group-hover:text-white transition-all duration-300 animate-pulse">
+                                    <Clock className="w-5 h-5" />
+                                </div>
+                                <span className="shrink-0 inline-flex h-6 items-center whitespace-nowrap text-[9px] font-black text-amber-700 bg-amber-600/10 px-2 py-1 rounded-lg uppercase tracking-widest">Awaiting Review</span>
                             </div>
-                            <div>
-                                <p className="text-xs font-medium text-slate-500">Pending Review</p>
-                                <h3 className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{leaves?.filter((l: any) => l.status === 'pending').length || 0}</h3>
-                            </div>
+                            <p className="text-[10px] font-black text-amber-900/60 uppercase tracking-[0.2em] mb-1">Pending Actions</p>
+                            <h3 className="text-4xl font-black text-amber-950 font-display">{leaves?.filter((l: any) => l.status === 'pending').length || 0}</h3>
                         </CardContent>
                     </Card>
 
-                    <Card className="bg-white border-slate-200/90 shadow-xs rounded-xl">
-                        <CardContent className="p-4 sm:p-5 flex items-center gap-3.5">
-                            <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
-                                <CheckCircle2 className="w-5 h-5" />
+                    <Card className="bg-emerald-50 border-emerald-200 shadow-sm group hover:shadow-md transition-all duration-500 overflow-hidden relative rounded-[2rem]">
+                        <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/10 rounded-full blur-[40px] -mr-8 -mt-8"></div>
+                        <CardContent className="p-7">
+                            <div className="flex justify-between items-start mb-6">
+                                <div className="p-3 rounded-2xl bg-white text-emerald-700 border border-emerald-200 group-hover:bg-emerald-600 group-hover:text-white transition-all duration-300">
+                                    <CheckCircle2 className="w-5 h-5" />
+                                </div>
+                                <span className="text-[9px] font-black text-emerald-700 bg-emerald-600/10 px-2 py-1 rounded-lg uppercase tracking-widest">Finalized</span>
                             </div>
-                            <div>
-                                <p className="text-xs font-medium text-slate-500">Approved</p>
-                                <h3 className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{leaves?.filter((l: any) => l.status === 'approved').length || 0}</h3>
-                            </div>
+                            <p className="text-[10px] font-black text-emerald-900/60 uppercase tracking-[0.2em] mb-1">Approved Cases</p>
+                            <h3 className="text-4xl font-black text-emerald-950 font-display">{leaves?.filter((l: any) => l.status === 'approved').length || 0}</h3>
                         </CardContent>
                     </Card>
 
-                    <Card className="bg-white border-slate-200/90 shadow-xs rounded-xl">
-                        <CardContent className="p-4 sm:p-5 flex items-center gap-3.5">
-                            <div className="h-10 w-10 rounded-lg bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0">
-                                <XCircle className="w-5 h-5" />
+                    <Card className="bg-rose-50 border-rose-200 shadow-sm group hover:shadow-md transition-all duration-500 overflow-hidden relative rounded-[2rem]">
+                        <div className="absolute top-0 right-0 w-24 h-24 bg-rose-500/10 rounded-full blur-[40px] -mr-8 -mt-8"></div>
+                        <CardContent className="p-7">
+                            <div className="flex justify-between items-start mb-6">
+                                <div className="p-3 rounded-2xl bg-white text-rose-700 border border-rose-200 group-hover:bg-rose-600 group-hover:text-white transition-all duration-300">
+                                    <XCircle className="w-5 h-5" />
+                                </div>
+                                <span className="text-[9px] font-black text-rose-700 bg-rose-600/10 px-2 py-1 rounded-lg uppercase tracking-widest">Declined</span>
                             </div>
-                            <div>
-                                <p className="text-xs font-medium text-slate-500">Declined</p>
-                                <h3 className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{leaves?.filter((l: any) => l.status === 'rejected').length || 0}</h3>
-                            </div>
+                            <p className="text-[10px] font-black text-rose-900/60 uppercase tracking-[0.2em] mb-1">Rejected History</p>
+                            <h3 className="text-4xl font-black text-rose-950 font-display">{leaves?.filter((l: any) => l.status === 'rejected').length || 0}</h3>
                         </CardContent>
                     </Card>
                 </div>
 
-                <Card className="bg-white border-slate-200/90 shadow-xs overflow-hidden rounded-xl">
-                    <CardHeader className="p-4 sm:p-5 border-b border-slate-200/80 flex flex-row items-center justify-between">
-                        <CardTitle className="text-base font-bold text-slate-900">
-                            {isOnLeaveTodayView ? "Employees On Leave Today" : "Leave Applications"}
+                <Card className="bg-white border-[#E5E7EB] shadow-sm overflow-hidden rounded-[2rem]">
+                    <CardHeader className="p-8 border-b border-[#E5E7EB] bg-transparent flex flex-row items-center justify-between">
+                        <CardTitle className="text-xl font-black text-[#1F2937] font-display uppercase tracking-wider">
+                            {isOnLeaveTodayView ? "Employees On Leave Today" : "Active Requests"}
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="p-0">
                         {isLoading ? (
-                            <div className="py-16 text-center">
-                                <div className="inline-flex p-3 rounded-full bg-slate-50 border border-slate-200 mb-3">
-                                    <Clock className="w-6 h-6 text-blue-600 animate-pulse" />
+                            <div className="py-24 text-center">
+                                <div className="inline-flex p-4 rounded-full bg-transparent border border-[#E5E7EB] mb-6">
+                                    <Clock className="w-8 h-8 text-[#2456E5] animate-pulse" />
                                 </div>
-                                <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider">Fetching records...</p>
+                                <p className="text-[#6B7280] text-xs font-black uppercase tracking-[0.4em]">Fetching records...</p>
                             </div>
                         ) : (
-                            <div className="overflow-x-auto">
-                                <Table className="w-full text-left text-sm">
-                                    <TableHeader className="bg-slate-50/80 border-b border-slate-200">
-                                        <TableRow className="border-0">
-                                            <TableHead className="py-3 px-4 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Employee</TableHead>
-                                            <TableHead className="py-3 px-4 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Leave Dates</TableHead>
-                                            <TableHead className="py-3 px-4 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Reason</TableHead>
-                                            <TableHead className="py-3 px-4 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Status</TableHead>
-                                            <TableHead className="py-3 px-4 text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-right">Actions</TableHead>
+                            <div className="overflow-x-auto custom-scrollbar">
+                                <Table className="approvals-active-table">
+                                    <TableHeader className="bg-white/50">
+                                        <TableRow className="border-[#E5E7EB] hover:bg-transparent">
+                                            <TableHead className="py-6 px-10 text-[11px] font-black text-[#6B7280] uppercase tracking-[0.2em]">Employee Name</TableHead>
+                                            <TableHead className="approvals-leave-date-column py-6 px-10 text-[11px] font-black text-[#6B7280] uppercase tracking-[0.2em]">Leave Dates</TableHead>
+                                            <TableHead className="py-6 px-10 text-[11px] font-black text-[#6B7280] uppercase tracking-[0.2em]">Reason for Leave</TableHead>
+                                            <TableHead className="py-6 px-10 text-[11px] font-black text-[#6B7280] uppercase tracking-[0.2em]">Status</TableHead>
+                                            <TableHead className="py-6 px-10 text-[11px] font-black text-[#6B7280] uppercase tracking-[0.2em] text-right">Action</TableHead>
                                         </TableRow>
                                     </TableHeader>
-                                    <TableBody className="divide-y divide-slate-100">
+                                    <TableBody>
                                         {displayedLeaves.length === 0 ? (
                                             <TableRow>
-                                                <TableCell colSpan={5} className="text-center py-12">
-                                                    <div className="flex flex-col items-center text-slate-400">
-                                                        <CheckCircle2 className="w-10 h-10 mb-2 opacity-60" />
-                                                        <p className="text-sm font-medium text-slate-600">
-                                                            {isOnLeaveTodayView ? "No employees are on leave today" : "No leave requests found"}
+                                                <TableCell colSpan={5} className="text-center py-20">
+                                                    <div className="flex flex-col items-center opacity-30">
+                                                        <CheckCircle2 className="w-16 h-16 mb-4 text-[#6B7280]" />
+                                                        <p className="text-md font-black text-[#6B7280] uppercase tracking-[0.3em]">
+                                                            {isOnLeaveTodayView ? "No employees are on leave today" : "No requests found"}
                                                         </p>
                                                     </div>
                                                 </TableCell>
                                             </TableRow>
                                         ) : (
                                             displayedLeaves.map((leave: any) => (
-                                                <TableRow key={leave.id} className="hover:bg-slate-50/60 transition-colors">
-                                                    <TableCell className="py-3 px-4">
+                                                <TableRow key={leave.id} className="border-[#E5E7EB] hover:bg-white/30 transition-all duration-300">
+                                                    <TableCell className="py-8 px-10">
                                                         <div>
-                                                            <p className="text-sm font-semibold text-slate-900">{leave.first_name} {leave.last_name}</p>
-                                                            <p className="text-xs text-slate-500 mt-0.5">ID: {leave.employee_number || leave.employee_id || 'N/A'}</p>
+                                                            <p className="text-sm font-bold text-[#1F2937]">{leave.first_name} {leave.last_name}</p>
+                                                            <p className="text-[10px] text-[#2456E5] mt-1 font-black uppercase tracking-widest opacity-95">Employee ID: {leave.employee_id || 'N/A'}</p>
                                                         </div>
                                                     </TableCell>
-                                                    <TableCell className="py-3 px-4">
-                                                        <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
-                                                            <Clock className="w-3.5 h-3.5 text-slate-400" />
-                                                            <span>{formatLeaveDate(leave.startDate)}</span>
-                                                            <span className="text-slate-400">→</span>
-                                                            <span>{formatLeaveDate(leave.endDate, true)}</span>
+                                                    <TableCell className="approvals-leave-date-column py-8 px-10">
+                                                        <div className="approvals-leave-date-display text-xs font-bold text-[#1F2937] uppercase tracking-wider">
+                                                            <Clock className="w-4 h-4 text-[#2456E5] opacity-50" aria-hidden="true" />
+                                                            <span className="approvals-leave-date-value">{formatLeaveDate(leave.startDate)}</span>
+                                                            <span className="approvals-leave-date-arrow" aria-hidden="true">→</span>
+                                                            <span className="approvals-leave-date-value">{formatLeaveDate(leave.endDate, true)}</span>
                                                         </div>
                                                     </TableCell>
-                                                    <TableCell className="py-3 px-4 text-xs text-slate-600 max-w-xs font-normal">
+                                                    <TableCell className="py-8 px-10 text-xs text-[#6B7280] max-w-xs font-medium italic">
                                                         "{leave.reason}"
                                                     </TableCell>
-                                                    <TableCell className="py-3 px-4">
-                                                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium capitalize border ${
-                                                            leave.status === 'pending' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                                                            leave.status === 'approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                                                            'bg-rose-50 text-rose-700 border-rose-200'
-                                                        }`}>
-                                                            <span className={`w-1.5 h-1.5 rounded-full ${
-                                                                leave.status === 'pending' ? 'bg-amber-500 animate-pulse' :
+                                                    <TableCell className="py-8 px-10">
+                                                        <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-[0.2em] ${leave.status === 'pending' ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' :
+                                                            leave.status === 'approved' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' :
+                                                                'bg-rose-500/10 text-rose-500 border-rose-500/20'
+                                                            }`}>
+                                                            <div className={`w-1.5 h-1.5 rounded-full ${leave.status === 'pending' ? 'bg-amber-500 animate-pulse' :
                                                                 leave.status === 'approved' ? 'bg-emerald-500' : 'bg-rose-500'
-                                                            }`} />
+                                                                }`}></div>
                                                             {leave.status}
-                                                        </span>
+                                                        </div>
                                                     </TableCell>
-                                                    <TableCell className="py-3 px-4 text-right">
-                                                        <div className="flex items-center justify-end gap-2">
+                                                    <TableCell className="py-8 px-10 text-right">
+                                                        <div className="flex justify-end gap-3">
                                                             {leave.status === 'pending' ? (
                                                                 <>
                                                                     <Button
-                                                                        size="sm"
                                                                         onClick={() => updateStatus(leave.id, 'Approved')}
-                                                                        className="h-8 px-3 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-medium shadow-2xs"
+                                                                        className="h-10 px-4 rounded-xl bg-emerald-500/20 text-emerald-500 border border-emerald-500/30 hover:bg-emerald-600 hover:text-[#1F2937] transition-all font-black text-[10px] uppercase tracking-widest"
                                                                     >
-                                                                        <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                                                                        <CheckCircle2 className="w-3.5 h-3.5 mr-2" />
                                                                         Approve
                                                                     </Button>
                                                                     <Button
-                                                                        size="sm"
-                                                                        variant="outline"
                                                                         onClick={() => handleRejectClick(leave.id)}
-                                                                        className="h-8 px-3 rounded-lg border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium"
+                                                                        className="h-10 px-4 rounded-xl bg-rose-500/20 text-rose-500 border border-rose-500/30 hover:bg-rose-600 hover:text-[#1F2937] transition-all font-black text-[10px] uppercase tracking-widest"
                                                                     >
-                                                                        <XCircle className="w-3.5 h-3.5 mr-1.5" />
+                                                                        <XCircle className="w-3.5 h-3.5 mr-2" />
                                                                         Reject
                                                                     </Button>
                                                                 </>
                                                             ) : (
-                                                                <div className="text-right">
-                                                                    <span className={`inline-flex items-center gap-1 text-xs font-medium ${
-                                                                        leave.status === 'approved' ? 'text-emerald-700' : 'text-rose-700'
+                                                                <div className={`h-10 px-6 rounded-xl border flex items-center gap-2 text-[10px] font-black uppercase tracking-widest ${leave.status === 'approved' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' :
+                                                                    'bg-rose-500/10 text-rose-500 border-rose-500/20'
                                                                     }`}>
-                                                                        {leave.status === 'approved' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                                                                        {leave.status === 'approved' ? 'Approved' : 'Declined'}
-                                                                    </span>
-                                                                    {String(leave.status || '').toLowerCase() !== 'pending' && (leave.approved_by_name || leave.approved_at || leave.rejected_at) && (
-                                                                        <p className="text-[11px] text-slate-400 mt-0.5">
-                                                                            {leave.approved_by_name ? `by ${leave.approved_by_name}` : ''}
-                                                                            {leave.approved_at ? ` · ${String(leave.approved_at).slice(0, 10)}` : leave.rejected_at ? ` · ${String(leave.rejected_at).slice(0, 10)}` : ''}
-                                                                        </p>
-                                                                    )}
+                                                                    {leave.status === 'approved' ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+                                                                    Completed
                                                                 </div>
+                                                            )}
+                                                            {String(leave.status || '').toLowerCase() !== 'pending' && (leave.approved_by_name || leave.approved_at || leave.rejected_at) && (
+                                                                <p className="mt-1 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider">
+                                                                    {leave.approved_by_name ? `${String(leave.status).toLowerCase() === 'rejected' ? 'Rejected' : 'Approved'} by ${leave.approved_by_name}` : ''}
+                                                                    {leave.approved_at ? ` · ${String(leave.approved_at).slice(0, 16).replace('T', ' ')}` : leave.rejected_at ? ` · ${String(leave.rejected_at).slice(0, 16).replace('T', ' ')}` : ''}
+                                                                </p>
                                                             )}
                                                         </div>
                                                     </TableCell>
@@ -274,37 +275,35 @@ export default function ApprovalsMonitor() {
             </div>
 
             <Dialog open={rejectingId !== null} onOpenChange={(open) => !open && setRejectingId(null)}>
-                <DialogContent className="bg-white border-slate-200 rounded-xl p-6 max-w-md shadow-lg">
+                <DialogContent className="bg-white border-[#E5E7EB] rounded-[2rem] p-10 max-w-md">
                     <DialogHeader>
-                        <DialogTitle className="text-base font-bold text-slate-900">Decline Request</DialogTitle>
-                        <DialogDescription className="text-xs text-slate-500 mt-1">
+                        <DialogTitle className="text-xl font-black text-[#1F2937] uppercase tracking-tight mb-2">Rejection Feedback</DialogTitle>
+                        <DialogDescription className="text-xs font-bold text-[#6B7280] uppercase tracking-widest leading-relaxed">
                             Please provide a reason for declining this request. This message will be shared with the employee.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="py-4">
+                    <div className="py-6">
                         <Textarea 
-                            placeholder="Reason for declining..." 
-                            className="bg-slate-50 border-slate-200 rounded-lg p-3 text-sm text-slate-900 focus:bg-white focus:border-blue-500 min-h-[100px]"
+                            placeholder="Type your reason here..." 
+                            className="bg-[#F8F6F1] border-[#E5E7EB] rounded-2xl p-6 font-bold text-[#1F2937] focus:ring-2 focus:ring-rose-500/20 min-h-[120px]"
                             value={rejectReason}
                             onChange={(e) => setRejectReason(e.target.value)}
                         />
                     </div>
-                    <DialogFooter className="gap-2 sm:gap-0">
+                    <DialogFooter className="gap-3">
                         <Button 
-                            variant="outline" 
-                            size="sm"
+                            variant="ghost" 
                             onClick={() => setRejectingId(null)}
-                            className="rounded-lg text-xs font-medium text-slate-700 border-slate-200 hover:bg-slate-50"
+                            className="rounded-xl font-black text-[10px] uppercase tracking-widest text-[#6B7280]"
                         >
                             Cancel
                         </Button>
                         <Button 
-                            size="sm"
                             onClick={confirmReject}
                             disabled={!rejectReason.trim()}
-                            className="bg-rose-600 text-white hover:bg-rose-700 rounded-lg px-4 text-xs font-medium shadow-xs disabled:opacity-50"
+                            className="bg-rose-600 text-[#1F2937] hover:bg-rose-700 rounded-xl px-8 font-black text-[10px] uppercase tracking-widest shadow-xl shadow-rose-200 disabled:opacity-50"
                         >
-                            Confirm Decline
+                            Confirm Reject
                         </Button>
                     </DialogFooter>
                 </DialogContent>

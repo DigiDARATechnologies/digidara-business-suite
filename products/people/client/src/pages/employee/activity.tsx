@@ -106,7 +106,7 @@ export default function EmployeeActivity() {
         return (
             <Layout>
                 <div className="flex h-[80vh] items-center justify-center">
-                    <Loader2 className="h-8 w-8 animate-spin text-[#3B82F6]" />
+                    <Loader2 className="h-8 w-8 animate-spin text-[#4A7BF0]" />
                 </div>
             </Layout>
         );
@@ -191,8 +191,8 @@ export default function EmployeeActivity() {
                     <Card className="border-[#E5E7EB] bg-white shadow-lg overflow-hidden">
                         <CardHeader className="border-b border-[#E5E7EB] pb-4 bg-transparent/[0.02]">
                             <div className="flex items-center gap-3">
-                                <div className="h-10 w-10 rounded-xl bg-[#3B82F6]/10 flex items-center justify-center">
-                                    <ActivityIcon className="h-5 w-5 text-[#3B82F6]" />
+                                <div className="h-10 w-10 rounded-xl bg-[#4A7BF0]/10 flex items-center justify-center">
+                                    <ActivityIcon className="h-5 w-5 text-[#4A7BF0]" />
                                 </div>
                                 <div>
                                     <CardTitle className="text-xl text-[#1F2937]">Active Assignments</CardTitle>
@@ -289,7 +289,7 @@ export default function EmployeeActivity() {
                                 Describe the work completed
                             </label>
                             <Textarea 
-                                className="bg-[#F8F6F1] border-[#E5E7EB] rounded-xl min-h-[120px] focus:border-[#3B82F6]/30 transition-all text-[#1F2937]"
+                                className="bg-[#F8F6F1] border-[#E5E7EB] rounded-xl min-h-[120px] focus:border-[#4A7BF0]/30 transition-all text-[#1F2937]"
                                 placeholder="I have finished the training..."
                                 value={completionNote}
                                 onChange={(e) => setCompletionNote(e.target.value)}
@@ -307,7 +307,7 @@ export default function EmployeeActivity() {
                             Cancel
                         </Button>
                         <Button 
-                            className="bg-[#3B82F6] hover:bg-[#2563EB] text-[var(--text-primary)] font-bold rounded-xl px-8 shadow-lg shadow-[#3B82F6]/20"
+                            className="bg-[#4A7BF0] hover:bg-[#2456E5] text-[var(--text-primary)] font-bold rounded-xl px-8 shadow-lg shadow-[#4A7BF0]/20"
                             onClick={handleMarkAsDone}
                             disabled={updating !== null}
                         >

@@ -23,10 +23,10 @@ export default function FinalSalary() {
             <div className="space-y-6 pb-10 animate-in fade-in duration-500">
                 {/* Header Section */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden gap-6">
-                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2563EB]/5 rounded-full blur-[60px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2456E5]/5 rounded-full blur-[60px] pointer-events-none" />
                     <div className="flex items-center gap-4">
-                        <div className="p-3 bg-[#2563EB]/10 rounded-2xl border border-[#2563EB]/10">
-                            <ShieldCheck className="h-6 w-6 text-[#2563EB]" />
+                        <div className="p-3 bg-[#2456E5]/10 rounded-2xl border border-[#2456E5]/10">
+                            <ShieldCheck className="h-6 w-6 text-[#2456E5]" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-black text-[#1F2937] tracking-tight uppercase">Compensation Settlement</h1>
@@ -35,12 +35,12 @@ export default function FinalSalary() {
                     </div>
                     <div className="flex items-center gap-3 flex-wrap">
                         <Button variant="outline" className="rounded-xl border-[#E5E7EB] text-[#1F2937] font-black text-xs uppercase tracking-widest h-11 px-6 hover:bg-[#F8F6F1] transition-all">
-                            <Download className="mr-2 h-4 w-4 text-[#2563EB]" /> Download PDF
+                            <Download className="mr-2 h-4 w-4 text-[#2456E5]" /> Download PDF
                         </Button>
                         <Button variant="outline" className="rounded-xl border-[#16A34A]/20 text-[#16A34A] bg-[#16A34A]/5 font-black text-xs uppercase tracking-widest h-11 px-6 hover:bg-[#16A34A]/10 transition-all">
                             <FileSpreadsheet className="mr-2 h-4 w-4" /> Export Excel
                         </Button>
-                        <Button className="bg-[#2563EB] hover:bg-[#1D4ED8] text-[#1F2937] rounded-xl font-black text-xs uppercase tracking-widest h-11 px-8 shadow-lg shadow-[#2563EB]/20 transition-all">
+                        <Button className="bg-[#2456E5] hover:bg-[#1C44C2] text-[#1F2937] rounded-xl font-black text-xs uppercase tracking-widest h-11 px-8 shadow-lg shadow-[#2456E5]/20 transition-all">
                             <Send className="mr-2 h-4 w-4" /> Release Payslips
                         </Button>
                     </div>
@@ -103,7 +103,7 @@ export default function FinalSalary() {
                                         <TableCell>
                                             <div className="flex items-center gap-3">
                                                 <Avatar className="h-10 w-10 border-2 border-[#E5E7EB] shadow-sm">
-                                                    <AvatarFallback className="bg-[#2563EB]/10 text-[#2563EB] text-[10px] font-black uppercase">
+                                                    <AvatarFallback className="bg-[#2456E5]/10 text-[#2456E5] text-[10px] font-black uppercase">
                                                         {c.name.split(' ').map(n => n[0]).join('')}
                                                     </AvatarFallback>
                                                 </Avatar>
@@ -125,8 +125,8 @@ export default function FinalSalary() {
                                         </TableCell>
                                         <TableCell className="text-center pr-6">
                                             <div className="flex justify-center gap-2">
-                                                <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#2563EB] hover:bg-[#2563EB]/5 rounded-xl transition-all shadow-sm"><Download className="h-4 w-4" /></Button>
-                                                <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#2563EB] hover:bg-[#2563EB]/5 rounded-xl transition-all shadow-sm"><Mail className="h-4 w-4" /></Button>
+                                                <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#2456E5] hover:bg-[#2456E5]/5 rounded-xl transition-all shadow-sm"><Download className="h-4 w-4" /></Button>
+                                                <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#2456E5] hover:bg-[#2456E5]/5 rounded-xl transition-all shadow-sm"><Mail className="h-4 w-4" /></Button>
                                             </div>
                                         </TableCell>
                                     </TableRow>
@@ -153,9 +153,9 @@ export default function FinalSalary() {
                         </div>
                         <div className="bg-white p-5 rounded-2xl border border-[#E5E7EB] shadow-sm flex flex-col items-end min-w-[250px]">
                             <span className="text-[10px] font-black text-[#6B7280] uppercase tracking-widest mb-1 flex items-center gap-2">
-                                <Landmark className="h-3 w-3 text-[#2563EB]" /> Total Compensation Liability
+                                <Landmark className="h-3 w-3 text-[#2456E5]" /> Total Compensation Liability
                             </span>
-                            <span className="text-4xl font-black text-[#2563EB] tracking-tighter">₹2,13,100</span>
+                            <span className="text-4xl font-black text-[#2456E5] tracking-tighter">₹2,13,100</span>
                         </div>
                     </div>
                 </Card>

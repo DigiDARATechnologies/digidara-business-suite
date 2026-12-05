@@ -55,7 +55,7 @@ const Field = memo(({ label, name, value, type = "text", required = false, isEdi
                     value={localValue}
                     onChange={(e) => setLocalValue(e.target.value)}
                     onBlur={handleBlur}
-                    className="bg-[#F8F6F1] border-[#E5E7EB] text-[#1F2937] h-12 rounded-xl focus:border-[#3B82F6] transition-all"
+                    className="bg-[#F8F6F1] border-[#E5E7EB] text-[#1F2937] h-12 rounded-xl focus:border-[#4A7BF0] transition-all"
                 />
             ) : (
                 <div className="bg-[#F8F6F1]/60 border border-[#E5E7EB] p-4 rounded-xl text-[#1F2937] font-medium min-h-[48px] flex items-center">
@@ -206,7 +206,7 @@ export default function AdminProfile() {
                         {!isEditing ? (
                             <Button 
                                 onClick={() => setIsEditing(true)}
-                                className="w-full md:w-auto bg-[#3B82F6] hover:bg-[#2563EB] text-[var(--text-primary)] rounded-xl px-8 h-12 font-black text-xs uppercase tracking-widest shadow-lg shadow-blue-500/20 transition-all hover:scale-105"
+                                className="w-full md:w-auto bg-[#4A7BF0] hover:bg-[#2456E5] text-[var(--text-primary)] rounded-xl px-8 h-12 font-black text-xs uppercase tracking-widest shadow-lg shadow-blue-500/20 transition-all hover:scale-105"
                             >
                                 <Edit className="w-4 h-4 mr-2" /> Edit Profile
                             </Button>
@@ -288,7 +288,7 @@ export default function AdminProfile() {
                                 <h3 className="text-lg font-black text-[var(--text-primary)] uppercase tracking-widest flex items-center gap-3">
                                     <User className="h-5 w-5 text-blue-400" /> Personal Identity
                                 </h3>
-                                {!isEditing && <Badge variant="outline" className="border-[#E5E7EB] text-[#3B82F6] font-black text-[9px] uppercase tracking-widest">Verified Account</Badge>}
+                                {!isEditing && <Badge variant="outline" className="border-[#E5E7EB] text-[#4A7BF0] font-black text-[9px] uppercase tracking-widest">Verified Account</Badge>}
                             </div>
                             <CardContent className="p-8 grid grid-cols-1 md:grid-cols-2 gap-8">
                                 <Field label="Full Name" name="name" value={formData.name} required isEditing={isEditing} formData={formData} setFormData={setFormData} />

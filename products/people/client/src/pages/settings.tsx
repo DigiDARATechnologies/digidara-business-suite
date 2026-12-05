@@ -25,9 +25,9 @@ import { useRef } from "react";
 import { useLocation } from "wouter";
 
 const SectionHeader = ({ title, icon: Icon }: { title: string, icon: any }) => (
-    <CardHeader className="min-w-0 bg-slate-50/60 border-b border-slate-200/80 p-4 sm:p-5 rounded-t-xl">
-        <CardTitle className="min-w-0 text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2.5">
-            <span className="shrink-0 p-1.5 bg-blue-50 text-blue-600 rounded-lg border border-blue-100"><Icon className="h-4 w-4" /></span>
+    <CardHeader className="min-w-0 bg-slate-50/50 border-b border-[#E5E7EB] p-5 sm:p-6 lg:p-8 rounded-t-3xl">
+        <CardTitle className="min-w-0 text-base sm:text-lg lg:text-xl font-black text-[#1F2937] flex items-center gap-3 sm:gap-4 uppercase tracking-wider">
+            <span className="shrink-0 p-2.5 sm:p-3 bg-[#2456E5]/10 rounded-xl border border-[#2456E5]/20"><Icon className="h-5 w-5 sm:h-6 sm:w-6 text-[#2456E5]" /></span>
             <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
         </CardTitle>
     </CardHeader>
@@ -35,7 +35,7 @@ const SectionHeader = ({ title, icon: Icon }: { title: string, icon: any }) => (
 
 const Field = ({ label, children }: { label: string, children: React.ReactNode }) => (
     <div className="min-w-0 w-full space-y-1.5">
-        <Label className="text-xs font-semibold text-slate-700">{label}</Label>
+        <Label className="text-[10px] font-black text-[#6B7280] uppercase tracking-widest">{label}</Label>
         {children}
     </div>
 );
@@ -77,8 +77,8 @@ export default function Settings() {
     const [, setLocation] = useLocation();
     
     // Memoize role check
-    const role = String(user?.role_key || user?.role || "").toLowerCase();
-    const isAdmin = role === "administrator" || role === "admin" || role === "company_admin" || role === "platform_super_admin" || role.includes("admin");
+    const role = user?.role?.toLowerCase();
+    const isAdmin = role === "administrator" || role === "admin";
     
     // Role-specific navigation items
     const NAV_ITEMS = isAdmin ? [
@@ -116,18 +116,15 @@ export default function Settings() {
     
     // Form and Toggle state
     const [companyInfo, setCompanyInfo] = useState({
-        company_name: "",
-        address: "",
-        contact: "",
-        tax_id: "",
-        support_email: "",
-        shift_start: "09:00",
-        shift_end: "18:00",
+        company_name: "DigiDARA Technologies",
+        address: "2nd Floor, bus stand, Periyasamy Tower, No 8, near Chathiram, Tiruchirappalli, TN 620002",
+        contact: "+91 98765 43210",
+        tax_id: "REG-2024-889",
+        support_email: "support@digidaratechnologies.com",
+        shift_start: "09:30",
+        shift_end: "19:30",
         auto_checkout: true,
-        gps_fence: false,
-        office_latitude: "",
-        office_longitude: "",
-        geofence_radius_meters: "100"
+        gps_fence: true
     });
 
     const [toggles, setToggles] = useState<any>({
@@ -149,14 +146,14 @@ export default function Settings() {
     const [profileInfo, setProfileInfo] = useState({
         fullName: user?.name || user?.username || "",
         email: user?.email || "",
-        department: user?.department || ""
+        department: user?.department || "Staff"
     });
 
     useEffect(() => {
         setProfileInfo({
             fullName: user?.name || user?.username || "",
             email: user?.email || "",
-            department: user?.department || ""
+            department: user?.department || "Staff"
         });
     }, [user?.name, user?.username, user?.email, user?.department]);
 
@@ -168,20 +165,19 @@ export default function Settings() {
                     const compRes = await fetchWithAuth('/api/company/');
                     const compData = await compRes.json();
                     if (compData.success && compData.data) {
-                        setCompanyInfo({
-                            company_name: compData.data.company_name ?? "",
-                            address: compData.data.address ?? "",
-                            contact: compData.data.contact ?? "",
-                            tax_id: compData.data.tax_id ?? "",
-                            support_email: compData.data.support_email ?? "",
-                            shift_start: compData.data.shift_start ?? "09:00",
-                            shift_end: compData.data.shift_end ?? "18:00",
-                            auto_checkout: compData.data.auto_checkout === undefined ? true : !!compData.data.auto_checkout,
-                            gps_fence: compData.data.gps_fence === undefined ? false : !!compData.data.gps_fence,
-                            office_latitude: compData.data.office_latitude == null ? "" : String(compData.data.office_latitude),
-                            office_longitude: compData.data.office_longitude == null ? "" : String(compData.data.office_longitude),
-                            geofence_radius_meters: compData.data.geofence_radius_meters == null ? "100" : String(compData.data.geofence_radius_meters)
-                        });
+                        setCompanyInfo(prev => ({
+                            ...prev,
+                            ...compData.data,
+                            // map backend names to state
+                            company_name: compData.data.company_name || prev.company_name,
+                            address: compData.data.address || prev.address,
+                            contact: compData.data.contact || prev.contact,
+                            tax_id: compData.data.tax_id || prev.tax_id,
+                            shift_start: compData.data.shift_start || prev.shift_start,
+                            shift_end: compData.data.shift_end || prev.shift_end,
+                            auto_checkout: compData.data.auto_checkout !== undefined ? !!compData.data.auto_checkout : prev.auto_checkout,
+                            gps_fence: compData.data.gps_fence !== undefined ? !!compData.data.gps_fence : prev.gps_fence
+                        }));
                     }
                 }
 
@@ -322,31 +318,32 @@ export default function Settings() {
 
     return (
         <Layout>
-            <div className="w-full min-w-0 max-w-7xl mx-auto space-y-6 pb-20">
+            <div className="settings-page w-full min-w-0 max-w-7xl mx-auto space-y-6 pb-20">
                 {/* Header Banner */}
-                <div className="min-w-0 bg-white p-5 sm:p-6 rounded-xl border border-slate-200/90 shadow-xs relative overflow-hidden flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4">
+                <div className="min-w-0 bg-white p-5 sm:p-7 lg:p-10 rounded-3xl border border-[#E5E7EB] shadow-sm relative overflow-hidden flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-5 sm:gap-6">
+                    <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-[#2456E5]/5 rounded-full blur-[120px] pointer-events-none" />
                     <div className="relative min-w-0">
-                        <h1 className="min-w-0 text-2xl font-bold font-display text-slate-900 tracking-tight flex items-center gap-2.5">
-                            <SettingsIcon className="h-6 w-6 shrink-0 text-blue-600" />
-                            <span className="min-w-0 [overflow-wrap:anywhere]">{isAdmin ? "Organization Settings" : "Account Preferences"}</span>
+                        <h1 className="min-w-0 text-2xl sm:text-3xl font-black text-[#1F2937] tracking-tight flex items-center gap-3 sm:gap-4 uppercase">
+                            <SettingsIcon className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 text-[#2456E5]" />
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{isAdmin ? "Global Settings" : "My Preferences"}</span>
                         </h1>
-                        <p className="text-slate-500 text-xs font-medium mt-1 [overflow-wrap:anywhere]">
-                            {isAdmin ? "Current organization configuration and company profile" : "Manage your profile details and notifications"}
+                        <p className="text-[#6B7280] text-[10px] sm:text-xs font-bold uppercase tracking-widest opacity-70 mt-1 [overflow-wrap:anywhere]">
+                            {isAdmin ? "System-wide configurations and company profile" : "Personal identifiers and account preferences"}
                         </p>
                     </div>
-                    <div className="relative flex w-full sm:w-auto items-center gap-2">
-                        <Button onClick={handleSave} disabled={isSaving} className="min-w-0 flex-1 sm:flex-none h-9 px-4 rounded-lg bg-blue-600 text-white hover:bg-blue-700 text-xs font-medium shadow-xs">
-                            {isSaving ? "Saving..." : "Save Changes"}
+                    <div className="relative flex w-full sm:w-auto flex-wrap gap-3">
+                        <Button onClick={handleSave} disabled={isSaving} className="settings-apply-button min-w-0 flex-1 sm:flex-none whitespace-nowrap rounded-2xl bg-[#2456E5] text-white hover:bg-[#1C44C2] h-12 px-5 sm:px-8 font-black text-xs uppercase tracking-widest shadow-lg transition-transform hover:scale-105">
+                            {isSaving ? "Saving..." : "Apply Changes"}
                         </Button>
-                        <Button variant="outline" size="sm" className="xl:hidden shrink-0 h-9 w-9 rounded-lg border-slate-200" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
-                            <Menu className="h-4 w-4" />
+                        <Button variant="outline" className="settings-menu-button xl:hidden shrink-0 h-12 w-12 rounded-2xl border-[#E5E7EB]" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
+                            <Menu className="h-6 w-6" />
                         </Button>
                     </div>
                 </div>
 
                 {mobileMenuOpen && (
-                    <Card className="xl:hidden min-w-0 rounded-xl border-slate-200/90 p-2 shadow-xs bg-white">
-                        <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <Card className="xl:hidden min-w-0 rounded-2xl border-[#E5E7EB] p-2 shadow-sm bg-white">
+                        <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-2">
                             {NAV_ITEMS.map((item) => {
                                 const Icon = item.icon;
                                 const isActive = activeSection === item.id;
@@ -355,8 +352,8 @@ export default function Settings() {
                                         key={item.id}
                                         onClick={() => scrollToSection(item.id)}
                                         className={cn(
-                                            "min-w-0 flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-left text-xs font-medium transition-colors",
-                                            isActive ? "text-blue-600 bg-blue-50 font-semibold" : "text-slate-600 hover:bg-slate-50"
+                                            "settings-mobile-nav-button min-w-0 flex items-center gap-3 w-full px-4 py-3 rounded-xl text-left text-[10px] font-black uppercase tracking-widest transition-all",
+                                            isActive ? "text-[#2456E5] bg-[#2456E5]/5 border border-[#2456E5]/10" : "text-[#6B7280] bg-slate-50/60"
                                         )}
                                     >
                                         <Icon className="h-4 w-4 shrink-0" />
@@ -368,10 +365,10 @@ export default function Settings() {
                     </Card>
                 )}
 
-                <div className="flex min-w-0 flex-col xl:flex-row gap-6 items-start">
+                <div className="flex min-w-0 flex-col xl:flex-row gap-6 xl:gap-8 items-start">
                     {/* Navigation Sidebar */}
-                    <div className="hidden xl:block w-60 shrink-0 sticky top-[88px]">
-                        <Card className="rounded-xl border-slate-200/90 p-1.5 shadow-xs bg-white">
+                    <div className="hidden xl:block w-64 2xl:w-72 shrink-0 sticky top-[100px]">
+                        <Card className="rounded-3xl border-[#E5E7EB] p-3 shadow-sm bg-white/60 backdrop-blur-md">
                             {NAV_ITEMS.map((item) => {
                                 const Icon = item.icon;
                                 const isActive = activeSection === item.id;
@@ -380,11 +377,11 @@ export default function Settings() {
                                         key={item.id}
                                         onClick={() => scrollToSection(item.id)}
                                         className={cn(
-                                            "min-w-0 flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-left text-xs font-medium transition-colors",
-                                            isActive ? "text-blue-600 bg-blue-50/80 font-semibold shadow-2xs" : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                                            "settings-nav-button min-w-0 flex items-center gap-4 w-full px-5 py-4 rounded-2xl text-left text-[10px] font-black uppercase tracking-widest transition-all group",
+                                            isActive ? "text-[#2456E5] bg-[#2456E5]/5 border border-[#2456E5]/10 shadow-sm" : "text-[#6B7280] hover:text-[#1F2937] hover:bg-white"
                                         )}
                                     >
-                                        <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-blue-600" : "text-slate-400")} />
+                                        <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-[#2456E5]" : "group-hover:text-[#1F2937]")} />
                                         <span className="min-w-0 [overflow-wrap:anywhere]">{item.label}</span>
                                     </button>
                                 );
@@ -466,49 +463,6 @@ export default function Settings() {
                                                             onCheckedChange={(val) => setCompanyInfo({...companyInfo, gps_fence: val})}
                                                         />
                                                     </div>
-                                                    <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl border border-[#E5E7EB] bg-slate-50/70 p-4">
-                                                        <div className="sm:col-span-2">
-                                                            <p className="text-sm font-bold text-[#1F2937]">Primary office geofence</p>
-                                                            <p className="text-[10px] text-[#6B7280]">Configure this organization’s own office coordinates. Employees must be within the allowed radius for office check-in and check-out.</p>
-                                                        </div>
-                                                        <Field label="Office Latitude">
-                                                            <Input
-                                                                type="number"
-                                                                min="-90"
-                                                                max="90"
-                                                                step="0.0000001"
-                                                                placeholder="Enter office latitude"
-                                                                value={companyInfo.office_latitude}
-                                                                onChange={(e) => setCompanyInfo({...companyInfo, office_latitude: e.target.value})}
-                                                                className="h-12 rounded-xl bg-white"
-                                                            />
-                                                        </Field>
-                                                        <Field label="Office Longitude">
-                                                            <Input
-                                                                type="number"
-                                                                min="-180"
-                                                                max="180"
-                                                                step="0.0000001"
-                                                                placeholder="Enter office longitude"
-                                                                value={companyInfo.office_longitude}
-                                                                onChange={(e) => setCompanyInfo({...companyInfo, office_longitude: e.target.value})}
-                                                                className="h-12 rounded-xl bg-white"
-                                                            />
-                                                        </Field>
-                                                        <div className="sm:col-span-2">
-                                                            <Field label="Allowed Radius (metres)">
-                                                                <Input
-                                                                    type="number"
-                                                                    min="25"
-                                                                    max="5000"
-                                                                    step="1"
-                                                                    value={companyInfo.geofence_radius_meters}
-                                                                    onChange={(e) => setCompanyInfo({...companyInfo, geofence_radius_meters: e.target.value})}
-                                                                    className="h-12 rounded-xl bg-white"
-                                                                />
-                                                            </Field>
-                                                        </div>
-                                                    </div>
                                                 </div>
                                                 <div className="min-w-0 space-y-4">
                                                     <h3 className="text-xs font-black text-[#6B7280] uppercase tracking-widest border-b pb-2">Shift Timings</h3>
@@ -556,7 +510,7 @@ export default function Settings() {
                                             </div>
                                             <div className="min-w-0 flex-1 grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6">
                                                 <Field label="Full Name"><Input value={profileInfo.fullName} onChange={(e) => setProfileInfo({ ...profileInfo, fullName: e.target.value })} className="h-12 rounded-xl bg-white border-[#E5E7EB]" /></Field>
-                                                <Field label="Employee ID"><Input readOnly value={`EMP${user?.employee_number || user?.employee_id || "000"}`} className="h-12 rounded-xl bg-slate-50 opacity-60 font-mono" /></Field>
+                                                <Field label="Employee ID"><Input readOnly value={user?.employee_id || "EMP000"} className="h-12 rounded-xl bg-slate-50 opacity-60 font-mono" /></Field>
                                                 <div className="lg:col-span-2 min-w-0">
                                                     <Field label="Work Email"><Input type="email" value={profileInfo.email} onChange={(e) => setProfileInfo({ ...profileInfo, email: e.target.value })} title={profileInfo.email} className="h-12 w-full rounded-xl bg-white border-[#E5E7EB]" /></Field>
                                                 </div>
@@ -596,37 +550,33 @@ export default function Settings() {
                             <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm overflow-hidden">
                                 <SectionHeader title="Authentication & Security" icon={Shield} />
                                 <CardContent className="min-w-0 p-5 sm:p-6 lg:p-8 space-y-6">
-                                    {user?.has_google_identity && !user.has_people_password ? (
-                                        <div className="rounded-2xl border border-blue-100 bg-blue-50/60 p-5 sm:p-6">
-                                            <p className="font-black text-[#1F2937]">This account signs in with Google</p>
-                                            <p className="mt-2 text-sm leading-6 text-slate-600">Google accounts do not have a current DigiDARA People password to enter. Use a verified reset code to set an optional People password.</p>
-                                            <Button
-                                                onClick={() => setLocation(`/forgot-password?email=${encodeURIComponent(user.email)}`)}
-                                                className="mt-4 w-full sm:w-auto rounded-xl border border-blue-200 text-blue-600 bg-white hover:bg-blue-100 font-black text-xs min-h-12 uppercase tracking-widest"
-                                            >
-                                                Set People Password
-                                            </Button>
-                                        </div>
-                                    ) : <>
-                                        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-5 lg:gap-6">
-                                            <Field label="Current Password">
-                                                <PasswordInput value={passwords.current} onChange={(current) => setPasswords((previous) => ({ ...previous, current }))} />
-                                            </Field>
-                                            <Field label="New Password">
-                                                <PasswordInput value={passwords.new} onChange={(newPassword) => setPasswords((previous) => ({ ...previous, new: newPassword }))} />
-                                            </Field>
-                                            <Field label="Confirm Password">
-                                                <PasswordInput value={passwords.confirm} onChange={(confirm) => setPasswords((previous) => ({ ...previous, confirm }))} />
-                                            </Field>
-                                        </div>
-                                        <Button
-                                            onClick={handleUpdateSecurity}
-                                            disabled={isSaving}
-                                            className="settings-security-button w-full sm:w-auto max-w-full whitespace-normal rounded-xl border border-blue-200 text-blue-600 bg-blue-50 hover:bg-blue-100 font-black text-xs min-h-12 uppercase tracking-widest"
-                                        >
-                                            {isSaving ? "Processing..." : "Update Security Credentials"}
-                                        </Button>
-                                    </>}
+                                    <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-5 lg:gap-6">
+                                        <Field label="Current Password">
+                                            <PasswordInput
+                                                value={passwords.current}
+                                                onChange={(current) => setPasswords((previous) => ({ ...previous, current }))}
+                                            />
+                                        </Field>
+                                        <Field label="New Password">
+                                            <PasswordInput
+                                                value={passwords.new}
+                                                onChange={(newPassword) => setPasswords((previous) => ({ ...previous, new: newPassword }))}
+                                            />
+                                        </Field>
+                                        <Field label="Confirm Password">
+                                            <PasswordInput
+                                                value={passwords.confirm}
+                                                onChange={(confirm) => setPasswords((previous) => ({ ...previous, confirm }))}
+                                            />
+                                        </Field>
+                                    </div>
+                                    <Button 
+                                        onClick={handleUpdateSecurity}
+                                        disabled={isSaving}
+                                        className="settings-security-button w-full sm:w-auto max-w-full whitespace-normal rounded-xl border border-blue-200 text-blue-600 bg-blue-50 hover:bg-blue-100 font-black text-xs min-h-12 uppercase tracking-widest"
+                                    >
+                                        {isSaving ? "Processing..." : "Update Security Credentials"}
+                                    </Button>
                                 </CardContent>
                             </Card>
                         </div>
@@ -647,10 +597,10 @@ export default function Settings() {
                                                 onClick={() => handleThemeChange(t.id)}
                                                 className={cn(
                                                     "settings-theme-button min-w-0 p-5 sm:p-6 rounded-2xl border-2 flex flex-col items-center gap-3 transition-all",
-                                                    currentTheme === t.id ? "border-[#2563EB] bg-[#2563EB]/5" : "border-slate-100 hover:border-slate-300 bg-slate-50/30"
+                                                    currentTheme === t.id ? "border-[#2456E5] bg-[#2456E5]/5" : "border-slate-100 hover:border-slate-300 bg-slate-50/30"
                                                 )}
                                             >
-                                                <t.icon className={cn("h-8 w-8", currentTheme === t.id ? "text-[#2563EB]" : "text-slate-400")} />
+                                                <t.icon className={cn("h-8 w-8", currentTheme === t.id ? "text-[#2456E5]" : "text-slate-400")} />
                                                 <span className="max-w-full text-center text-xs font-black uppercase tracking-widest [overflow-wrap:anywhere]">{t.label}</span>
                                             </button>
                                         ))}

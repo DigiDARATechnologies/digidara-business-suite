@@ -209,6 +209,92 @@ def get_admin_notifications():
                     "color": "text-orange-600 bg-orange-100",
                 })
 
+            # ── 5b. Pending Work Requests (WFH / Out of Office / Permission) ──
+            try:
+                cursor.execute("""
+                    SELECT w.id, w.request_type, w.start_date, w.duration_hours, w.created_at,
+                           CONCAT(e.first_name, ' ', e.last_name) AS employee_name
+                    FROM work_requests w
+                    JOIN employees e ON e.id=w.employee_id AND e.tenant_id=w.tenant_id
+                    WHERE w.tenant_id=%s AND w.status='Pending'
+                    ORDER BY w.created_at DESC LIMIT 10
+                """, (g.tenant_id,))
+                for w in cursor.fetchall():
+                    kind = w['request_type']
+                    if kind == 'Permission':
+                        kind = f"{int(w['duration_hours'] or 0)}-hour permission"
+                    on = w['start_date'].strftime('%d %b') if hasattr(w['start_date'], 'strftime') else str(w['start_date'])
+                    notifications.append({
+                        "id": f"workreq_{w['id']}",
+                        "type": "WorkRequest",
+                        "title": "Permission Request Needs Approval",
+                        "message": f"{w['employee_name']} requested {kind} for {on}. Please review.",
+                        "reference_id": w['id'],
+                        "is_read": False,
+                        "created_at": w['created_at'].isoformat() if hasattr(w['created_at'], 'isoformat') else str(w['created_at']),
+                        "color": "text-violet-600 bg-violet-100",
+                    })
+            except Exception:
+                logging.getLogger(__name__).exception('work_request_notifications_failed')
+
+            # ── 6. Upcoming Family Birthdays / Anniversaries (next 30 days) ──
+            try:
+                cursor.execute("""
+                    SELECT
+                        fm.id,
+                        fm.employee_id,
+                        fm.name            AS member_name,
+                        fm.relationship,
+                        fm.date_of_birth,
+                        fm.anniversary_date,
+                        CONCAT(e.first_name, ' ', e.last_name) AS employee_name
+                    FROM employee_family_members fm
+                    JOIN employees e ON e.id = fm.employee_id AND e.tenant_id = fm.tenant_id
+                    WHERE fm.tenant_id = %s
+                      AND (fm.date_of_birth IS NOT NULL OR fm.anniversary_date IS NOT NULL)
+                """, (g.tenant_id,))
+                family_rows = cursor.fetchall()
+                from datetime import date as _date
+                _today = today.date() if hasattr(today, 'date') else today
+                _horizon = _today + timedelta(days=30)
+                for row in family_rows:
+                    for event_type, date_field in (('Birthday', 'date_of_birth'), ('Anniversary', 'anniversary_date')):
+                        raw = row.get(date_field)
+                        if not raw:
+                            continue
+                        try:
+                            this_year = raw.replace(year=_today.year)
+                        except ValueError:
+                            continue
+                        if this_year < _today:
+                            try:
+                                this_year = raw.replace(year=_today.year + 1)
+                            except ValueError:
+                                continue
+                        if this_year > _horizon:
+                            continue
+                        days_until = (this_year - _today).days
+                        date_label = this_year.strftime('%d %b')
+                        title = f"Upcoming {event_type}"
+                        message = (
+                            f"In the upcoming month, {row['employee_name']}'s "
+                            f"{row['member_name']} ({row['relationship']}) has a "
+                            f"{event_type} on {date_label}."
+                        )
+                        notifications.append({
+                            "id": f"family_{event_type.lower()}_{row['id']}_{this_year.year}",
+                            "type": "FamilyEvent",
+                            "title": title,
+                            "message": message,
+                            "reference_id": row['employee_id'],
+                            "is_read": False,
+                            "created_at": datetime.today().isoformat(),
+                            "color": "text-pink-600 bg-pink-100",
+                            "days_until": days_until,
+                        })
+            except Exception:
+                logging.getLogger(__name__).exception('family_notifications_failed')
+
         notifications.sort(key=lambda n: n.get("created_at") or "", reverse=True)
 
         return jsonify({
@@ -259,10 +345,89 @@ def get_unread_count():
                 if row and row['c'] > 0:
                     count += 1  # Attendance notification counts as 1
 
+            try:
+                cursor.execute("SELECT COUNT(*) AS c FROM work_requests WHERE tenant_id=%s AND status='Pending'", (g.tenant_id,))
+                count += cursor.fetchone()['c']
+            except Exception:
+                logging.getLogger(__name__).exception('work_request_unread_failed')
+
+            # ── Family birthdays/anniversaries in the next 30 days ────────────
+            try:
+                cursor.execute("""
+                    SELECT fm.id, fm.date_of_birth, fm.anniversary_date
+                    FROM employee_family_members fm
+                    WHERE fm.tenant_id = %s
+                      AND (fm.date_of_birth IS NOT NULL OR fm.anniversary_date IS NOT NULL)
+                """, (g.tenant_id,))
+                family_rows = cursor.fetchall()
+                _today = today.date() if hasattr(today, 'date') else today
+                _horizon = _today + timedelta(days=30)
+                for row in family_rows:
+                    for date_field in ('date_of_birth', 'anniversary_date'):
+                        raw = row.get(date_field)
+                        if not raw:
+                            continue
+                        try:
+                            this_year = raw.replace(year=_today.year)
+                        except ValueError:
+                            continue
+                        if this_year < _today:
+                            try:
+                                this_year = raw.replace(year=_today.year + 1)
+                            except ValueError:
+                                continue
+                        if _today <= this_year <= _horizon:
+                            count += 1
+            except Exception:
+                logging.getLogger(__name__).exception('family_unread_count_failed')
+
         return jsonify({"success": True, "data": count}), 200
     except Exception:
         logging.getLogger(__name__).exception('attendance_notification_failed')
         return jsonify({"success": False, "message": "Notification count is temporarily unavailable."}), 500
+    finally:
+        conn.close()
+
+
+@notifications_bp.route('/birthdays', methods=['GET'])
+@require_permission('notifications.read')
+def get_coworker_birthdays():
+    """Co-worker birthday reminders for every employee (next 30 days, own birthday excluded)."""
+    from routes.family import upcoming_coworker_birthdays
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            people = upcoming_coworker_birthdays(cursor, g.tenant_id, getattr(g, 'employee_id', None))
+        now = datetime.now().isoformat()
+        data = []
+        for p in people:
+            d = p['days_until']
+            when = f"{p['event_date'].day} {p['event_date'].strftime('%B')}"
+            if d == 0:
+                title = f"🎂 It's {p['first_name']}'s birthday today!"
+                message = f"Your co-worker {p['name']} is celebrating {p['possessive']} birthday today. Don't forget to wish!"
+                countdown = "Today"
+            else:
+                title = f"Upcoming birthday: {p['first_name']}"
+                message = (f"Your co-worker {p['name']} is going to celebrate {p['possessive']} birthday on {when}, "
+                           f"{d} day{'s' if d != 1 else ''} to go.")
+                countdown = "Tomorrow" if d == 1 else f"{d} days to go"
+            data.append({
+                'id': f"birthday_{p['employee_id']}_{p['event_date'].year}",
+                'type': 'Birthday',
+                'title': title,
+                'message': message,
+                'reference_id': 0,
+                'is_read': False,
+                'created_at': now,
+                'color': 'text-pink-600 bg-pink-100',
+                'days_until': d,
+                'countdown': countdown,
+            })
+        return jsonify({'success': True, 'data': data, 'count': len(data)}), 200
+    except Exception:
+        logging.getLogger(__name__).exception('coworker_birthdays_failed')
+        return jsonify({'success': False, 'message': 'Birthday reminders are temporarily unavailable.', 'data': []}), 500
     finally:
         conn.close()
 
