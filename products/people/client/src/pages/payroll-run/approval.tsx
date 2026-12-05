@@ -17,10 +17,10 @@ export default function PayrollApprovalWorkflow() {
             <div className="space-y-8 pb-10 animate-in fade-in duration-500">
                 {/* Header Section */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden gap-4">
-                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2563EB]/5 rounded-full blur-[60px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2456E5]/5 rounded-full blur-[60px] pointer-events-none" />
                     <div className="flex items-center gap-3">
-                        <div className="p-2.5 bg-[#2563EB]/10 rounded-xl border border-[#2563EB]/10">
-                            <ShieldCheck className="h-6 w-6 text-[#2563EB]" />
+                        <div className="p-2.5 bg-[#2456E5]/10 rounded-xl border border-[#2456E5]/10">
+                            <ShieldCheck className="h-6 w-6 text-[#2456E5]" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-black text-[#1F2937] tracking-tight uppercase">Payroll Validation</h1>
@@ -38,7 +38,7 @@ export default function PayrollApprovalWorkflow() {
                         <div className="relative flex flex-col md:flex-row justify-between gap-8 md:gap-0">
                             {/* Connection Lines (Desktop) */}
                             <div className="hidden md:block absolute left-0 top-6 w-full h-[3px] bg-white z-0" />
-                            <div className="hidden md:block absolute left-0 top-6 w-[66%] h-[3px] bg-[#2563EB] z-0 transition-all duration-700" />
+                            <div className="hidden md:block absolute left-0 top-6 w-[66%] h-[3px] bg-[#2456E5] z-0 transition-all duration-700" />
 
                             {[
                                 { step: "1", title: "HR Compilation", sub: "Data Entry & Calculation", icon: Users, status: "complete" },
@@ -48,14 +48,14 @@ export default function PayrollApprovalWorkflow() {
                             ].map((s, i) => (
                                 <div key={i} className="relative z-10 flex flex-col items-center gap-4 bg-white md:px-4">
                                     <div className={`w-14 h-14 rounded-2xl border-2 flex items-center justify-center transition-all shadow-md ${
-                                        s.status === 'complete' ? 'bg-[#2563EB] border-[#2563EB] text-[#1F2937]' :
-                                        s.status === 'active' ? 'bg-white border-[#2563EB] text-[#2563EB] animate-pulse scale-105' :
+                                        s.status === 'complete' ? 'bg-[#2456E5] border-[#2456E5] text-[#1F2937]' :
+                                        s.status === 'active' ? 'bg-white border-[#2456E5] text-[#2456E5] animate-pulse scale-105' :
                                         'bg-[#F8F6F1] border-[#E5E7EB] text-[#6B7280] opacity-70'
                                     }`}>
                                         {s.status === 'complete' ? <Check className="h-6 w-6 stroke-[3px]" /> : <s.icon className="h-6 w-6" />}
                                     </div>
                                     <div className="text-center w-40">
-                                        <p className={`font-black text-[10px] uppercase tracking-tighter mb-1 ${s.status === 'active' ? 'text-[#2563EB]' : 'text-[#6B7280]'}`}>Stage {s.step}</p>
+                                        <p className={`font-black text-[10px] uppercase tracking-tighter mb-1 ${s.status === 'active' ? 'text-[#2456E5]' : 'text-[#6B7280]'}`}>Stage {s.step}</p>
                                         <p className={`font-black text-sm uppercase tracking-tight mb-0.5 ${s.status === 'pending' ? 'text-[#6B7280] opacity-50' : 'text-[#1F2937]'}`}>{s.title}</p>
                                         <p className="text-[10px] font-bold text-[#6B7280] opacity-70 leading-tight">{s.sub}</p>
                                     </div>
@@ -70,7 +70,7 @@ export default function PayrollApprovalWorkflow() {
                     <div className="p-5 border-b border-[#FFFFFF] flex items-center justify-between bg-white">
                         <h3 className="text-sm font-black text-[#1F2937] uppercase tracking-widest">Audit Registry & Status Queue</h3>
                         <Button variant="outline" className="rounded-xl h-10 border-[#E5E7EB] text-[#1F2937] font-bold text-xs uppercase tracking-widest px-5 hover:bg-white transition-all">
-                            <Filter className="mr-2 h-4 w-4 text-[#2563EB]" /> Apply Filter
+                            <Filter className="mr-2 h-4 w-4 text-[#2456E5]" /> Apply Filter
                         </Button>
                     </div>
                     <div className="overflow-x-auto">
@@ -93,8 +93,8 @@ export default function PayrollApprovalWorkflow() {
                                         <TableCell className="text-right font-black text-[#1F2937] text-sm">₹{c.amount.toLocaleString()}</TableCell>
                                         <TableCell>
                                             <div className="flex items-center gap-2.5">
-                                                <div className="w-7 h-7 rounded-lg bg-[#2563EB]/10 flex items-center justify-center">
-                                                    <UserCircle className="h-4 w-4 text-[#2563EB]" />
+                                                <div className="w-7 h-7 rounded-lg bg-[#2456E5]/10 flex items-center justify-center">
+                                                    <UserCircle className="h-4 w-4 text-[#2456E5]" />
                                                 </div>
                                                 <span className="text-xs font-bold text-[#6B7280] uppercase tracking-wide">{c.submitter}</span>
                                             </div>
@@ -103,7 +103,7 @@ export default function PayrollApprovalWorkflow() {
                                             <Badge variant="outline" className={`rounded-xl px-3 py-1 font-black text-[9px] uppercase tracking-widest border transition-all flex items-center gap-2 w-max mx-auto ${
                                                 c.status === 'Approved' ? 'bg-[#16A34A]/10 text-[#16A34A] border-[#16A34A]/20' :
                                                 c.status === 'Rejected' ? 'bg-[#DC2626]/10 text-[#DC2626] border-[#DC2626]/20' :
-                                                'bg-[#2563EB]/10 text-[#2563EB] border-[#2563EB]/20'
+                                                'bg-[#2456E5]/10 text-[#2456E5] border-[#2456E5]/20'
                                             }`}>
                                                 {c.status === 'Approved' ? <CheckCircle2 className="w-3 h-3" /> : null}
                                                 {c.status === 'Rejected' ? <XCircle className="w-3 h-3" /> : null}
@@ -116,7 +116,7 @@ export default function PayrollApprovalWorkflow() {
                                                 <Button variant="ghost" size="icon" className="h-9 w-9 text-[#16A34A] hover:bg-[#16A34A]/10 border border-[#16A34A]/10 rounded-xl transition-all shadow-sm"><Check className="h-4 w-4 stroke-[3px]" /></Button>
                                                 <Button variant="ghost" size="icon" className="h-9 w-9 text-[#DC2626] hover:bg-[#DC2626]/10 border border-[#DC2626]/10 rounded-xl transition-all shadow-sm"><X className="h-4 w-4 stroke-[3px]" /></Button>
                                                 <div className="w-[1px] h-6 bg-[#E2E8F0] mx-1" />
-                                                <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#2563EB] hover:bg-[#2563EB]/5 rounded-xl transition-all"><FileText className="h-4 w-4" /></Button>
+                                                <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#2456E5] hover:bg-[#2456E5]/5 rounded-xl transition-all"><FileText className="h-4 w-4" /></Button>
                                             </div>
                                         </TableCell>
                                     </TableRow>

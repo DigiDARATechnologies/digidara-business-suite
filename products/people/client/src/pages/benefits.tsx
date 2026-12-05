@@ -25,8 +25,8 @@ export default function Benefits() {
       title: "Bonus Matrix",
       description: "Annual performance incentives and profit-sharing dividends.",
       icon: Shield,
-      color: "text-[#3B82F6]",
-      bg: "bg-[#3B82F6]/10",
+      color: "text-[#4A7BF0]",
+      bg: "bg-[#4A7BF0]/10",
       action: "Read Protocol"
     },
     {
@@ -56,8 +56,8 @@ export default function Benefits() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 pb-20">
         {benefits.map((benefit, index) => (
-          <Card key={index} className="bg-white border-[#E5E7EB] shadow-sm hover:border-[#3B82F6]/30 transition-all duration-300 overflow-hidden flex flex-col rounded-3xl group">
-            <div className="h-1.5 w-full bg-gradient-to-r from-transparent via-[#3B82F6]/20 to-transparent"></div>
+          <Card key={index} className="bg-white border-[#E5E7EB] shadow-sm hover:border-[#4A7BF0]/30 transition-all duration-300 overflow-hidden flex flex-col rounded-3xl group">
+            <div className="h-1.5 w-full bg-gradient-to-r from-transparent via-[#4A7BF0]/20 to-transparent"></div>
             <CardHeader className="p-8">
               <div className={`h-14 w-14 rounded-2xl flex items-center justify-center mb-6 border border-[var(--bg-main)]/5 shadow-inner group-hover:scale-110 transition-transform ${benefit.bg}`}>
                 <benefit.icon className={`h-7 w-7 ${benefit.color}`} />
@@ -70,7 +70,7 @@ export default function Benefits() {
             <CardContent className="mt-auto px-8 pb-8 pt-0">
               <Button variant="ghost" className="w-full justify-between bg-[#F8F6F1] hover:bg-white border border-[#E5E7EB] rounded-2xl h-14 px-6 text-[10px] font-black uppercase tracking-[0.2em] text-[#1F2937] group/btn transition-all">
                 <span>{benefit.action}</span>
-                <ArrowRight className="h-4 w-4 group-hover/btn:translate-x-1 transition-transform text-[#3B82F6]" />
+                <ArrowRight className="h-4 w-4 group-hover/btn:translate-x-1 transition-transform text-[#4A7BF0]" />
               </Button>
             </CardContent>
           </Card>

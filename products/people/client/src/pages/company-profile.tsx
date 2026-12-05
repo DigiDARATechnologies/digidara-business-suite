@@ -70,7 +70,7 @@ export default function CompanyProfile() {
         noticePeriod: "30 Days",
         leaveYearStart: "January",
 
-        primaryColor: "#00BCD4",
+        primaryColor: "#06B6D4",
         secondaryColor: "#0F1F38",
         fontStyle: "Poppins / Inter",
     });
@@ -86,9 +86,9 @@ export default function CompanyProfile() {
 
     const Field = ({ label, value, name, badge = false, badgeColor = "blue", type = "text" }: any) => (
         <div className="min-w-0 max-w-full space-y-2.5 group transition-all">
-            <p className="max-w-full text-xs font-bold uppercase tracking-[0.12em] text-[#64748B] ml-1 group-hover:text-[#2563EB] transition-colors [overflow-wrap:anywhere]">{label}</p>
+            <p className="max-w-full text-xs font-bold uppercase tracking-[0.12em] text-[#64748B] ml-1 group-hover:text-[#2456E5] transition-colors [overflow-wrap:anywhere]">{label}</p>
             {isEditing ? (
-                <Input name={name} value={value} onChange={handleChange} className="w-full min-w-0 max-w-full bg-white text-[#0F172A] border-[#E2E8F0] focus:border-[#2563EB] h-12 rounded-xl font-semibold shadow-sm text-sm px-4" type={type} />
+                <Input name={name} value={value} onChange={handleChange} className="w-full min-w-0 max-w-full bg-white text-[#0F172A] border-[#E2E8F0] focus:border-[#2456E5] h-12 rounded-xl font-semibold shadow-sm text-sm px-4" type={type} />
             ) : badge ? (
                 <Badge className={`max-w-full whitespace-normal rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wider border transition-all [overflow-wrap:anywhere] ${badgeColor === 'green' ? 'bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100' : 'bg-blue-50 text-blue-700 border-blue-100 hover:bg-blue-100'}`}>
                     {value}

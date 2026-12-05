@@ -36,7 +36,7 @@ export function ProfileDropdown() {
                 onClick={() => setIsOpen(!isOpen)}
                 className="flex items-center gap-2 p-1 pl-2 pr-3 rounded-full hover:bg-gray-100 transition-colors border border-[#E5E7EB] bg-white shadow-sm"
             >
-                <div className="h-7 w-7 rounded-full bg-[#2563EB] flex items-center justify-center font-bold text-white text-xs overflow-hidden">
+                <div className="h-7 w-7 rounded-full bg-[#2456E5] flex items-center justify-center font-bold text-white text-xs overflow-hidden">
                     {user?.profile_picture ? (
                         <AuthenticatedImage src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
                     ) : (
@@ -48,7 +48,7 @@ export function ProfileDropdown() {
             {isOpen && (
                 <div className="absolute right-0 mt-2 w-[220px] rounded-xl bg-white border border-[#E5E7EB] shadow-xl z-50 overflow-hidden transform opacity-100 transition-all duration-200 origin-top-right">
                     <div className="p-4 border-b border-[#E5E7EB] bg-gray-50 flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-full bg-[#2563EB] flex items-center justify-center font-bold text-white text-lg shadow-sm overflow-hidden shrink-0">
+                        <div className="h-10 w-10 rounded-full bg-[#2456E5] flex items-center justify-center font-bold text-white text-lg shadow-sm overflow-hidden shrink-0">
                             {user?.profile_picture ? (
                                 <AuthenticatedImage src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
                             ) : (

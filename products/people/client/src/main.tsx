@@ -4,6 +4,7 @@ import { ErrorBoundary } from "./components/error-boundary";
 import App from "./App";
 import "./index.css";
 import "./styles/future-ui.css";
+import "./styles/ocean-blue.css";
 
 import { authenticatedFetch } from "./lib/session-client";
 

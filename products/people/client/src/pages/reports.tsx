@@ -30,7 +30,7 @@ const leaveData = [
     { name: "Casual Leave", value: 40 }, { name: "Sick Leave", value: 30 },
     { name: "Earned Leave", value: 20 }, { name: "Emergency Leave", value: 10 },
 ];
-const leaveColors = ["#2563EB", "#10B981", "#F59E0B", "#EF4444"];
+const leaveColors = ["#2456E5", "#10B981", "#F59E0B", "#EF4444"];
 const topEmployees = [
     { name: "Rahul", department: "Development", attendance: "98%", tasks: 32, rating: 5 },
     { name: "Priya", department: "Design", attendance: "96%", tasks: 29, rating: 4 },
@@ -43,7 +43,7 @@ const smartAlerts = [
     { message: "2 employees nearing leave limit", type: "info", color: "text-blue-500" }
 ];
 const monthlySummary = [
-    { text: "Employee strength increased by 3", icon: Users, color: "text-[#2563EB] bg-[#2563EB]/10" },
+    { text: "Employee strength increased by 3", icon: Users, color: "text-[#2456E5] bg-[#2456E5]/10" },
     { text: "Attendance improved by 4%", icon: TrendingUp, color: "text-[#22C55E] bg-[#22C55E]/10" },
     { text: "Payroll expenses increased by ₹20,000", icon: IndianRupee, color: "text-[#F59E0B] bg-[#F59E0B]/10" },
     { text: "Leave requests decreased by 2", icon: Calendar, color: "text-[#A855F7] bg-[#A855F7]/10" },
@@ -82,7 +82,7 @@ export default function Reports() {
                         <Button variant="outline" className="border-[#E5E7EB] text-[#1F2937] hover:bg-white rounded-xl font-black text-xs uppercase tracking-widest px-6 h-12">
                             <Download className="w-4 h-4 mr-2" /> Export
                         </Button>
-                        <Button className="bg-[#2563EB] text-white hover:bg-[#2563EB] rounded-xl font-black text-xs uppercase tracking-widest px-8 h-12 shadow-lg shadow-[#3B82F6]/20">
+                        <Button className="bg-[#2456E5] text-white hover:bg-[#2456E5] rounded-xl font-black text-xs uppercase tracking-widest px-8 h-12 shadow-lg shadow-[#4A7BF0]/20">
                             <FileText className="w-4 h-4 mr-2" /> Generate Report
                         </Button>
                     </div>
@@ -92,7 +92,7 @@ export default function Reports() {
                 <div className="flex flex-wrap items-center gap-3 bg-white p-4 rounded-2xl border border-[#E5E7EB] shadow-xl">
                     <Select value={month} onValueChange={setMonth}>
                         <SelectTrigger className="w-[180px] bg-white border-[#E5E7EB] text-[#1F2937] rounded-xl h-12">
-                            <Calendar className="w-4 h-4 mr-2 text-[#2563EB]" />
+                            <Calendar className="w-4 h-4 mr-2 text-[#2456E5]" />
                             <SelectValue placeholder="Select Month" />
                         </SelectTrigger>
                         <SelectContent className="bg-white border-[#E5E7EB] text-[#1F2937]">
@@ -103,7 +103,7 @@ export default function Reports() {
                     </Select>
                     <Select value={department} onValueChange={setDepartment}>
                         <SelectTrigger className="w-[200px] bg-white border-[#E5E7EB] text-[#1F2937] rounded-xl h-12">
-                            <Users className="w-4 h-4 mr-2 text-[#2563EB]" />
+                            <Users className="w-4 h-4 mr-2 text-[#2456E5]" />
                             <SelectValue placeholder="Department" />
                         </SelectTrigger>
                         <SelectContent className="bg-white border-[#E5E7EB] text-[#1F2937]">
@@ -115,7 +115,7 @@ export default function Reports() {
                         </SelectContent>
                     </Select>
                     <div className="flex items-center gap-3 bg-white px-5 py-2.5 rounded-xl border border-[#E5E7EB] ml-auto">
-                        <Clock className="w-4 h-4 text-[#2563EB]" />
+                        <Clock className="w-4 h-4 text-[#2456E5]" />
                         <span className="text-xs font-black uppercase tracking-widest text-[#6B7280]">Date Range: <span className="text-[#1F2937]">01 - 31 MAR</span></span>
                     </div>
                 </div>
@@ -123,14 +123,14 @@ export default function Reports() {
                 {/* KPI Cards */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
                     {[
-                        { label: "Strength", value: "28", icon: Users, color: "text-[#2563EB]", bg: "bg-[#2563EB]/10", border: "border-[#2563EB]/20" },
+                        { label: "Strength", value: "28", icon: Users, color: "text-[#2456E5]", bg: "bg-[#2456E5]/10", border: "border-[#2456E5]/20" },
                         { label: "Present", value: "24", icon: UserCheck, color: "text-[#22C55E]", bg: "bg-[#22C55E]/10", border: "border-[#22C55E]/20" },
                         { label: "On Leave", value: "3", icon: UserMinus, color: "text-[#EF4444]", bg: "bg-[#EF4444]/10", border: "border-[#EF4444]/20" },
                         { label: "Approvals", value: "2", icon: ShieldCheck, color: "text-[#F59E0B]", bg: "bg-[#F59E0B]/10", border: "border-[#F59E0B]/20" },
                         { label: "Payroll", value: "₹8.7L", icon: IndianRupee, color: "text-[#FCD34D]", bg: "bg-[#FCD34D]/10", border: "border-[#FCD34D]/20" },
                         { label: "New Hires", value: "4", icon: UserPlus, color: "text-[#A855F7]", bg: "bg-[#A855F7]/10", border: "border-[#A855F7]/20" },
                     ].map((kpi: any, idx) => (
-                        <Card key={idx} className="bg-white border-[#E5E7EB] rounded-2xl shadow-xl hover:border-[#2563EB]/50 transition-all duration-300 overflow-hidden group">
+                        <Card key={idx} className="bg-white border-[#E5E7EB] rounded-2xl shadow-xl hover:border-[#2456E5]/50 transition-all duration-300 overflow-hidden group">
                             <CardContent className="p-6 flex flex-col justify-center h-full relative">
                                 <div className="absolute top-0 right-0 w-16 h-16 bg-[var(--bg-main)]/5 rounded-bl-full pointer-events-none group-hover:bg-[var(--bg-main)]/10 transition-colors" />
                                 <div className="flex items-center gap-3 mb-3">
@@ -148,7 +148,7 @@ export default function Reports() {
                     <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm flex flex-col overflow-hidden">
                         <CardHeader className="border-b border-[#E5E7EB] pb-6 p-8 bg-transparent">
                             <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
-                                <Activity className="h-6 w-6 text-[#2563EB]" /> Activity Insights
+                                <Activity className="h-6 w-6 text-[#2456E5]" /> Activity Insights
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="p-8 flex-1 flex flex-col">
@@ -159,7 +159,7 @@ export default function Reports() {
                                         <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11, fontWeight: 700 }} dy={10} />
                                         <YAxis axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11, fontWeight: 700 }} tickFormatter={(val) => `${val}%`} />
                                         <Tooltip contentStyle={tooltipStyle} formatter={(value: any) => [`${value}%`, "Attendance"]} />
-                                        <Line type="monotone" dataKey="percent" stroke="#3B82F6" strokeWidth={4} dot={{ r: 6, strokeWidth: 3, fill: '#FFFFFF', stroke: '#3B82F6' }} activeDot={{ r: 8, strokeWidth: 0, fill: '#3B82F6' }} />
+                                        <Line type="monotone" dataKey="percent" stroke="#4A7BF0" strokeWidth={4} dot={{ r: 6, strokeWidth: 3, fill: '#FFFFFF', stroke: '#4A7BF0' }} activeDot={{ r: 8, strokeWidth: 0, fill: '#4A7BF0' }} />
                                     </LineChart>
                                 </ResponsiveContainer>
                             </div>
@@ -251,7 +251,7 @@ export default function Reports() {
                                     { label: "OK", value: "10", color: "text-[#22C55E]" },
                                     { label: "Wait", value: "3", color: "text-[#F59E0B]" },
                                     { label: "No", value: "1", color: "text-[#EF4444]" },
-                                    { label: "Avg", value: "1.5", color: "text-[#2563EB]" },
+                                    { label: "Avg", value: "1.5", color: "text-[#2456E5]" },
                                 ].map((s, i) => (
                                     <div key={i} className="bg-white p-3 rounded-2xl border border-[#E5E7EB] text-center shadow-inner">
                                         <p className="text-[10px] uppercase tracking-widest font-black text-[#6B7280] mb-1.5 opacity-70">{s.label}</p>
@@ -283,7 +283,7 @@ export default function Reports() {
                                         <TableRow key={idx} className="border-b border-[#E5E7EB] hover:bg-white/30 transition-colors">
                                             <TableCell className="font-bold text-[#1F2937] py-6 px-8">
                                                 <div className="flex items-center gap-3">
-                                                    <div className="w-10 h-10 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-center text-xs font-black text-[#2563EB]">{emp.name.charAt(0)}</div>
+                                                    <div className="w-10 h-10 rounded-xl bg-white border border-[#E5E7EB] flex items-center justify-center text-xs font-black text-[#2456E5]">{emp.name.charAt(0)}</div>
                                                     <div>
                                                         <p className="text-sm">{emp.name}</p>
                                                         <p className="text-[10px] text-[#6B7280] uppercase tracking-widest font-bold opacity-70">{emp.department}</p>
@@ -322,7 +322,7 @@ export default function Reports() {
                                     </div>
                                     <div>
                                         <p className="text-sm font-bold text-[#1F2937]">{alert.message}</p>
-                                        <p className="text-[10px] text-[#6B7280] mt-2 flex items-center gap-1 cursor-pointer hover:text-[#2563EB] transition-colors font-black uppercase tracking-widest">
+                                        <p className="text-[10px] text-[#6B7280] mt-2 flex items-center gap-1 cursor-pointer hover:text-[#2456E5] transition-colors font-black uppercase tracking-widest">
                                             Investigate <ArrowUpRight className="h-3 w-3" />
                                         </p>
                                     </div>
@@ -335,7 +335,7 @@ export default function Reports() {
                     <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm overflow-hidden">
                         <CardHeader className="border-b border-[#E5E7EB] p-8 bg-transparent">
                             <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
-                                <BookOpen className="h-6 w-6 text-[#2563EB]" /> March Overview
+                                <BookOpen className="h-6 w-6 text-[#2456E5]" /> March Overview
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="p-8 space-y-4">
@@ -348,7 +348,7 @@ export default function Reports() {
                                 </div>
                             ))}
                             <div className="pt-4">
-                                <Button variant="outline" className="w-full border-[#E5E7EB] text-[#2563EB] hover:bg-[#2563EB]/5 rounded-2xl font-black text-xs uppercase tracking-widest h-14">
+                                <Button variant="outline" className="w-full border-[#E5E7EB] text-[#2456E5] hover:bg-[#2456E5]/5 rounded-2xl font-black text-xs uppercase tracking-widest h-14">
                                     View Full Summary
                                 </Button>
                             </div>
@@ -360,18 +360,18 @@ export default function Reports() {
                 <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm overflow-hidden">
                     <CardHeader className="border-b border-[#E5E7EB] p-8 bg-transparent">
                         <CardTitle className="text-xl font-black text-[#1F2937] flex items-center gap-3 uppercase tracking-wider font-display">
-                            <Download className="h-6 w-6 text-[#2563EB]" /> Download Reports
+                            <Download className="h-6 w-6 text-[#2456E5]" /> Download Reports
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="p-8">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                             {[
-                                { title: "Attendance", icon: Clock, color: "text-[#2563EB]", bg: "bg-[#2563EB]/10", border: "border-[#2563EB]/20" },
+                                { title: "Attendance", icon: Clock, color: "text-[#2456E5]", bg: "bg-[#2456E5]/10", border: "border-[#2456E5]/20" },
                                 { title: "Payroll", icon: FileText, color: "text-[#22C55E]", bg: "bg-[#22C55E]/10", border: "border-[#22C55E]/20" },
                                 { title: "Leave", icon: Calendar, color: "text-[#F59E0B]", bg: "bg-[#F59E0B]/10", border: "border-[#F59E0B]/20" },
                                 { title: "Performance", icon: Star, color: "text-[#A855F7]", bg: "bg-[#A855F7]/10", border: "border-[#A855F7]/20" },
                             ].map((report, idx) => (
-                                <div key={idx} className="bg-white p-8 rounded-3xl border border-[#E5E7EB] hover:border-[#2563EB]/20 hover:shadow-sm transition-all flex flex-col items-center text-center group">
+                                <div key={idx} className="bg-white p-8 rounded-3xl border border-[#E5E7EB] hover:border-[#2456E5]/20 hover:shadow-sm transition-all flex flex-col items-center text-center group">
                                     <div className={`p-5 rounded-2xl ${report.bg} ${report.border} border mb-6 group-hover:scale-110 transition-transform`}>
                                         <report.icon className={`h-8 w-8 ${report.color}`} />
                                     </div>

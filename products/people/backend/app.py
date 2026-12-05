@@ -36,6 +36,9 @@ from routes.policies import policies_bp
 from routes.admin_ai import admin_ai_bp
 from routes.ai import ai_bp
 from routes.razorpay_test import razorpay_test_bp
+from routes.family import family_bp
+from routes.work_requests import work_requests_bp
+from routes.salary_register import salary_register_bp
 from flask_mail import Mail, Message
 from middleware.auth import register_auth_middleware
 from config import Config
@@ -176,6 +179,9 @@ app.register_blueprint(policies_bp, url_prefix='/api/policies')
 app.register_blueprint(admin_ai_bp, url_prefix='/api/admin-ai')
 app.register_blueprint(ai_bp, url_prefix='/api/ai')
 app.register_blueprint(razorpay_test_bp, url_prefix='/api/razorpay-test')
+app.register_blueprint(family_bp, url_prefix='/api/family')
+app.register_blueprint(work_requests_bp, url_prefix='/api/work-requests')
+app.register_blueprint(salary_register_bp, url_prefix='/api/salary-register')
 
 # ─── Apply tighter rate limit to login endpoint ────────────────────────────────
 @app.after_request

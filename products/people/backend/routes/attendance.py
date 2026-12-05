@@ -449,6 +449,202 @@ def get_detailed_attendance():
     conn.close()
     return jsonify({'success': True, 'data': combined_data})
 
+# ATTENDANCE: DAY BOARD + CALENDAR (unified per-employee status for a date)
+def _time_text(value):
+    if isinstance(value, timedelta):
+        secs = int(value.total_seconds())
+        return f"{secs // 3600:02d}:{(secs % 3600) // 60:02d}"
+    return value.strftime('%H:%M') if hasattr(value, 'strftime') else (str(value)[:5] if value else None)
+
+
+def _iso(value):
+    if not value:
+        return None
+    return value.isoformat() if hasattr(value, 'isoformat') else str(value)
+
+
+_BOARD_LABELS = {
+    'present': 'Present', 'late': 'Late', 'wfh': 'WFH', 'absent': 'Absent', 'leave': 'On Leave',
+    'out_of_office': 'Out of Office', 'holiday': 'Company Holiday', 'weekly_off': 'Weekly Off',
+    'upcoming': 'Upcoming',
+}
+
+
+def _board_range(cursor, tenant_id, start, end):
+    """Return {date: [employee rows]} with one classified row per employee per day.
+
+    category is one of: present, late, wfh, absent, leave, out_of_office,
+    holiday, weekly_off, upcoming. A permission flag/hours rides along on any row.
+    """
+    today = today_local()
+    holidays = {}
+    for h in get_company_holidays(start, end):
+        d = _as_date(h.get('date'))
+        if d:
+            holidays[d] = h
+
+    cursor.execute("""
+        SELECT e.id, e.first_name, e.last_name, e.department, e.designation, e.joining_date, e.weekly_off
+        FROM employees e
+        WHERE LOWER(TRIM(e.status))='active' AND e.tenant_id=%s
+          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.employee_id=e.id AND LOWER(u.role) IN ('admin','administrator'))
+        ORDER BY e.first_name, e.last_name, e.id
+    """, (tenant_id,))
+    employees = cursor.fetchall()
+
+    cursor.execute("""
+        SELECT id, employee_id, date, check_in_time, check_out_time, status, total_hours, remarks
+        FROM attendance WHERE tenant_id=%s AND date BETWEEN %s AND %s
+        ORDER BY id
+    """, (tenant_id, start, end))
+    att = {}
+    for r in cursor.fetchall():
+        att[(r['employee_id'], _as_date(r['date']))] = r  # latest record wins
+
+    cursor.execute("""
+        SELECT employee_id, start_date, end_date FROM leave_requests
+        WHERE tenant_id=%s AND LOWER(TRIM(status))='approved' AND start_date<=%s AND end_date>=%s
+    """, (tenant_id, end, start))
+    leaves = defaultdict(list)
+    for r in cursor.fetchall():
+        leaves[r['employee_id']].append((_as_date(r['start_date']), _as_date(r['end_date'])))
+
+    cursor.execute("""
+        SELECT employee_id, request_type, start_date, end_date, start_time, end_time, duration_hours, reason
+        FROM work_requests
+        WHERE tenant_id=%s AND status='Approved' AND start_date<=%s AND end_date>=%s
+    """, (tenant_id, end, start))
+    requests_by_emp = defaultdict(list)
+    for r in cursor.fetchall():
+        requests_by_emp[r['employee_id']].append(r)
+
+    board = {}
+    day = start
+    while day <= end:
+        rows = []
+        for emp in employees:
+            joined = _as_date(emp.get('joining_date'))
+            if joined and day < joined:
+                continue
+            rec = att.get((emp['id'], day))
+            on_leave = any(a and b and a <= day <= b for a, b in leaves.get(emp['id'], []))
+            ooo = perm = None
+            for w in requests_by_emp.get(emp['id'], []):
+                if _as_date(w['start_date']) <= day <= _as_date(w['end_date']):
+                    if w['request_type'] == 'Out of Office':
+                        ooo = ooo or w
+                    else:
+                        perm = perm or w
+            raw = str(rec['status'] or '').strip().lower() if rec else ''
+            off_text = str(emp.get('weekly_off') or 'Sunday').lower()
+            remarks = rec['remarks'] if rec else None
+            if raw == 'wfh':
+                cat = 'wfh'
+            elif raw == 'late':
+                cat = 'late'
+            elif raw in ('present', 'active'):
+                cat = 'present'
+            elif raw == 'leave' or on_leave:
+                cat = 'leave'
+                remarks = remarks or 'Approved Leave'
+            elif ooo:
+                cat = 'out_of_office'
+                remarks = ooo.get('reason') or 'Approved Out of Office'
+            elif day in holidays:
+                cat = 'holiday'
+                remarks = holidays[day].get('name')
+            elif day.strftime('%A').lower() in off_text:
+                cat = 'weekly_off'
+            elif day > today:
+                cat = 'upcoming'
+            else:
+                cat = 'absent'
+                if day == today and not rec:
+                    remarks = 'Not checked in yet'
+            if ooo and cat in ('present', 'late', 'wfh'):
+                cat = 'out_of_office'  # an approved out-of-office day takes precedence
+                remarks = ooo.get('reason') or remarks
+            has_in = bool(rec and rec['check_in_time'])
+            rows.append({
+                'employee_id': emp['id'], 'first_name': emp['first_name'], 'last_name': emp['last_name'],
+                'department': emp['department'], 'designation': emp['designation'],
+                'date': day.isoformat(), 'category': cat, 'status': _BOARD_LABELS[cat],
+                'check_in_time': _iso(rec['check_in_time']) if rec else None,
+                'check_out_time': _iso(rec['check_out_time']) if rec else None,
+                'total_hours': float(rec['total_hours'] or 0) if rec else 0,
+                'remarks': remarks,
+                'currently_present': bool(day == today and has_in and not rec['check_out_time']
+                                          and cat in ('present', 'late', 'wfh')),
+                'has_permission': bool(perm),
+                'permission_hours': float(perm['duration_hours']) if perm and perm.get('duration_hours') is not None else None,
+                'permission_time': (f"{_time_text(perm['start_time'])} - {_time_text(perm['end_time'])}"
+                                    if perm and perm.get('start_time') else None),
+            })
+        board[day] = rows
+        day += timedelta(days=1)
+    return board
+
+
+@attendance_bp.route('/board', methods=['GET'])
+@require_permission("reports.read")
+def get_attendance_board():
+    day = _as_date(request.args.get('date')) or today_local()
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        rows = _board_range(cursor, g.tenant_id, day, day)[day]
+        return jsonify({'success': True, 'data': rows, 'date': day.isoformat()})
+    except Exception:
+        logging.getLogger(__name__).exception('attendance_board_failed')
+        return jsonify({'success': False, 'message': 'Attendance board is temporarily unavailable.', 'data': []}), 500
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@attendance_bp.route('/calendar', methods=['GET'])
+@require_permission("reports.read")
+def get_attendance_calendar():
+    month = str(request.args.get('month') or today_local().strftime('%Y-%m')).strip()
+    try:
+        year, month_number = map(int, month.split('-'))
+        start = date(year, month_number, 1)
+        end = date(year, month_number, monthrange(year, month_number)[1])
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Month must use YYYY-MM format.'}), 400
+    department = (request.args.get('department') or '').strip().lower()
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        board = _board_range(cursor, g.tenant_id, start, end)
+        today = today_local()
+        days = []
+        for day, rows in board.items():
+            if department:
+                rows = [r for r in rows if str(r['department'] or '').strip().lower() == department]
+            counts = defaultdict(int)
+            for r in rows:
+                counts[r['category']] += 1
+            days.append({
+                'date': day.isoformat(), 'weekday': day.strftime('%A'),
+                'present': counts['present'] + counts['late'], 'late': counts['late'],
+                'wfh': counts['wfh'], 'absent': counts['absent'], 'leave': counts['leave'],
+                'out_of_office': counts['out_of_office'],
+                'permission': sum(1 for r in rows if r['has_permission']),
+                'is_holiday': bool(rows) and counts['holiday'] == len(rows),
+                'is_weekly_off': bool(rows) and counts['weekly_off'] == len(rows),
+                'is_future': day > today, 'total': len(rows),
+            })
+        return jsonify({'success': True, 'data': {'month': month, 'days': days,
+                                                  'holidays': get_company_holidays(start, end)}})
+    except Exception:
+        logging.getLogger(__name__).exception('attendance_calendar_failed')
+        return jsonify({'success': False, 'message': 'Attendance calendar is temporarily unavailable.'}), 500
+    finally:
+        cursor.close()
+        conn.close()
+
+
 # ATTENDANCE: EMPLOYEE VIEW
 @attendance_bp.route('/employee/<int:emp_id>', methods=['GET'])
 def get_employee_attendance(emp_id):

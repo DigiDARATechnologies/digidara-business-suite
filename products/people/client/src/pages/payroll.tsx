@@ -23,7 +23,7 @@ export default function Payroll() {
             <p className="text-[#6B7280] mt-2 text-sm font-bold tracking-[0.2em] uppercase opacity-80">View and download your salary statements</p>
           </div>
           <Button
-            className="bg-[#2563EB] text-white font-black text-[10px] uppercase tracking-[0.3em] px-8 py-7 rounded-2xl hover:bg-[#1D4ED8] shadow-lg transition-all duration-300 border-none"
+            className="bg-[#2456E5] text-white font-black text-[10px] uppercase tracking-[0.3em] px-8 py-7 rounded-2xl hover:bg-[#1C44C2] shadow-lg transition-all duration-300 border-none"
           >
             <Download className="h-4 w-4 mr-3" />
             Download Payslip
@@ -33,11 +33,11 @@ export default function Payroll() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
           <div className="lg:col-span-2 space-y-8">
             <Card className="bg-white border-[#E5E7EB] shadow-sm overflow-hidden relative group">
-              <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-[#2563EB]/5 rounded-full blur-[100px] -z-0 pointer-events-none opacity-50"></div>
+              <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-[#2456E5]/5 rounded-full blur-[100px] -z-0 pointer-events-none opacity-50"></div>
               
               <div className="bg-transparent p-10 border-b border-[#E5E7EB] backdrop-blur-md flex flex-col md:flex-row justify-between items-start md:items-center gap-6 relative z-10">
                 <div>
-                  <p className="text-[10px] font-black text-[#2563EB] uppercase tracking-[0.4em] mb-3">Payment Cycle</p>
+                  <p className="text-[10px] font-black text-[#2456E5] uppercase tracking-[0.4em] mb-3">Payment Cycle</p>
                   <h2 className="text-4xl font-black text-[#1F2937] font-display uppercase tracking-tighter">October <span className="text-[#F59E0B]">2023</span></h2>
                 </div>
                 <div className="text-left md:text-right">
@@ -45,7 +45,7 @@ export default function Payroll() {
                   {isLoading ? (
                     <Skeleton className="h-10 w-48 ml-auto bg-white" />
                   ) : (
-                    <h2 className="text-5xl font-black text-[#2563EB] font-display tracking-tight drop-shadow-[0_0_15px_rgba(37,99,235,0.15)]">
+                    <h2 className="text-5xl font-black text-[#2456E5] font-display tracking-tight drop-shadow-[0_0_15px_rgba(36, 86, 229,0.15)]">
                       {formatCurrency(payroll?.netSalary)}
                     </h2>
                   )}
@@ -120,19 +120,19 @@ export default function Payroll() {
             <Card className="bg-white border-[#E5E7EB] shadow-sm overflow-hidden">
               <CardHeader className="p-8 border-b border-[#E5E7EB]">
                 <CardTitle className="text-lg font-black text-[#1F2937] font-display uppercase tracking-widest flex items-center gap-3">
-                  <FileText className="h-5 w-5 text-[#2563EB]" />
+                  <FileText className="h-5 w-5 text-[#2456E5]" />
                   Previous Payslips
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
                 <div className="divide-y divide-white/5">
                   {['September 2023', 'August 2023', 'July 2023'].map((month, i) => (
-                    <div key={i} className="p-6 flex items-center justify-between hover:bg-[#2563EB]/5 cursor-pointer transition-all group border-l-4 border-transparent hover:border-[#2563EB]">
+                    <div key={i} className="p-6 flex items-center justify-between hover:bg-[#2456E5]/5 cursor-pointer transition-all group border-l-4 border-transparent hover:border-[#2456E5]">
                       <div>
                         <p className="font-bold text-[#1F2937] uppercase tracking-wider text-xs">{month}</p>
                         <p className="text-[9px] font-black text-[#6B7280] uppercase tracking-[0.2em] mt-1 opacity-80 italic">Processed</p>
                       </div>
-                      <Button variant="ghost" size="icon" className="text-[#6B7280] group-hover:text-[#2563EB] group-hover:scale-125 transition-all outline-none border-none">
+                      <Button variant="ghost" size="icon" className="text-[#6B7280] group-hover:text-[#2456E5] group-hover:scale-125 transition-all outline-none border-none">
                         <ArrowRight className="h-4 w-4" />
                       </Button>
                     </div>
@@ -142,8 +142,8 @@ export default function Payroll() {
             </Card>
 
             <Card className="bg-white border-[#E5E7EB] p-8 flex flex-col items-center text-center shadow-sm">
-              <div className="p-4 bg-[#2563EB]/10 rounded-full mb-6 border border-[#2563EB]/20">
-                <Download className="w-8 h-8 text-[#2563EB]" />
+              <div className="p-4 bg-[#2456E5]/10 rounded-full mb-6 border border-[#2456E5]/20">
+                <Download className="w-8 h-8 text-[#2456E5]" />
               </div>
               <h4 className="text-md font-black text-[#1F2937] uppercase tracking-widest mb-2">Annual Report</h4>
               <p className="text-xs text-[#6B7280] font-medium leading-relaxed mb-6 opacity-80 italic">"Download your annual salary statement for tax purposes."</p>

@@ -130,7 +130,7 @@ def test_sync_checks_employee_ownership_before_attendance(phase_c, monkeypatch, 
                       (tenant_id,integration_id,entity_type,external_id,local_entity_id)
                       SELECT 1,id,'employee','101',101 FROM tenant_integrations WHERE tenant_id=1""")
     monkeypatch.setattr(Config, 'LEGACY_INTEGRATION_OWNER_SLUG', 'digidara', raising=False)
-    mock_pg(monkeypatch, [(external_id,'Synthetic Worker',datetime.datetime(2026,9,5,9), 'Entry','Synthetic')])
+    mock_pg(monkeypatch, [(external_id,'Synthetic Worker',None,None,datetime.datetime(2026,9,5,9), 'Entry','Synthetic')])
     response = phase_c['call']('POST','/api/sync/hikcentral',3)
     assert response.status_code == 200
     assert response.json['count'] == expected

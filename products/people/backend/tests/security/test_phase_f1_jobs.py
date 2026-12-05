@@ -304,7 +304,7 @@ def test_hikcentral_owner_and_duplicate(jobs, monkeypatch):
     import scheduler
     calls = []
     monkeypatch.setattr(HikCentralSync,'sync_data',lambda self,owner_tenant_id,connection,**kwargs:
-                        calls.append((owner_tenant_id,connection is not None)) or (True,0))
+                        calls.append((owner_tenant_id,connection is not None)) or (True,{}))
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'succeeded'
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'succeeded'
     assert calls == [(1,True)]
@@ -329,8 +329,8 @@ def test_hikcentral_dedupe_across_occurrences(jobs, monkeypatch):
          ON DUPLICATE KEY UPDATE local_entity_id=901""")
     import scheduler
     from test_phase_c import FakePG
-    rows = [(901,'Synthetic',datetime(2026,1,1,9),'Entry','Test'),
-            (901,'Synthetic',datetime(2026,1,1,17),'Exit','Test')]
+    rows = [(901,'Synthetic',None,None,datetime(2026,1,1,9),'Entry','Test'),
+            (901,'Synthetic',None,None,datetime(2026,1,1,17),'Exit','Test')]
     monkeypatch.setattr(HikCentralSync,'get_pg_connection',lambda self: FakePG(rows))
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'succeeded'
     before = jobs('SELECT * FROM attendance',rows=True)
@@ -347,7 +347,7 @@ def test_hikcentral_writes_rollback_with_failed_completion(jobs, monkeypatch):
     import scheduler
     from test_phase_c import FakePG
     monkeypatch.setattr(HikCentralSync,'get_pg_connection',lambda self:
-                        FakePG([(901,'Synthetic',datetime(2026,1,1,9),'Entry','Test')]))
+                        FakePG([(901,'Synthetic',None,None,datetime(2026,1,1,9),'Entry','Test')]))
     def handler(conn, tenant, due):
         assert scheduler.hikcentral_job(conn,tenant,due) == 'succeeded'
         raise RuntimeError('after sync')

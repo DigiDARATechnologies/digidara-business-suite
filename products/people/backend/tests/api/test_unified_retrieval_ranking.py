@@ -253,7 +253,7 @@ class TestChatbotDelegation:
         @app.before_request
         def set_context():
             g.tenant_id = 41
-            g.user_role = "Employee"
+            g.user_role = "Admin"
             g.employee_id = 7
 
         app.register_blueprint(chatbot_bp, url_prefix="/api/chatbot")

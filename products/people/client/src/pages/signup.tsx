@@ -52,7 +52,7 @@ export default function Signup() {
             <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-[var(--primary)]/5 rounded-full blur-[110px] pointer-events-none" />
 
             <div className="w-full max-w-md px-6 relative z-10">
-                <div className="bg-[var(--bg-card)] backdrop-blur-2xl border border-[var(--border)] shadow-[0_20px_60px_rgba(30,58,138,0.1)] rounded-[2.5rem] p-10 relative overflow-hidden">
+                <div className="bg-[var(--bg-card)] backdrop-blur-2xl border border-[var(--border)] shadow-[0_20px_60px_rgba(15, 30, 77,0.1)] rounded-[2.5rem] p-10 relative overflow-hidden">
                     {/* Top accent */}
                     <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[var(--primary)]/60 to-transparent rounded-t-[2.5rem]" />
 

@@ -188,7 +188,7 @@ function PortalLogin({ portal }: { portal: Portal }) {
       <div className="pointer-events-none absolute bottom-0 left-0 h-[500px] w-[500px] rounded-full bg-[var(--primary)]/5 blur-[110px]" />
 
       <div className="relative z-10 w-full max-w-[460px]">
-        <div className="relative overflow-hidden rounded-[1.75rem] border border-[var(--border)] bg-[var(--bg-card)] p-6 shadow-[0_20px_60px_rgba(30,58,138,0.1)] backdrop-blur-2xl sm:rounded-[2.5rem] sm:p-10 md:p-12">
+        <div className="relative overflow-hidden rounded-[1.75rem] border border-[var(--border)] bg-[var(--bg-card)] p-6 shadow-[0_20px_60px_rgba(15, 30, 77,0.1)] backdrop-blur-2xl sm:rounded-[2.5rem] sm:p-10 md:p-12">
           <div className="absolute left-0 top-0 h-1 w-full rounded-t-[2.5rem] bg-gradient-to-r from-transparent via-[var(--primary)]/60 to-transparent" />
 
           <div className="relative mb-8 sm:mb-10">

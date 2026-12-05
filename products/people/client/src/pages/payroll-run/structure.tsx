@@ -26,10 +26,10 @@ export default function SalaryStructure() {
             <div className="space-y-6 pb-10 animate-in fade-in duration-500">
                 {/* Header Section */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden gap-6">
-                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2563EB]/5 rounded-full blur-[60px] pointer-events-none" />
+                    <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-[#2456E5]/5 rounded-full blur-[60px] pointer-events-none" />
                     <div className="flex items-center gap-4">
-                        <div className="p-3 bg-[#2563EB]/10 rounded-2xl border border-[#2563EB]/10">
-                            <Settings2 className="h-6 w-6 text-[#2563EB]" />
+                        <div className="p-3 bg-[#2456E5]/10 rounded-2xl border border-[#2456E5]/10">
+                            <Settings2 className="h-6 w-6 text-[#2456E5]" />
                         </div>
                         <div>
                             <h1 className="text-2xl font-black text-[#1F2937] tracking-tight uppercase">Compensation Architecture</h1>
@@ -39,7 +39,7 @@ export default function SalaryStructure() {
 
                     <Dialog>
                         <DialogTrigger asChild>
-                            <Button className="bg-[#2563EB] hover:bg-[#1D4ED8] text-[#1F2937] rounded-xl shadow-lg shadow-[#2563EB]/20 font-black text-xs uppercase tracking-widest h-11 px-8 transition-all">
+                            <Button className="bg-[#2456E5] hover:bg-[#1C44C2] text-[#1F2937] rounded-xl shadow-lg shadow-[#2456E5]/20 font-black text-xs uppercase tracking-widest h-11 px-8 transition-all">
                                 <Plus className="mr-2 h-4 w-4" /> Create Profile
                             </Button>
                         </DialogTrigger>
@@ -53,7 +53,7 @@ export default function SalaryStructure() {
                             <div className="p-8 space-y-6">
                                 <div className="space-y-2">
                                     <Label className="text-[10px] font-black uppercase tracking-widest text-[#6B7280]">Profile Designation</Label>
-                                    <Input placeholder="e.g. Senior Engineering Tier" className="h-11 rounded-xl bg-[#F8F6F1] border-[#E5E7EB] font-bold text-sm text-[#1F2937] focus:ring-2 focus:ring-[#2563EB]/20" />
+                                    <Input placeholder="e.g. Senior Engineering Tier" className="h-11 rounded-xl bg-[#F8F6F1] border-[#E5E7EB] font-bold text-sm text-[#1F2937] focus:ring-2 focus:ring-[#2456E5]/20" />
                                 </div>
                                 <div className="grid grid-cols-2 gap-6">
                                     <div className="space-y-2">
@@ -103,7 +103,7 @@ export default function SalaryStructure() {
                                             </div>
                                             <div className="flex items-center gap-4">
                                                 <Input className="w-20 h-9 rounded-lg bg-white border-[#E5E7EB] font-black text-xs text-center" type="number" defaultValue={item.def} />
-                                                <Switch className="data-[state=checked]:bg-[#2563EB]" />
+                                                <Switch className="data-[state=checked]:bg-[#2456E5]" />
                                             </div>
                                         </div>
                                     ))}
@@ -111,7 +111,7 @@ export default function SalaryStructure() {
                             </div>
                             <div className="p-6 bg-[#F8F6F1] border-t border-[#E5E7EB]">
                                 <DialogFooter>
-                                    <Button className="w-full bg-[#2563EB] hover:bg-[#1D4ED8] text-[#1F2937] rounded-xl h-11 font-black text-xs uppercase tracking-widest shadow-lg shadow-[#2563EB]/20 transition-all">
+                                    <Button className="w-full bg-[#2456E5] hover:bg-[#1C44C2] text-[#1F2937] rounded-xl h-11 font-black text-xs uppercase tracking-widest shadow-lg shadow-[#2456E5]/20 transition-all">
                                         Authorize & Seal Profile
                                     </Button>
                                 </DialogFooter>
@@ -123,16 +123,16 @@ export default function SalaryStructure() {
                 {/* Audit Controls */}
                 <div className="flex flex-col md:flex-row gap-4 items-center bg-white p-4 rounded-2xl border border-[#E5E7EB] shadow-sm">
                     <div className="relative w-full md:w-96 group">
-                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280] group-focus-within:text-[#2563EB] transition-colors" />
+                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280] group-focus-within:text-[#2456E5] transition-colors" />
                         <Input 
                             placeholder="Filter profiles..."
-                            className="pl-11 h-11 rounded-xl bg-[#F8F6F1] border-[#E5E7EB] font-medium text-sm focus:ring-2 focus:ring-[#2563EB]/10" 
+                            className="pl-11 h-11 rounded-xl bg-[#F8F6F1] border-[#E5E7EB] font-medium text-sm focus:ring-2 focus:ring-[#2456E5]/10" 
                             value={searchTerm} 
                             onChange={(e) => setSearchTerm(e.target.value)} 
                         />
                     </div>
                     <Button variant="outline" className="rounded-xl border-[#E5E7EB] text-[#1F2937] font-black text-xs uppercase tracking-widest h-11 px-6 hover:bg-[#F8F6F1] ml-auto transition-all">
-                        <Filter className="mr-2 h-4 w-4 text-[#2563EB]" /> Refine View
+                        <Filter className="mr-2 h-4 w-4 text-[#2456E5]" /> Refine View
                     </Button>
                 </div>
 
@@ -158,8 +158,8 @@ export default function SalaryStructure() {
                                     <TableRow key={c.id} className="border-b border-[#FFFFFF] hover:bg-[#F8F6F1] transition-colors">
                                         <TableCell className="pl-6 py-5">
                                             <div className="flex items-center gap-3">
-                                                <div className="h-2 w-2 rounded-full bg-[#2563EB]" />
-                                                <div className="font-black text-sm text-[#1F2937] uppercase tracking-tight cursor-pointer hover:text-[#2563EB] transition-colors">{c.name}</div>
+                                                <div className="h-2 w-2 rounded-full bg-[#2456E5]" />
+                                                <div className="font-black text-sm text-[#1F2937] uppercase tracking-tight cursor-pointer hover:text-[#2456E5] transition-colors">{c.name}</div>
                                             </div>
                                         </TableCell>
                                         <TableCell className="text-xs font-bold text-[#6B7280] uppercase tracking-wide">{c.desig}</TableCell>
@@ -170,10 +170,10 @@ export default function SalaryStructure() {
                                         <TableCell>
                                             <Badge variant="outline" className="rounded-xl border-[#E5E7EB] text-[#6B7280] font-black text-[9px] uppercase tracking-widest px-2.5 py-1 bg-[#F8F6F1]">{c.tax}</Badge>
                                         </TableCell>
-                                        <TableCell className="text-right text-sm font-black text-[#2563EB] tracking-tight">₹{c.ctc.toLocaleString()}</TableCell>
+                                        <TableCell className="text-right text-sm font-black text-[#2456E5] tracking-tight">₹{c.ctc.toLocaleString()}</TableCell>
                                         <TableCell className="text-center pr-6">
                                             <div className="flex justify-center gap-2">
-                                                <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#2563EB] hover:bg-[#2563EB]/5 rounded-xl transition-all shadow-sm"><Edit className="h-4 w-4" /></Button>
+                                                <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#2456E5] hover:bg-[#2456E5]/5 rounded-xl transition-all shadow-sm"><Edit className="h-4 w-4" /></Button>
                                                 <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#16A34A] hover:bg-[#16A34A]/5 rounded-xl transition-all shadow-sm"><Copy className="h-4 w-4" /></Button>
                                                 <Button variant="ghost" size="icon" className="h-9 w-9 text-[#6B7280] hover:text-[#DC2626] hover:bg-[#DC2626]/5 rounded-xl transition-all shadow-sm"><Trash2 className="h-4 w-4" /></Button>
                                             </div>

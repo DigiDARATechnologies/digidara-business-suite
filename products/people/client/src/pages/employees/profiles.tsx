@@ -16,9 +16,11 @@ import { fetchWithAuth } from "@/lib/fetch-with-auth";
 export default function EmployeeProfiles() {
     const [employees, setEmployees] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
-    const [searchQuery, setSearchQuery] = useState("");
-    const [debouncedQuery, setDebouncedQuery] = useState("");
-    const [statusFilter, setStatusFilter] = useState("all");
+    // Deep links from the dashboard / global search: ?q=, ?status=, ?department=
+    const urlParams = new URLSearchParams(window.location.search);
+    const [searchQuery, setSearchQuery] = useState(urlParams.get("q") || "");
+    const [debouncedQuery, setDebouncedQuery] = useState((urlParams.get("q") || "").trim());
+    const [statusFilter, setStatusFilter] = useState(urlParams.get("status") || "all");
     const [departmentFilter, setDepartmentFilter] = useState("all");
     const [sortBy, setSortBy] = useState("");
     const [serverPage, setServerPage] = useState(1);
@@ -42,7 +44,17 @@ export default function EmployeeProfiles() {
     };
     const [formData, setFormData] = useState(emptyForm);
 
-    useEffect(() => { fetchWithAuth('/api/departments').then(r => r.ok ? r.json() : null).then(v => setDepartments(v?.data || []) ).catch(() => setDepartments([])); }, []);
+    useEffect(() => {
+        fetchWithAuth('/api/departments').then(r => r.ok ? r.json() : null).then(v => {
+            const list = v?.data || [];
+            setDepartments(list);
+            const wanted = new URLSearchParams(window.location.search).get("department");
+            if (wanted) {
+                const match = list.find((d: any) => String(d.id) === wanted || String(d.name).toLowerCase() === wanted.toLowerCase());
+                if (match) setDepartmentFilter(String(match.id));
+            }
+        }).catch(() => setDepartments([]));
+    }, []);
 
     // Server-side search debounce: avoid one request per keystroke
     useEffect(() => {
@@ -382,7 +394,6 @@ export default function EmployeeProfiles() {
                                                         {(emp.name || "?").charAt(0).toUpperCase()}
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <span className="employee-directory-id">#{emp.id}</span>
                                                         <p className="text-sm font-semibold text-[#1F2937]" title={emp.name || "Unknown Employee"}>{emp.name || "Unknown Employee"}</p>
                                                         <p className="text-xs text-[#6B7280]" title={emp.email || "Email not available"}>{emp.email || "Email not available"}</p>
                                                     </div>
@@ -591,7 +602,7 @@ export default function EmployeeProfiles() {
 
                                  {/* Salary Configuration */}
                                  <div className="col-span-2 pt-4 border-t border-[#F3F4F6]">
-                                     <h3 className="text-sm font-bold text-[#2563EB] uppercase tracking-widest mb-4">Salary Configuration</h3>
+                                     <h3 className="text-sm font-bold text-[#2456E5] uppercase tracking-widest mb-4">Salary Configuration</h3>
                                      <div className="grid grid-cols-2 gap-5">
                                          <div className="space-y-1.5">
                                              <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Basic Salary</Label>

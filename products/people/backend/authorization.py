@@ -47,6 +47,24 @@ def require_permission(permission):
     return decorator
 
 
+ADMIN_ROLES = frozenset({"PLATFORM_SUPER_ADMIN", "COMPANY_ADMIN", "HR_ADMIN", "ADMIN", "ADMINISTRATOR"})
+
+
+def is_admin_user():
+    return str(getattr(g, "user_role", "")).upper() in ADMIN_ROLES
+
+
+def require_admin(func):
+    """Restrict an endpoint (e.g. the AI chatbot) to admin-level roles only."""
+    @wraps(func)
+    def wrapped(*args, **kwargs):
+        if not is_admin_user():
+            return jsonify({"success": False, "error": "The assistant is available to administrators only.",
+                            "code": "FORBIDDEN"}), 403
+        return func(*args, **kwargs)
+    return wrapped
+
+
 def can_access_employee(employee_id, self_permission="employee.self.read", admin_permission="employee.read"):
     if has_permission(admin_permission):
         return True
